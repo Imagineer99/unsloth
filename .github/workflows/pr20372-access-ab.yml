@@ -1,0 +1,67 @@
+name: PR 20372 macOS access A-B
+on:
+  push:
+    branches: [fix/pr20372-macos-ab]
+permissions:
+  contents: read
+jobs:
+  access:
+    name: macOS • ${{ matrix.side }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: base
+            sha: 068d29f8aa544ac23bc9bb144bd5796f37f9ca1f
+          - side: head
+            sha: d42e132cb49b2d801ece04a56017b5e71f5b6cfd
+    env:
+      UNSLOTH_STUDIO_HOME: ${{ github.workspace }}/scratch/home
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/pr20372
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: unslothai/unsloth
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Set up isolated fixture
+        run: |
+          test "$(git -C source rev-parse HEAD)" = "${{ matrix.sha }}"
+          mkdir -p scratch/home
+          python -m venv scratch/venv
+          echo "$PWD/scratch/venv/bin" >> "$GITHUB_PATH"
+          scratch/venv/bin/python -m pip install 'fastapi==0.141.1' 'uvicorn==0.52.1' structlog psutil pytest cryptography selenium
+          sudo ifconfig lo0 alias 127.0.0.2 up
+      - name: Existing Darwin bind ownership test
+        run: python scripts/pr20372/lan_check.py source ${{ matrix.side }} bsd
+      - name: Late available address and normal Stop
+        run: python scripts/pr20372/lan_check.py source ${{ matrix.side }} available
+      - name: Healthy listener survives an occupied secondary port
+        id: occupied
+        run: python scripts/pr20372/lan_check.py source ${{ matrix.side }} occupied
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        if: ${{ !cancelled() }}
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Build pinned Remote access card
+        id: ui
+        if: ${{ !cancelled() }}
+        run: |
+          (cd source/studio/frontend && npm ci --ignore-scripts --no-fund --no-audit)
+          bash scripts/pr20372/build-card.sh source scratch/ui
+      - name: Safari remote restart and independent-origin control
+        if: ${{ !cancelled() && steps.ui.outcome == 'success' }}
+        run: |
+          sudo safaridriver --enable
+          python scripts/pr20372/remote_scene.py source scratch/ui scratch/safari ${{ matrix.side }} --safari
