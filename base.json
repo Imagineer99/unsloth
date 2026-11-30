@@ -1,0 +1,24 @@
+{
+  "sha": "3b0355776a14315a9e21262c14b72c09d77822e2",
+  "backend": "cuda",
+  "gpu": "NVIDIA GeForce RTX 5070 Ti",
+  "torch": "2.11.0+cu130",
+  "triton": "3.6.0",
+  "hip": null,
+  "unscaled": {
+    "loss": 0.6931471824645996,
+    "reference": 1.0986122886681098,
+    "loss_pass": false,
+    "grad_sum": -0.2293294370174408,
+    "gradient_pass": false
+  },
+  "scaled_chunked": {
+    "loss": 12.000006675720215,
+    "reference": 11.090370147631774,
+    "loss_pass": false,
+    "grad_sum": -0.3461715579032898,
+    "gradient_pass": false
+  },
+  "confidence_pass": true,
+  "confidence_error": null
+}
