@@ -10,10 +10,14 @@ HTML
 cat > .review-card/entry.tsx <<'TS'
 import React from "react";
 import {createRoot} from "react-dom/client";
-import "../src/index.css";
+import "./card.css";
 import {RemoteAccessSection} from "../src/features/settings/components/remote-access-section";
 createRoot(document.getElementById("root")!).render(<RemoteAccessSection/>);
 TS
+cat > .review-card/card.css <<'CSS'
+@import "../src/index.css";
+@source "../src";
+CSS
 cat > .review-card/fixture.ts <<'TS'
 export const authFetch = (path: string, init?: RequestInit) => fetch(path, init);
 export const useLoginMode = () => "single";
