@@ -24,6 +24,20 @@ const SHIKI_THEME = ["github-light", "github-dark"] as [
 ];
 /** Within this many px of the bottom counts as following the stream. */
 const PIN_SLACK_PX = 40;
+/** Streaming scripts render in keyed blocks of this many lines, so a token re-lays out one block on pin (#20376). */
+export const STREAMING_BLOCK_LINES = 16;
+
+export function streamingBlocks(text: string): { key: number; text: string }[] {
+  const lines = text.split("\n");
+  const blocks: { key: number; text: string }[] = [];
+  for (let i = 0; i < lines.length; i += STREAMING_BLOCK_LINES) {
+    blocks.push({
+      key: i / STREAMING_BLOCK_LINES,
+      text: lines.slice(i, i + STREAMING_BLOCK_LINES).join("\n"),
+    });
+  }
+  return blocks;
+}
 // Module constants: Streamdown's memo compares plugins by identity, so a fresh object re-parses.
 const STREAMDOWN_PLUGINS = { code: codePlugin };
 const STREAMDOWN_CONTROLS = { code: false };
@@ -151,7 +165,12 @@ function HighlightedCode({
       ) : (
         // A div, not a <pre>: the container's [&_pre]:!p-0 would shift content when shiki swaps in.
         <div className="whitespace-pre p-3 font-mono text-xs text-muted-foreground">
-          {source}
+          {plain
+            ? streamingBlocks(source).map((block) => (
+                // An empty block would collapse to no height; a zero-width space keeps its row.
+                <div key={block.key}>{block.text || "​"}</div>
+              ))
+            : source}
         </div>
       )}
     </div>
