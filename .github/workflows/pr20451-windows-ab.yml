@@ -1,0 +1,62 @@
+name: PR 20451 Windows A/B
+
+on:
+  push:
+    branches: [fix/pr20451-windows-ab]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      HF_HUB_OFFLINE: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Check out the immutable probe commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check out upstream base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: unslothai/unsloth
+          ref: fc4a756313433bb4dce2ce3ebd1bfb9b393eea9f
+          path: base
+          persist-credentials: false
+      - name: Check out upstream PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: unslothai/unsloth
+          ref: 115b68f50e58f658d8d787f47fdba4acf9924672
+          path: head
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - name: Install the shared probe dependencies
+        run: >-
+          python -m pip install --disable-pip-version-check
+          -c base/studio/backend/requirements/studio.txt
+          pytest structlog httpx psutil requests pydantic huggingface-hub gguf
+          fastapi pillow jinja2 python-dotenv pyjwt cryptography diceware
+      - name: Check launch counts, diagnostics and child inheritance on both revisions
+        shell: pwsh
+        run: |
+          $expected = [ordered]@{
+            base = 'fc4a756313433bb4dce2ce3ebd1bfb9b393eea9f'
+            head = '115b68f50e58f658d8d787f47fdba4acf9924672'
+          }
+          foreach ($side in $expected.Keys) {
+            $revision = git -C $side rev-parse HEAD
+            if ($revision -ne $expected[$side]) { throw "Unexpected $side revision $revision" }
+            Write-Host "Testing $side $revision"
+            $backend = Resolve-Path "$side/studio/backend"
+            $env:AB_SIDE = $side
+            $env:PYTHONPATH = "$backend;$backend/tests"
+            $env:UNSLOTH_STUDIO_HOME = "$env:RUNNER_TEMP/pr20451-$side"
+            python -m pytest --noconftest --tb=short -q -s .github/pr20451_probe.py
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
