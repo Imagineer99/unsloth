@@ -14,6 +14,7 @@
 import copy
 import os
 import sys
+import tempfile
 
 import numpy as np
 import pytest
@@ -407,7 +408,9 @@ def _reference(
     assert not missing and not unexpected, (missing, unexpected)
     for layer_id, rows in engram_rows.items():
         model.model.set_engram_table(layer_id, rows)
-    out = tmp_path / "dense"
+    # A fresh directory per call: the reference returned by an earlier call keeps its model.safetensors memory
+    # mapped while it is alive, and Windows refuses to write over a mapped file (os error 5).
+    out = tempfile.mkdtemp(prefix = "dense_", dir = tmp_path)
     model.save_pretrained(out)
     loaded = AutoModelForCausalLM.from_pretrained(out, dtype = dtype).eval()
     loaded.bind_token_map(_TOKEN_MAP)
@@ -419,6 +422,19 @@ def fixture(tmp_path_factory):
     _skip_unless_supported()
     tmp = tmp_path_factory.mktemp("dsv41_gguf")
     return (tmp, *_build(tmp))
+
+
+def test_reference_saves_while_an_earlier_reference_is_loaded(fixture):
+    # Each reference loads its checkpoint through safetensors, which keeps the file memory mapped while the
+    # model is alive. Windows refuses to write over a mapped file, so a second reference built while the
+    # first is still referenced must not reuse its checkpoint path.
+    tmp, paths, dense, engram_rows, config = fixture
+    first = _reference(tmp, dense, engram_rows, config)
+    second = _reference(tmp, dense, engram_rows, config)
+    assert first is not second
+    ids = torch.randint(3, _VOCAB, (1, 8), generator = torch.Generator().manual_seed(7))
+    with torch.no_grad():
+        torch.testing.assert_close(first(input_ids = ids).logits, second(input_ids = ids).logits)
 
 
 def test_real_ud_iq1_s_names_all_map():
