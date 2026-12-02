@@ -12,13 +12,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
       - name: Report runner and test folder persistence in fresh processes
         run: |
           sw_vers
           uname -m
           python3 -m venv "$RUNNER_TEMP/control-env"
           PY="$RUNNER_TEMP/control-env/bin/python"
-          "$PY" -m pip install --quiet structlog fastapi pyyaml
+          "$PY" -m pip install --quiet structlog fastapi pyyaml pyjwt python-multipart cryptography
           export PYTHONPATH="$PWD/studio/backend"
           export UNSLOTH_STUDIO_HOME="$RUNNER_TEMP/control-state"
           export UNSLOTH_STUDIO_PROJECTS_HOME="$RUNNER_TEMP/control-managed"
@@ -26,6 +29,7 @@ jobs:
             "$PY" .github/scripts/issue20788-control.py "$phase"
           done
       - name: Install the shipped desktop app and its runtime
+        id: install
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,8 +44,11 @@ jobs:
           echo "APP=$APP" >> "$GITHUB_ENV"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist"
           unset GH_TOKEN
+          echo 'unsloth==2026.11.13' > "$RUNNER_TEMP/packages.txt"
+          export UV_CONSTRAINT="$RUNNER_TEMP/packages.txt" UNSLOTH_DESKTOP_BACKEND_VERSION=2026.11.13
           bash "$APP/Contents/Resources/install.sh" --tauri </dev/null > "$RUNNER_TEMP/installer.log" 2>&1 || { tail -45 "$RUNNER_TEMP/installer.log"; exit 1; }
       - name: Quit and relaunch the installed app against the same project
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         env:
           UNSLOTH_DESKTOP_PORT: '28888'
         run: |

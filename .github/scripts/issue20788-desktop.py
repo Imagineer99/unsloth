@@ -1,3 +1,6 @@
+import importlib.metadata
+import sys
+import sysconfig
 import json
 import os
 from pathlib import Path
@@ -89,13 +92,32 @@ def inspect(phase):
     assert marker.read_text() == "issue 20788"
     assert project["workingFolderStatus"] == "ok" and listing["chosen"] and marker_seen, f"Unexpected folder status or tool root during {phase}"
 
+package_version = importlib.metadata.version("unsloth")
+print(f"Installed Python package {package_version}")
+assert package_version == "2026.11.13"
+backend = Path(sysconfig.get_paths()["purelib"]) / "studio/backend"
+def write_with_tool(phase):
+    probe = (
+        "import sys; sys.path.insert(0, sys.argv[1]); "
+        "from core.inference.tools import _python_exec, project_session_id; "
+        "print(_python_exec(sys.argv[2], session_id=project_session_id('issue20788')))"
+    )
+    filename = phase + "-tool.txt"
+    code = f"from pathlib import Path\nPath({filename!r}).write_text('tool write')\nprint('wrote file')"
+    subprocess.run([sys.executable, "-c", probe, str(backend), code], check=True)
+    assert (folder / filename).read_text() == "tool write"
+    print(f"{phase}: Python tool wrote to the selected folder")
+
 first, pid1 = launch()
 api(project_api, dict(id="issue20788", name="Issue 20788", createdAt=1, updatedAt=1))
 api(project_path + "/working-folder", {"serverPath": str(folder)}, "PUT")
 inspect("before quit")
+write_with_tool("before")
 quit_app(first)
 token = ""
 second, pid2 = launch()
 assert pid2 != pid1, "Backend PID must change"
 inspect("after relaunch")
+assert (folder / "before-tool.txt").read_text() == "tool write"
+write_with_tool("after")
 quit_app(second)
