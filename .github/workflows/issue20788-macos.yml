@@ -1,0 +1,49 @@
+name: Issue 20788 macOS folder relaunch
+on:
+  push:
+    branches: [fix/20788-macos-repro]
+permissions:
+  contents: read
+jobs:
+  relaunch:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Report runner and test folder persistence in fresh processes
+        run: |
+          sw_vers
+          uname -m
+          python3 -m venv "$RUNNER_TEMP/control-env"
+          PY="$RUNNER_TEMP/control-env/bin/python"
+          "$PY" -m pip install --quiet structlog fastapi pyyaml
+          export PYTHONPATH="$PWD/studio/backend"
+          export UNSLOTH_STUDIO_HOME="$RUNNER_TEMP/control-state"
+          export UNSLOTH_STUDIO_PROJECTS_HOME="$RUNNER_TEMP/control-managed"
+          for phase in select restart replace reselect restart_again; do
+            "$PY" .github/scripts/issue20788-control.py "$phase"
+          done
+      - name: Install the shipped desktop app and its runtime
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download v0.1.926-beta -R unslothai/unsloth -p 'Unsloth-Desktop-MacOS.dmg'
+          hdiutil attach Unsloth-Desktop-MacOS.dmg -nobrowse -quiet -mountpoint /Volumes/UnslothCI
+          APP=(/Volumes/UnslothCI/*.app)
+          ditto "${APP[0]}" "/Applications/$(basename "${APP[0]}")"
+          APP="/Applications/$(basename "${APP[0]}")"
+          hdiutil detach /Volumes/UnslothCI -quiet
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist"
+          unset GH_TOKEN
+          bash "$APP/Contents/Resources/install.sh" --tauri </dev/null > "$RUNNER_TEMP/installer.log" 2>&1 || { tail -45 "$RUNNER_TEMP/installer.log"; exit 1; }
+      - name: Quit and relaunch the installed app against the same project
+        env:
+          UNSLOTH_DESKTOP_PORT: '28888'
+        run: |
+          PY="$HOME/.unsloth/studio/unsloth_studio/bin/python"
+          "$PY" -u .github/scripts/issue20788-desktop.py
