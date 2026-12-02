@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26-intel]
+        os: ${{ fromJSON(contains(github.event.head_commit.message, '[intel-only]') && '["macos-26-intel"]' || '["macos-15","macos-26-intel"]') }}
     name: Folder relaunch (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -32,6 +32,17 @@ jobs:
           export UNSLOTH_STUDIO_PROJECTS_HOME="$RUNNER_TEMP/control-managed"
           for phase in select restart replace reselect restart_again; do
             "$PY" .github/scripts/issue20788-control.py "$phase"
+          done
+      - name: Exercise signed folder selection and Python tool writes across process exits
+        if: matrix.os == 'macos-26-intel'
+        run: |
+          PY="$RUNNER_TEMP/control-env/bin/python"
+          "$PY" -m pip install --quiet httpx httpx2 psutil huggingface-hub requests python-dotenv pillow packaging jinja2 tqdm numpy platformdirs
+          export PYTHONPATH="$PWD/studio/backend"
+          export UNSLOTH_STUDIO_HOME="$HOME/issue20788-api/state"
+          export UNSLOTH_STUDIO_PROJECTS_HOME="$HOME/issue20788-api/managed"
+          for phase in create restart replace reselect restart_again; do
+            "$PY" .github/scripts/issue20788-api.py "$phase"
           done
       - name: Install the shipped desktop app and its runtime
         id: install
