@@ -6,7 +6,12 @@ permissions:
   contents: read
 jobs:
   relaunch:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26-intel]
+    name: Folder relaunch (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -30,7 +35,7 @@ jobs:
           done
       - name: Install the shipped desktop app and its runtime
         id: install
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.os == 'macos-15' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
