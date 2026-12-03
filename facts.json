@@ -20,33 +20,33 @@
     "tool_source_sha256": "d2e9fda3738de0bb11df1e47b6d754cd4687a88c58a2d8e9861c2b07bec3bc4e",
     "frontend_sha256": "cb5ccbc93c53b667cbce5aaa7e1ea87b5b55da953fa5c422412de215c2f8cf89",
     "model": "Qwen3.5-0.8B-UD-Q4_K_XL.gguf",
-    "port": 64180,
-    "server_pid": 9588
+    "port": 64569,
+    "server_pid": 26120
   },
   "after": {
-    "result_chars": 294,
-    "result_tokens": 87,
-    "input_tokens": 5821,
+    "result_chars": 320,
+    "result_tokens": 91,
+    "input_tokens": 5825,
     "status": 200,
-    "reply": "Based on the file name provided in your request, the file name is:\n\n**burger.html**",
+    "reply": "Based on the file content provided, the file name is **burger.html**.",
     "error": null,
-    "evaluated": 5821,
-    "generated": 21,
+    "evaluated": 5825,
+    "generated": 16,
     "prefix_tokens": 5679,
     "browser": "158.0.8127.91",
     "browser_result_sha256": "38bcae6d04d53422765b90a4e8f560d1e711331fd2c9e2ae6a5a2c5b34a2b18a",
-    "tool_source_sha256": "975692763a29c0b0ed7c321b0242d0889583d78d7639bf6018fd2d0bb24156d0",
+    "tool_source_sha256": "a70ed30dfe7dc128c93b5133e7e9a21e4c0b66cd871ed24a3dcdaf1f679bda51",
     "frontend_sha256": "cb5ccbc93c53b667cbce5aaa7e1ea87b5b55da953fa5c422412de215c2f8cf89",
     "model": "Qwen3.5-0.8B-UD-Q4_K_XL.gguf",
-    "port": 51223,
-    "server_pid": 18312
+    "port": 59232,
+    "server_pid": 43232
   },
   "comparison": {
     "base_commit": "524c86470a2dfb64b5e44ec9408f42ad8ef23a0b",
-    "after_commit": "a099a08fb943000098c796964f72760a8e1a7fb1",
+    "after_commit": "537f5c03d128a6d1d8552041d2a7eb11393267a0",
     "context_length": 8192,
     "tool_result_budget": 97,
-    "original_model_vocab_only_tokens": 87,
+    "original_model_vocab_only_tokens": 91,
     "fixture": "Identical file and user prompt in two isolated Unsloth Web UI instances. The harness selects the browser calls and supplies a fixed history prefix. Local CPU GGUF inference handles the continuation.",
     "browser_file_result_identical": true
   }
