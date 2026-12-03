@@ -1,0 +1,4 @@
+0.01.875.383 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 8192, kv_unified = 'false'
+0.22.893.334 E srv    send_error: task id = 0, error: request (8293 tokens) exceeds the available context size (8192 tokens), try increasing it
+0.54.892.337 I slot print_timing: id  0 | task 3 | prompt eval time =   13403.56 ms /  5830 tokens (    2.30 ms per token,   434.96 tokens per second)
+0.54.892.348 I slot print_timing: id  0 | task 3 |        eval time =     407.48 ms /    21 tokens (   20.37 ms per token,    49.08 tokens per second)
