@@ -18,38 +18,36 @@
     "browser": "158.0.8127.91",
     "browser_result_sha256": "38bcae6d04d53422765b90a4e8f560d1e711331fd2c9e2ae6a5a2c5b34a2b18a",
     "tool_source_sha256": "d2e9fda3738de0bb11df1e47b6d754cd4687a88c58a2d8e9861c2b07bec3bc4e",
-    "frontend_sha256": "80957dd0fa580e9704452c490bd39efc9297a67f77a6d65978fed5405f595204",
+    "frontend_sha256": "cb5ccbc93c53b667cbce5aaa7e1ea87b5b55da953fa5c422412de215c2f8cf89",
     "model": "Qwen3.5-0.8B-UD-Q4_K_XL.gguf",
-    "port": 65526,
-    "server_pid": 4152
+    "port": 64180,
+    "server_pid": 9588
   },
   "after": {
-    "result_chars": 302,
-    "result_tokens": 96,
-    "input_tokens": 5830,
+    "result_chars": 294,
+    "result_tokens": 87,
+    "input_tokens": 5821,
     "status": 200,
     "reply": "Based on the file name provided in your request, the file name is:\n\n**burger.html**",
     "error": null,
-    "evaluated": 5830,
+    "evaluated": 5821,
     "generated": 21,
     "prefix_tokens": 5679,
     "browser": "158.0.8127.91",
     "browser_result_sha256": "38bcae6d04d53422765b90a4e8f560d1e711331fd2c9e2ae6a5a2c5b34a2b18a",
-    "tool_source_sha256": "eea38fff90fed65dd6367d7731edf18db392f9094fe873612b0a5742fee4399d",
-    "frontend_sha256": "80957dd0fa580e9704452c490bd39efc9297a67f77a6d65978fed5405f595204",
+    "tool_source_sha256": "975692763a29c0b0ed7c321b0242d0889583d78d7639bf6018fd2d0bb24156d0",
+    "frontend_sha256": "cb5ccbc93c53b667cbce5aaa7e1ea87b5b55da953fa5c422412de215c2f8cf89",
     "model": "Qwen3.5-0.8B-UD-Q4_K_XL.gguf",
-    "port": 65117,
-    "server_pid": 8972
+    "port": 51223,
+    "server_pid": 18312
   },
   "comparison": {
-    "base_commit": "599b13cc491cebfc2f741ee1c821fa4e9a4e1a7e",
-    "after_branch": "fix/browser-result-budget (working tree)",
-    "chat_input": "Read burger.html in the browser panel and tell me the file name.",
+    "base_commit": "524c86470a2dfb64b5e44ec9408f42ad8ef23a0b",
+    "after_commit": "a099a08fb943000098c796964f72760a8e1a7fb1",
     "context_length": 8192,
     "tool_result_budget": 97,
-    "fixture": "Isolated Unsloth Web UI servers. Browser tools enabled. Test stream selects browser_navigate and browser_read_file, executes the production browser tools, then submits the returned text and a fixed prefix to a real CPU-only GGUF server. Model discovery reports this independently launched server. The prefix reproduces the original prompt size.",
-    "original_model": "Qwen4-35B-A3B-GGUF",
-    "test_model": "Qwen3.5-0.8B-UD-Q4_K_XL.gguf",
+    "original_model_vocab_only_tokens": 87,
+    "fixture": "Identical file and user prompt in two isolated Unsloth Web UI instances. The harness selects the browser calls and supplies a fixed history prefix. Local CPU GGUF inference handles the continuation.",
     "browser_file_result_identical": true
   }
 }
