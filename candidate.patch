@@ -1,0 +1,61 @@
+--- a/studio/frontend/src/features/chat/lib/load-failure-message.ts
++++ b/studio/frontend/src/features/chat/lib/load-failure-message.ts
+@@ -25,6 +25,10 @@
+   if (!message) {
+     return false;
+   }
++  const { summary, detail } = loadFailureToastParts(message);
++  if (/\bnot out of memory\b/i.test(`${summary}\n${detail}`)) {
++    return false;
++  }
+   return CONTEXT_OR_MEMORY_FAILURE_PATTERNS.some((pattern) =>
+     pattern.test(message),
+   );
+--- a/studio/frontend/tests/load-failure-message.test.ts
++++ b/studio/frontend/tests/load-failure-message.test.ts
+@@ -70,6 +70,8 @@
+   }
+ 
+   const unrelatedFailures = [
++    "llama-server could not load its CUDA kernels: this build has no kernels for this GPU architecture. This is not the GGUF file and not out of memory. Use the CPU or Vulkan backend. Full log: /tmp/llama.log",
++    "CUDA driver or kernel incompatibility.\nThis is not out of memory.\n\nllama-server output:\nfailed to create context",
+     "",
+     "Failed to load model: file not found",
+     "401 Unauthorized: Hugging Face token is required for this gated repository",
+--- a/studio/frontend/src/features/chat/hooks/use-chat-model-runtime.ts
++++ b/studio/frontend/src/features/chat/hooks/use-chat-model-runtime.ts
+@@ -22,7 +22,7 @@
+   committedServerTuningState,
+   serverTuningLoadPayload,
+ } from "../lib/server-tuning-fields";
+-import { createElement, useCallback, useEffect, useRef, useState } from "react";
++import { type MouseEvent, createElement, useCallback, useEffect, useRef, useState } from "react";
+ import { toast } from "@/lib/toast";
+ import { evictedSlotsFrom, resyncEvicted, toastEvicted } from "@/lib/evicted-toast";
+ import {
+--- a/studio/frontend/src/features/chat/hooks/use-chat-model-runtime.ts
++++ b/studio/frontend/src/features/chat/hooks/use-chat-model-runtime.ts
+@@ -3600,7 +3600,9 @@
+               isContextOrMemoryLoadFailure(message)
+                 ? {
+                     label: "Adjust context",
+-                    onClick: () => {
++                    onClick: (event: MouseEvent<HTMLButtonElement>) => {
++                      // Let the toast restore the previous focus before Run settings moves it.
++                      event.currentTarget.blur();
+                       onOpenModelConfigRef.current?.({
+                         requestId: createModelConfigHandoffRequestId(),
+                         inPlace: true,
+--- a/studio/frontend/src/features/chat/hooks/use-chat-model-runtime.ts
++++ b/studio/frontend/src/features/chat/hooks/use-chat-model-runtime.ts
+@@ -3844,7 +3844,9 @@
+           onOpenModelConfigRef.current && isContextOrMemoryLoadFailure(message)
+             ? {
+                 label: "Adjust context",
+-                onClick: () => {
++                onClick: (event: MouseEvent<HTMLButtonElement>) => {
++                  // Let the toast restore the previous focus before Run settings moves it.
++                  event.currentTarget.blur();
+                   onOpenModelConfigRef.current?.({
+                     requestId: createModelConfigHandoffRequestId(),
+                     inPlace: true,
