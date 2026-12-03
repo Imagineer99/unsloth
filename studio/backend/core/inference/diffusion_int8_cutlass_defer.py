@@ -12,10 +12,6 @@ next idle spell. Verdicts persist exactly as a load-time race's, so later proces
 wins is published before a waiting render is let in, and that render drops its CUDA graphs so it re-records them on
 the winning kernels.
 
-A back-to-back client never leaves Studio idle (Triton stays 2-4% slower on RTX 6000 Ada / 3090, 3-6% on L4), so after
-``UNSLOTH_DIFFUSION_INT8_CUTLASS_DEFER_MAX_RENDERS`` (default 1, 0 = off) such renders the race starts anyway and the
-next render waits for it. Waits end at cancel or ``_WAIT_MAX_S``; a deadline give-up disables this for the load.
-
 Only image loads arm it (``allow``); each arm is an owner, and its queued shapes and finalizer belong to it
 (``cancel(owner = ...)`` on a failed load, ``cancel()`` on unload). ``UNSLOTH_DIFFUSION_INT8_CUTLASS_DEFER=0`` races at
 load, as before."""
@@ -36,7 +32,8 @@ MAX_RENDERS_ENV = "UNSLOTH_DIFFUSION_INT8_CUTLASS_DEFER_MAX_RENDERS"
 # Covers the route saving the image and a back-to-back client's next request.
 _IDLE_S = 2.0
 _IDLE_MAX_S = 600.0
-_MAX_RENDERS = 1
+# 0 = never drain the race into a back-to-back render: that render took 72.8 s on A100-40GB (13.5 s warm).
+_MAX_RENDERS = 0
 _WAIT_MAX_S = 600.0
 _WAIT_POLL_S = 0.1
 # A unit refused because a CUDA graph was recording elsewhere retries after this long.
