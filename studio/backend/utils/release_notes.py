@@ -68,14 +68,14 @@ _INTERRUPTS = re.compile(
 # A definition is a block of its own but may not interrupt a paragraph.
 _LINK_DEFINITION = re.compile(r"^ {0,3}\[(?:[^\[\]\\]|\\.)+\]:")
 # Blocks that are not paragraph text, so a following underline is not setext.
-_PARAGRAPH_TEXT = re.compile(r"^ {0,3}(?![-*+>]([ \t]|$)|\d{1,9}[.)]([ \t]|$))\S")
+_PARAGRAPH_TEXT = re.compile(r"^ {0,3}(?![-*+>]([ \t]|$)|[0-9]{1,9}[.)]([ \t]|$))\S")
 # A line of = or - under a paragraph line makes that line a heading.
 _SETEXT_UNDERLINE = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
 # A quoted paragraph continues on unmarked lines, which belong to the quote.
 _BLOCK_QUOTE = re.compile(r"^ {0,3}>")
 _QUOTE_MARKER = re.compile(r"^ {0,3}>[ \t]?")
 # A heading at an item's content column belongs to that item. The marker needs whitespace after it, so `2.0` is a version, not an item.
-_LIST_ITEM = re.compile(r"^[ \t]*(?P<marker>[-*+]|\d{1,9}[.)])(?P<space>[ \t]+|$)")
+_LIST_ITEM = re.compile(r"^[ \t]*(?P<marker>[-*+]|[0-9]{1,9}[.)])(?P<space>[ \t]+|$)")
 _THEMATIC_BREAK = re.compile(r"^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
 # Past this the content after a marker is indented code, so the item's content starts one column past the marker instead.
 _MAX_ITEM_PADDING = 4
@@ -308,7 +308,11 @@ def scan_blocks(text: str):
             # The paragraph it could have continued is block content.
             after_paragraph = False
         # A fence written as an item's first content opens inside it, so an opener is read past a marker. Only an opener: fenced content is literal.
-        fence_line = line if open_fence else _item_content(line, after_paragraph)
+        fence_line = (
+            line
+            if open_fence
+            else _item_content(_in_container(line, lists.columns), after_paragraph)
+        )
         # Raw HTML first: its contents are literal, so a fence in it is not one.
         if in_raw_html is not None:
             visible, in_raw_html = _strip_raw_html(line, in_raw_html)
@@ -336,7 +340,9 @@ def scan_blocks(text: str):
             # The marker stays, so the item is still tracked. A comment blanks its own line, so the raw line is used: the block renders as nothing, but the item it is content of still opens.
             source = line if block_open else visible
             content = _item_content(source, after_paragraph)
-            marker = source[: len(source) - len(content)]
+            single = content == _item_content(source, after_paragraph, nested = False)
+            # Past nested markers the marker is cut from the source, since a tab there spans more columns than characters.
+            marker = source[: len(source) - len(content if single else content.lstrip(" "))]
             # Nor is anything inside a raw HTML block such as <pre>.
             stripped, in_raw_html = _strip_raw_html(content, in_raw_html)
             opened_block = in_raw_html is not None or (block_open and in_comment)
@@ -346,7 +352,7 @@ def scan_blocks(text: str):
                     structural = _hidden_structure(line, marker)
                 visible = ""
             else:
-                visible = marker + stripped
+                visible = marker + stripped if single else source
                 if visible.strip():
                     structural = visible
                 elif not hidden:
@@ -772,10 +778,11 @@ def _next_fence_state(open_fence: str | None, marker: str, rest: str) -> str | N
 
 def _code_span_ranges(line: str) -> list[tuple[int, int]]:
     """Collected once: rescanning per opener is quadratic on a line of many distinct unmatched runs, and notes are reparsed on every request."""
+    # Escapes do not apply inside a span, so every run is collected whole and may close one.
     runs: list[tuple[int, int]] = []
     index = 0
     while index < len(line):
-        if line[index] != "`" or _is_escaped(line, index):
+        if line[index] != "`":
             index += 1
             continue
         ticks = _run_length(line, index)
@@ -792,7 +799,13 @@ def _code_span_ranges(line: str) -> list[tuple[int, int]]:
     current = 0
     while current < len(runs):
         start, ticks = runs[current]
-        same = by_length[ticks]
+        if _is_escaped(line, start):
+            start += 1
+            ticks -= 1
+            if ticks == 0:
+                current += 1
+                continue
+        same = by_length.get(ticks, [])
         cursor = cursors.get(ticks, 0)
         while cursor < len(same) and same[cursor] <= current:
             cursor += 1
@@ -869,9 +882,9 @@ def _hidden_structure(line: str, marker: str = "") -> str:
     return line[: len(line) - len(line.lstrip(" \t"))] + _HIDDEN_BLOCK
 
 
-def _indent_width(line: str) -> int:
-    """Columns of leading whitespace, counting a tab to the next stop of four."""
-    width = 0
+def _indent_width(line: str, column: int = 0) -> int:
+    """Columns of leading whitespace starting at `column`, counting a tab to the next stop of four."""
+    width = column
     for char in line:
         if char == " ":
             width += 1
@@ -879,7 +892,13 @@ def _indent_width(line: str) -> int:
             width += 4 - width % 4
         else:
             break
-    return width
+    return width - column
+
+
+def _in_container(line: str, columns: tuple[int, ...]) -> str:
+    """`line` read from the deepest open item it is indented into, so a fence opens at that item's column however deep it nests."""
+    indent = _indent_width(line)
+    return _strip_indent(line, max((c for c in columns if c <= indent), default = 0))
 
 
 def _strip_indent(line: str, columns: int) -> str:
@@ -905,17 +924,31 @@ def _interrupts_paragraph(line: str) -> bool:
     return marker[-1] not in ".)" or marker[:-1] == "1"
 
 
-def _item_content(line: str, after_paragraph: bool) -> str:
-    """`line` read from the content column of a list item that opens on it. A block written as an item's first content sits inside that item, so ``- ```` opens a fence. The padding is capped as `_open_lists` caps it, or ``-     ```` would read as a fence rather than the indented code it is. A swallowed marker opens no item, so its line is returned whole, as is one four columns past its container. Ported to the frontend as `itemContent` in markdown-list-columns.ts."""
+def _item_content(
+    line: str,
+    after_paragraph: bool,
+    nested: bool = True,
+) -> str:
+    """`line` read from the content column of a list item that opens on it. A block written as an item's first content sits inside that item, so ``- ```` opens a fence. The padding is capped as `_open_lists` caps it, or ``-     ```` would read as a fence rather than the indented code it is. A swallowed marker opens no item, so its line is returned whole, as is one four columns past its container. Unlike the frontend `itemContent`, same-line markers are walked, since the backend reads deeper fences against those columns."""
     if _indent_width(line) >= 4 or (after_paragraph and not _interrupts_paragraph(line)):
         return line
-    item = None if _THEMATIC_BREAK.match(line) else _LIST_ITEM.match(line)
-    if item is None:
-        return line
-    padding = _indent_width(item.group("space"))
-    # Over-indented content starts one column past the marker.
-    over = padding - 1 if padding > _MAX_ITEM_PADDING else 0
-    return " " * over + line[item.end() :]
+    content = line
+    item_indent = _indent_width(line)
+    nested_item = False
+    # Same-line markers nest as in `_open_lists`, so `- - ~~~` opens the inner item's fence.
+    while (
+        item := None if _THEMATIC_BREAK.match(content) else _LIST_ITEM.match(content)
+    ) is not None:
+        marker_end = item_indent + len(item.group("marker"))
+        padding = _indent_width(item.group("space"), marker_end if nested_item else 0)
+        # Over-indented content starts one column past the marker.
+        over = padding - 1 if padding > _MAX_ITEM_PADDING else 0
+        content = " " * over + content[item.end() :]
+        if over or padding == 0 or not nested:
+            break
+        item_indent = marker_end + padding
+        nested_item = True
+    return content
 
 
 def _quote_content(line: str) -> str:
@@ -980,7 +1013,6 @@ def _open_lists(
         return _ListState(columns[:-1] if state.empty_item else columns)
     indent = _indent_width(line)
     item = None if _THEMATIC_BREAK.match(line) else _LIST_ITEM.match(line)
-    empty = item is not None and not line[item.end() :].strip()
     if _lazy_marker(line, state, after_paragraph, quoted):
         # A lazy continuation or an underline, so the open items are untouched.
         return state
@@ -988,14 +1020,36 @@ def _open_lists(
     # Four columns past its container the marker is code, or lazy text, so it opens no list of its own.
     if item is None or indent - (columns[-1] if columns else 0) >= 4:
         return _ListState(columns)
-    marker = item.group("marker")
-    padding = _indent_width(item.group("space"))
-    if padding == 0 or padding > _MAX_ITEM_PADDING:
-        # An empty or over-indented item still holds one column of content.
-        padding = 1
     while columns and columns[-1] > indent:
         columns = columns[:-1]
-    return _ListState((*columns, indent + len(marker) + padding), empty_item = empty)
+    opened = list(columns)
+    item_indent = indent
+    rest = line
+    nested_item = False
+    while True:
+        marker = item.group("marker")
+        # Only a nested marker measures its tab from its own column, so outer items read as before.
+        raw_padding = _indent_width(
+            item.group("space"), item_indent + len(marker) if nested_item else 0
+        )
+        # An empty or over-indented item still holds one column of content.
+        padding = 1 if raw_padding == 0 or raw_padding > _MAX_ITEM_PADDING else raw_padding
+        content_column = item_indent + len(marker) + padding
+        opened.append(content_column)
+        rest = rest[item.end() :]
+        if padding != raw_padding:
+            break
+        relative = _indent_width(rest)
+        if relative >= 4 or _THEMATIC_BREAK.match(rest):
+            break
+        nested = _LIST_ITEM.match(rest)
+        if nested is None:
+            break
+        item = nested
+        item_indent = content_column + relative
+        nested_item = True
+    # Only the innermost item can be empty, so a blank line closes just that one.
+    return _ListState(tuple(opened), empty_item = not rest.strip())
 
 
 def _opens_html_block(line: str, after_paragraph: bool) -> bool:
