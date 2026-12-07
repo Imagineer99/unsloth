@@ -1,0 +1,34 @@
+name: Project folders A/B
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  chromium:
+    if: github.repository == 'Imagineer99/unsloth' && github.ref == 'refs/heads/fix/pr17779-folder-validation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.14.0
+      - name: Install isolated Chromium driver
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/pip" install playwright==1.56.0
+          "$RUNNER_TEMP/browser/bin/playwright" install --with-deps chromium
+      - name: Check both pinned revisions
+        run: |
+          result=0
+          for side in before after; do
+            if [[ "$side" == before ]]; then sha=f4b803d35a2b6ef0e3fb5fe8af1fcdf401acd997; else sha=7ef728930fc1d2d4c1e682cb7e6f1aee828d1212; fi
+            path="$RUNNER_TEMP/$side"
+            git init -q "$path"
+            git -C "$path" fetch --depth 1 https://github.com/unslothai/unsloth.git "$sha"
+            git -C "$path" checkout -q --detach FETCH_HEAD
+            bash .github/pr17779/build.sh "$path" "$sha"
+            "$RUNNER_TEMP/browser/bin/python" .github/pr17779/check.py "$side" "$path" "$sha" || result=1
+          done
+          exit "$result"
