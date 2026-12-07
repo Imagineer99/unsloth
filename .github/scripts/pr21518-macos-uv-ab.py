@@ -30,7 +30,8 @@ def main(d):
         marker = "\n# Bump all three ceilings when the next minor is validated;"
         assert src.count(marker) == 1 and 'step "venv" "using environment"' in src.split(marker)[0][-220:]
         driver = tree / "probe-install.sh"
-        driver.write_text(src.split(marker)[0] + '\nprintf "%s\\n" "$(command -v uv)" > "$HOME/selected"\n')
+        driver.write_text(src.replace(marker, '\nprintf "%s\\n" "$(command -v uv)" > "$HOME/selected"\nexit 0\n' + marker, 1))
+        sp.run(["/bin/sh", "-n", driver], check=True)
         home = d / (label + "-home")
         bin_ = home / "cargo bin"
         bin_.mkdir(parents=True)
