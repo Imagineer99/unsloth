@@ -4238,6 +4238,7 @@ export const ja = {
       advancedSettings: "詳細設定",
       defaultAdvancedSettings: "デフォルト",
       nonDefaultAdvancedSettings: "デフォルト以外の設定: {count} 件",
+      ggufQuant: "GGUF の量子化",
     },
     datasetPicker: {
       noun: "データセット",
@@ -4565,6 +4566,8 @@ export const ja = {
       drafterDraftSteps: "ドラフトトークン数",
       maxSteps: "最大ステップ数",
       epochs: "エポック数",
+      modelDefaultsReplacedEdits:
+        "{model} の推奨設定を適用しました。置き換えた項目: {fields}。",
       useMaxSteps: "最大ステップ数を使用",
       useEpochs: "エポック数を使用",
       stepGuidancePass: "約 {steps} ステップで、実効バッチ {batch} のとき {rows} 行を 1 周します。",

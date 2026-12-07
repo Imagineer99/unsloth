@@ -4566,6 +4566,7 @@ export const id = {
       advancedSettings: "Pengaturan lanjutan",
       defaultAdvancedSettings: "Default",
       nonDefaultAdvancedSettings: "{count} bukan default",
+      ggufQuant: "Kuantisasi GGUF",
     },
     datasetPicker: {
       noun: "dataset",
@@ -4912,6 +4913,8 @@ export const id = {
       drafterDraftSteps: "Token draf",
       maxSteps: "Langkah Maks",
       epochs: "Epoch",
+      modelDefaultsReplacedEdits:
+        "Pengaturan yang direkomendasikan untuk {model} diterapkan. Diganti: {fields}.",
       useMaxSteps: "Gunakan Langkah Maks",
       useEpochs: "Gunakan Epoch",
       stepGuidancePass: "Sekitar {steps} langkah adalah satu putaran atas {rows} baris Anda dengan batch efektif {batch}.",

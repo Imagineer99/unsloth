@@ -4271,6 +4271,7 @@ export const ar = {
       advancedSettings: "الإعدادات المتقدمة",
       defaultAdvancedSettings: "الإعدادات الافتراضية",
       nonDefaultAdvancedSettings: "{count} غير افتراضي",
+      ggufQuant: "تكميم GGUF",
     },
     datasetPicker: {
       noun: "مجموعات البيانات",
@@ -4603,6 +4604,8 @@ export const ar = {
       drafterDraftSteps: "رموز المسودة",
       maxSteps: "الحد الأقصى للخطوات",
       epochs: "الحقب (Epochs)",
+      modelDefaultsReplacedEdits:
+        "تم تطبيق الإعدادات الموصى بها لـ {model}. تم استبدال: {fields}.",
       useMaxSteps: "استخدام الحد الأقصى للخطوات",
       useEpochs: "استخدام الحقب",
       stepGuidancePass: "حوالي {steps} خطوة تعني مرورًا واحدًا على صفوفك البالغة {rows} بدفعة فعلية قدرها {batch}.",

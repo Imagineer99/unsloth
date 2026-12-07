@@ -4323,6 +4323,7 @@ export const fr = {
       advancedSettings: "Paramètres avancés",
       defaultAdvancedSettings: "Valeurs par défaut",
       nonDefaultAdvancedSettings: "{count} non standard",
+      ggufQuant: "Quantification GGUF",
     },
     datasetPicker: {
       noun: "jeux de données",
@@ -4667,6 +4668,8 @@ export const fr = {
       drafterDraftSteps: "Tokens de brouillon",
       maxSteps: "Nombre max d'étapes",
       epochs: "Époques",
+      modelDefaultsReplacedEdits:
+        "Paramètres recommandés appliqués pour {model}. Remplacé : {fields}.",
       useMaxSteps: "Utiliser le nombre max d'étapes",
       useEpochs: "Utiliser les époques",
       stepGuidancePass: "Environ {steps} étapes correspondent à un passage sur vos {rows} lignes avec un lot effectif de {batch}.",

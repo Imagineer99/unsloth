@@ -4322,6 +4322,7 @@ export const de = {
       advancedSettings: "Erweiterte Einstellungen",
       defaultAdvancedSettings: "Standardwerte",
       nonDefaultAdvancedSettings: "{count} abweichend",
+      ggufQuant: "GGUF-Quantisierung",
     },
     datasetPicker: {
       noun: "Datensätze",
@@ -4659,6 +4660,8 @@ export const de = {
       drafterDraftSteps: "Draft-Tokens",
       maxSteps: "Max. Schritte",
       epochs: "Epochen",
+      modelDefaultsReplacedEdits:
+        "Empfohlene Einstellungen für {model} übernommen. Ersetzt: {fields}.",
       useMaxSteps: "Max. Schritte verwenden",
       useEpochs: "Epochen verwenden",
       stepGuidancePass: "Etwa {steps} Schritte sind ein Durchlauf über deine {rows} Zeilen bei einer effektiven Batchgröße von {batch}.",

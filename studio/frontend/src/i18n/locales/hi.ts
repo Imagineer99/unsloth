@@ -4281,6 +4281,7 @@ export const hi = {
       advancedSettings: "उन्नत सेटिंग्स",
       defaultAdvancedSettings: "डिफ़ॉल्ट",
       nonDefaultAdvancedSettings: "{count} गैर-डिफ़ॉल्ट",
+      ggufQuant: "GGUF क्वांटाइज़ेशन",
     },
     datasetPicker: {
       noun: "डेटासेट",
@@ -4613,6 +4614,8 @@ export const hi = {
       drafterDraftSteps: "ड्राफ्ट टोकन",
       maxSteps: "अधिकतम स्टेप्स",
       epochs: "एपॉक",
+      modelDefaultsReplacedEdits:
+        "{model} के लिए अनुशंसित सेटिंग्स लागू की गईं। बदला गया: {fields}।",
       useMaxSteps: "अधिकतम स्टेप्स का उपयोग करें",
       useEpochs: "एपॉक का उपयोग करें",
       stepGuidancePass: "लगभग {steps} स्टेप्स, {batch} के प्रभावी बैच पर आपकी {rows} पंक्तियों का एक पूरा पास है।",

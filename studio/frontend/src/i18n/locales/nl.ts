@@ -4615,6 +4615,7 @@ export const nl = {
       advancedSettings: "Geavanceerde instellingen",
       defaultAdvancedSettings: "Standaard",
       nonDefaultAdvancedSettings: "{count} niet-standaard",
+      ggufQuant: "GGUF-kwantisatie",
     },
     datasetPicker: {
       noun: "datasets",
@@ -4963,6 +4964,8 @@ export const nl = {
       drafterDraftSteps: "Draft-tokens",
       maxSteps: "Max. stappen",
       epochs: "Epochs",
+      modelDefaultsReplacedEdits:
+        "Aanbevolen instellingen voor {model} toegepast. Vervangen: {fields}.",
       useMaxSteps: "Max. stappen gebruiken",
       useEpochs: "Epochs gebruiken",
       stepGuidancePass: "Ongeveer {steps} stappen is één doorgang over je {rows} rijen bij een effectieve batch van {batch}.",
