@@ -541,22 +541,10 @@ def _mistral_format_error(model_name):
     )
 
 
-# (model type pattern, name, first transformers release registering it). qwen4_exp shipped earlier.
-_MIN_TRANSFORMERS_FOR_MODEL_TYPE = (
-    (re.compile(r"\bqwen4(?:_moe)?(?:_text)?\b"), "Qwen4", "5.26.0"),
-    (re.compile(r"qwen3_5"), "Qwen3.5", "5.2.0"),
+from ._transformers_minimum import (
+    _MIN_TRANSFORMERS_FOR_MODEL_TYPE,
+    _raise_if_transformers_too_old,
 )
-
-
-def _raise_if_transformers_too_old(autoconfig_error):
-    for pattern, name, minimum in _MIN_TRANSFORMERS_FOR_MODEL_TYPE:
-        if pattern.search(autoconfig_error):
-            raise ImportError(
-                f"Unsloth: Your transformers version of {transformers_version} does not support {name}.\n"
-                f"The minimum required version is {minimum}.\n"
-                f'Try `pip install --upgrade "transformers>={minimum}"`\n'
-                f"to obtain the latest transformers build, then restart this session."
-            )
 
 
 def _has_sequence_classification_architecture(config):

@@ -28,6 +28,7 @@ import functools
 import math
 import os
 import re
+import sys
 import threading
 import types
 import warnings
@@ -43,6 +44,7 @@ from .._gguf_load import (
     recorded_gguf_retry_kwargs,
 )
 from ..kernels import dequant_cache as _dequant_cache
+from ._transformers_minimum import raise_if_transformers_too_old_in_chain
 from ..kernels import gguf_reference as _ref
 
 __all__ = [
@@ -2352,9 +2354,14 @@ def _packed_config_archs():
 
 
 def gguf_packed_retry_kwargs(error, kwargs):
+    if getattr(error, "_unsloth_transformers_minimum", False):
+        return None  # the installed transformers lacks the model type: a packed load cannot help
     arch = packed_only_gguf_arch(error)
     if arch is None:
         return None
+    if arch.startswith("inkling2"):
+        from .inkling2 import raise_if_inkling2_unsupported
+        raise_if_inkling2_unsupported()  # a packed load would need transformers 5.24 too
     gguf_file = kwargs.get("gguf_file")
     what = (
         f"Unsloth: `{gguf_file}` is a `{arch}` GGUF. transformers cannot read this architecture's GGUFs, so "
@@ -2490,10 +2497,14 @@ def gguf_packed_config_scope(fn):
         model_name = kwargs.get("model_name", args[0] if args else None)
         if not isinstance(model_name, (str, os.PathLike)):
             return fn(*args, **kwargs)
+        handling = sys.exc_info()[1]  # a caller's in-flight error is not this load's
         if not kwargs.get("gguf_file"):
             try:
                 return fn(*args, **kwargs)
             except Exception as error:
+                # A saved adapter's base config is probed inside the loader, after its own minimum check.
+                # Before the recorded GGUF retry: its own failure (e.g. a renamed file) would hide this one.
+                raise_if_transformers_too_old_in_chain(error, handling)
                 # An adapter trained on a GGUF records the file (its base holds only GGUFs): load that one.
                 retry = recorded_gguf_retry_kwargs(model_name, kwargs)
                 if retry is not None:
@@ -2548,6 +2559,8 @@ def gguf_packed_config_scope(fn):
                         loaded = fn(*args, **kwargs)
                     flush_gguf_dense_notes()
                 except Exception as error:
+                    # A saved adapter's base config is probed in here too: name the minimum before any retry.
+                    raise_if_transformers_too_old_in_chain(error, handling)
                     packed = gguf_packed_retry_kwargs(error, kwargs)
                     if packed is None:
                         flush_gguf_dense_notes()
@@ -2563,6 +2576,9 @@ def gguf_packed_config_scope(fn):
                 finally:
                     if notes is not None:
                         _GGUF_DENSE_NOTES.reset(notes)
+        except Exception as error:
+            raise_if_transformers_too_old_in_chain(error, handling)
+            raise
         finally:
             scan.__exit__(None, None, None)
             _GGUF_CONFIG_SOURCE.reset(token)
