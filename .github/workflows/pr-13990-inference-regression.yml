@@ -12,13 +12,13 @@ jobs:
       - name: Check out the baseline
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: b68795d1b9bb448ea6774da7129c9de776ba52f7
+          ref: 12a46e1e69ad13749659b38a573ca8f1a6a0428f
           path: baseline
           persist-credentials: false
       - name: Check out the resolved package
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: fefe22436b9d6e5f363b588ba07720f8ebfe2f0a
+          ref: ${{ github.sha }}
           path: candidate
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0

@@ -68,6 +68,7 @@ from core.inference.mcp_images import (
     is_image_tool as mcp_is_image_tool,
     is_synthetic_image_turn as mcp_is_synthetic_image_turn,
 )
+from core.inference.tool_tasks import offers_background_tasks
 from core.inference.tool_facts import (
     STEPWISE,
     repeatable,
@@ -3492,6 +3493,10 @@ class _ToolLoopMixin:
                                 execute_tool, "python_analyses"
                             ):
                                 kwargs["python_analyses"] = _analyses
+                            if offers_background_tasks(tools) and accepts_kwarg(
+                                execute_tool, "background_tasks"
+                            ):
+                                kwargs["background_tasks"] = True
                             return execute_tool(
                                 _decision.tool_name,
                                 _decision.arguments,

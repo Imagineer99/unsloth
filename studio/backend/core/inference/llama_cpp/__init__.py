@@ -282,6 +282,7 @@ from core.inference.mcp_images import (
     is_synthetic_image_turn as mcp_is_synthetic_image_turn,
     mentions_images as mcp_images_mentioned_in,
 )
+from core.inference.tool_tasks import offers_background_tasks
 from core.inference.tool_facts import STEPWISE, repeatable
 from core.inference.tool_loop_controller import (
     TRUNCATED_TOOL_TURN_MESSAGE,
