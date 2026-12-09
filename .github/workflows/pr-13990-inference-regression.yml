@@ -1,0 +1,62 @@
+name: PR 13990 inference regression
+on:
+  push:
+    branches: [fix/llama-cpp-package-sync]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 12a46e1e69ad13749659b38a573ca8f1a6a0428f
+          path: baseline
+          persist-credentials: false
+      - name: Check out the resolved package
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install shared CPU test dependencies
+        run: |
+          python -m pip install uv
+          uv pip install --system --index-url https://download.pytorch.org/whl/cpu 'torch>=2.4,<2.11' 'torchaudio<2.11'
+          uv pip install --system -r baseline/studio/backend/requirements/studio.txt python-multipart aiofiles sqlalchemy pyyaml jinja2 mammoth unpdf 'pytest<9.2' pytest-asyncio httpx soundfile librosa 'transformers>=4.51,<=5.18.0'
+          uv pip install --system "$(grep -m1 -E '^peft==' baseline/studio/backend/requirements/extras-no-deps.txt)"
+      - name: Verify current caller and regression contracts on both revisions
+        env:
+          HF_HUB_OFFLINE: '1'
+        run: |
+          set -euo pipefail
+          checks=(test_dflash_draft_n_max test_moe_spill_default_slots test_moe_cache_pageable test_qwen4_sampling_defaults test_spilled_mtp_weak_host)
+          for name in "${checks[@]}"; do
+            cmp "baseline/studio/backend/tests/$name.py" "candidate/studio/backend/tests/$name.py"
+          done
+          for side in baseline candidate; do (
+            cd "$side"
+            export PYTHONPATH="$PWD/studio/backend:$PWD/tests/_shared:$PWD"
+            export HOME="$RUNNER_TEMP/home-$side"
+            mkdir -p "$HOME"
+            git rev-parse HEAD
+            python -c 'import routes.inference'
+            files=()
+            for name in "${checks[@]}"; do files+=("studio/backend/tests/$name.py"); done
+            python -m pytest -q --tb=short --junitxml="$RUNNER_TEMP/$side.xml" "${files[@]}"
+          ); done
+          python - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          def cases(side):
+              rows = ET.parse(root / f"{side}.xml").findall(".//testcase")
+              assert rows and all(not any(x.tag in {"skipped", "error", "failure"} for x in row) for row in rows)
+              return sorted((r.attrib["classname"], r.attrib["name"]) for r in rows)
+          assert cases("baseline") == cases("candidate")
+          print(f'{len(cases("candidate"))} matching cases passed on both revisions')
+          PY
