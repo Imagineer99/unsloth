@@ -1,0 +1,75 @@
+name: PR 22440 compatibility A-B
+on:
+  push:
+    branches: ['fix/pr22440-validation-*']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Check out the exact BEFORE and AFTER trees
+        run: |
+          set -eu
+          for pair in before:f8b4108ff17fe8fb97d0970b9509689ba20659c8 after:840b030a9a339a48b222b87453ec976299ed6b2b; do
+            dir=${pair%%:*}; sha=${pair#*:}
+            git init -q "$dir"
+            git -C "$dir" fetch -q --depth=1 https://github.com/unslothai/unsloth.git "$sha"
+            git -C "$dir" checkout --quiet --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$sha"
+            echo "$dir $sha"
+          done
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.10'
+      - name: Install probe dependencies
+        id: deps
+        run: python -m pip install pytest==9.2.0 fastapi==0.141.1 pydantic==2.13.4 pyjwt structlog pillow httpx cryptography pyyaml python-multipart packaging bcrypt platformdirs huggingface-hub jeepney
+      - name: BEFORE - no new Python 3.9 import incompatibilities
+        working-directory: before
+        run: python -m pytest --noconftest -q tests/test_python39_compatibility.py::test_studio_evaluated_unions_do_not_grow
+      - name: AFTER - no new Python 3.9 import incompatibilities
+        working-directory: after
+        run: python -m pytest --noconftest -q tests/test_python39_compatibility.py::test_studio_evaluated_unions_do_not_grow
+      - name: AFTER - idle socket survives until client disconnect
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        working-directory: after
+        env:
+          PYTHONPATH: studio/backend
+          UNSLOTH_STUDIO_HOME: ${{ runner.temp }}/preview-test
+        run: |
+          python - <<'PY'
+          import asyncio, os, time
+          from fastapi import FastAPI
+          from starlette.websockets import WebSocket
+          from routes import editor_preview as ep
+
+          async def run():
+              app = FastAPI()
+              session = ep.Preview(owner="owner", editor="roblox", hosted=True)
+              app.state.editor_previews = {"test": session}
+              session.socket_tickets["fixture"] = time.monotonic() + 15
+              scope = dict(type="websocket", scheme="ws", server=("127.0.0.1",3101),
+                  client=("127.0.0.1",4000), app=app, path="/", query_string=b"",
+                  headers=[(b"host",b"127.0.0.1:3101"),(b"origin",b"http://127.0.0.1:3101")],
+                  subprotocols=[ep.SOCKET_PROTOCOL,"fixture"])
+              queue = asyncio.Queue()
+              await queue.put({"type":"websocket.connect"})
+              events = []
+              async def send(message):
+                  events.append(message["type"])
+                  print(message["type"], round(time.monotonic()-start, 2), flush=True)
+              start = time.monotonic()
+              task = asyncio.create_task(ep.hosted_socket(WebSocket(scope,queue.get,send),"test"))
+              await asyncio.sleep(1.1)
+              if task.done():
+                  await task
+                  raise AssertionError("socket ended before client disconnect")
+              assert events == ["websocket.accept"], events
+              await queue.put({"type":"websocket.disconnect","code":1000})
+              await asyncio.wait_for(task, 2)
+              assert events == ["websocket.accept","websocket.close"], events
+          os.environ["UNSLOTH_STUDIO_HOSTED_EDITOR_PREVIEW"] = "1"
+          asyncio.run(run())
+          PY
