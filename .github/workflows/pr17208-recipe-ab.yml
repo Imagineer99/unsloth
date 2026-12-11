@@ -1,0 +1,62 @@
+name: PR 17208 recipe A-B
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pr17208-recipe-ab.yml'
+      - 'tests/repro17208_probe.py'
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'Imagineer99/unsloth' && github.head_ref == 'fix/pr17208-image-recipe-ab'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare both dependency pins and immutable source trees
+        id: prepare
+        run: |
+          for pin in 0.5.4 0.5.2; do
+            python3.12 -m venv "$RUNNER_TEMP/env-$pin"
+            "$RUNNER_TEMP/env-$pin/bin/pip" install --quiet "data-designer==$pin" pytest fastapi python-multipart pyjwt passlib bcrypt psutil sqlalchemy httpx pillow duckdb huggingface_hub python-dotenv platformdirs structlog python-jose argon2-cffi sse-starlette aiofiles rich tomli filelock
+          done
+          for pair in base:923e2ed5f35eb745930f880899a8b21ba554e82e head:1497f20623a7166993020118eb58ecfc2cde2b73; do
+            side="${pair%:*}"
+            sha="${pair#*:}"
+            root="$RUNNER_TEMP/$side"
+            git init -q "$root"
+            git -C "$root" fetch -q --depth=1 https://github.com/unslothai/unsloth.git "$sha"
+            git -C "$root" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$root" rev-parse HEAD)" = "$sha"
+            cp tests/repro17208_probe.py "$root/studio/backend/tests/test_pr17208_probe.py"
+          done
+      - name: base / 0.5.4 / image_endpoint
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          REVISION: base
+        run: |
+          cd "$RUNNER_TEMP/base/studio/backend"
+          "$RUNNER_TEMP/env-0.5.4/bin/python" -m pytest -qs tests/test_pr17208_probe.py::test_image_endpoint
+      - name: head / 0.5.4 / image_endpoint
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          REVISION: head
+        run: |
+          cd "$RUNNER_TEMP/head/studio/backend"
+          "$RUNNER_TEMP/env-0.5.4/bin/python" -m pytest -qs tests/test_pr17208_probe.py::test_image_endpoint
+      - name: base / 0.5.2 / legacy_sampler
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          REVISION: base
+        run: |
+          cd "$RUNNER_TEMP/base/studio/backend"
+          "$RUNNER_TEMP/env-0.5.2/bin/python" -m pytest -qs tests/test_pr17208_probe.py::test_legacy_sampler
+      - name: head / 0.5.2 / legacy_sampler
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          REVISION: head
+        run: |
+          cd "$RUNNER_TEMP/head/studio/backend"
+          "$RUNNER_TEMP/env-0.5.2/bin/python" -m pytest -qs tests/test_pr17208_probe.py::test_legacy_sampler
