@@ -116,6 +116,28 @@ def _paths(requests):
     return [path for path, _ in requests]
 
 
+@pytest.mark.parametrize("use_image", [False, True])
+def test_legacy_facade_only_needs_image_routing_for_a_used_local_image(
+    tmp_path, monkeypatch, use_image
+):
+    pytest.importorskip("data_designer")
+    from data_designer.engine.models.facade import ModelFacade
+    from core.data_recipe.service import build_config_builder, create_data_designer
+
+    monkeypatch.delattr(ModelFacade, "_unsloth_local_image_route_patch_applied", raising = False)
+    monkeypatch.delattr(ModelFacade, "_build_image_generation_request", raising = False)
+    recipe = _recipe("http://127.0.0.1:1/v1")
+    if use_image:
+        with pytest.raises(ValueError, match = "requires Data Designer 0.5.4"):
+            create_data_designer(recipe, artifact_path = str(tmp_path))
+    else:
+        # An unused local image preset can remain on the canvas after its image column is removed.
+        recipe["columns"] = recipe["columns"][:1]
+        designer = create_data_designer(recipe, artifact_path = str(tmp_path))
+        result = designer.preview(build_config_builder(recipe), num_records = 2)
+        assert len(result.dataset) == 2
+
+
 def test_a_local_image_model_is_generated_through_images_generations(tmp_path, provider):
     pytest.importorskip("data_designer")
     from core.data_recipe.jsonable import image_column_names

@@ -536,7 +536,12 @@ def _apply_data_designer_local_image_route_patch() -> None:
     if getattr(ModelFacade, "_unsloth_local_image_route_patch_applied", False):
         return
 
-    original_build = ModelFacade._build_image_generation_request
+    original_build = getattr(ModelFacade, "_build_image_generation_request", None)
+    if not callable(original_build):
+        raise ValueError(
+            "Local image generation in Data Recipes requires Data Designer 0.5.4. "
+            "Update the Unsloth dependencies before running this recipe."
+        )
 
     @functools.wraps(original_build)
     def _patched_build(self, prompt, multi_modal_context, kwargs):
@@ -552,11 +557,18 @@ def _apply_data_designer_local_image_route_patch() -> None:
 
 def _register_studio_diffusion_aliases(recipe: dict[str, Any]) -> None:
     _studio_diffusion_aliases.clear()
+    used_image_aliases = {
+        column["model_alias"]
+        for column in recipe.get("columns") or []
+        if isinstance(column, dict)
+        and column.get("column_type") == "image"
+        and isinstance(column.get("model_alias"), str)
+    }
     for model_config in recipe.get("model_configs") or []:
         if not isinstance(model_config, dict) or model_config.get(DIFFUSION_ROUTE_KEY) is not True:
             continue
         alias = model_config.get("alias")
-        if isinstance(alias, str) and alias:
+        if isinstance(alias, str) and alias in used_image_aliases:
             _studio_diffusion_aliases.add(alias)
 
 
@@ -953,7 +965,6 @@ def create_data_designer(recipe: dict[str, Any], *, artifact_path: str | None = 
     _apply_data_designer_seed_uri_quote_patch()
     _apply_data_designer_sql_inline_config_patch()
     _apply_data_designer_python_validator_path_patch()
-    _apply_data_designer_local_image_route_patch()
     from data_designer.interface.data_designer import (  # pyright: ignore[reportMissingImports]
         DEFAULT_SEED_READERS,
         DataDesigner,
@@ -964,6 +975,8 @@ def create_data_designer(recipe: dict[str, Any], *, artifact_path: str | None = 
         artifact_path = str(recipe_datasets_root())
 
     _register_studio_diffusion_aliases(recipe)
+    if _studio_diffusion_aliases:
+        _apply_data_designer_local_image_route_patch()
     recipe = _strip_frontend_model_config_metadata(recipe)
     model_providers = build_model_providers(recipe)
     _validate_recipe_runtime_support(recipe, model_providers)
