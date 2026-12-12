@@ -1,0 +1,49 @@
+name: PR 19146 host RAM A/B
+
+on:
+  push:
+    branches: [fix/pr19146-host-ram-ab-dec01]
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BASE_SHA: cf0d15313fbd9c229e64f5acb2bf348dd7b7843a
+      HEAD_SHA: a6da62fbbb5a91daf78f323c29e5d97907f78a56
+      UNSLOTH_IS_PRESENT: '1'
+      UNSLOTH_ALLOW_CPU: '1'
+      UNSLOTH_DIFFUSION_ATTENTION_INSTALL: '0'
+      HF_HUB_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify both pinned source snapshots
+        run: |
+          git init sources
+          git -C sources fetch --no-tags --depth=1 https://github.com/unslothai/unsloth.git "$BASE_SHA" "$HEAD_SHA"
+          for side in base head; do
+            if [[ "$side" == base ]]; then sha="$BASE_SHA"; else sha="$HEAD_SHA"; fi
+            git -C sources worktree add --quiet --detach "../$side" "$sha"
+            test "$(git -C "$side" rev-parse HEAD)" = "$sha"
+            echo "$side $sha"
+          done
+      - name: Install CPU test dependencies
+        run: |
+          python -m pip install uv==0.12.1
+          uv venv .venv
+          uv pip install --index-url https://download.pytorch.org/whl/cpu torch==2.11.0
+          uv pip install diffusers==0.42.1 transformers==5.5.0 accelerate==1.16.0 safetensors==0.8.0 \
+            structlog==26.1.0 psutil==7.2.2 fastapi==0.165.0 pillow==13.0.0 gguf==0.19.0 \
+            sqlalchemy==2.1.9 pyjwt==2.15.1 pyyaml==6.0.4 python-dotenv==1.2.4
+      - name: Baseline load decisions
+        run: PYTHONPATH=base/studio/backend .venv/bin/python .github/scripts/pr19146_host_ram.py base
+      - name: Require the draft to refuse both unsafe loads
+        run: PYTHONPATH=head/studio/backend .venv/bin/python .github/scripts/pr19146_host_ram.py head
