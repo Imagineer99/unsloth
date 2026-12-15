@@ -1,0 +1,91 @@
+name: Chat stream A/B 23319
+on:
+  push:
+    branches: [fix/23319-stream-ab-8a33535]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'Imagineer99/unsloth'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]  # Linux retry only. Original matrix run 49574274459.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: '1'
+      UNSLOTH_DISABLE_UPDATE_CHECK: '1'
+      UNSLOTH_STUDIO_HOME: ${{ github.workspace }}/sandbox
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/stream-ab
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: unslothai/unsloth
+          ref: 1f40750ea0e95b78cb2650c71ea8982771bf059d
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: unslothai/unsloth
+          ref: 8a3353540abb3cfde7e5c4139df4452ba2c55acd
+          path: head
+          persist-credentials: false
+      - name: Verify both checkouts
+        run: |
+          test "$(git -C base rev-parse HEAD)" = 1f40750ea0e95b78cb2650c71ea8982771bf059d
+          test "$(git -C head rev-parse HEAD)" = 8a3353540abb3cfde7e5c4139df4452ba2c55acd
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install CPU test dependencies
+        run: |
+          python -m pip install -q pytest pytest-asyncio fastapi httpx structlog pyjwt cryptography huggingface-hub python-multipart pyyaml packaging psutil numpy pillow requests jinja2 json5 websockets uvicorn bcrypt markdown-it-py mdit-py-plugins json-repair
+      - name: Run lifecycle controls on head
+        run: |
+          cd head/studio/backend
+          python -m pytest -q --tb=short tests/test_resumable_streams.py tests/test_chat_generation_supervisor.py tests/test_sf_client_tools_passthrough.py -k 'resumable or disconnect or logout or stop or kept_streams'
+      - name: Compare disconnect, Stop and retention contracts
+        if: "!cancelled()"
+        run: |
+          failures=0
+          for side in base head; do
+            SIDE=$side UNSLOTH_STUDIO_HOME="$PWD/$side-home" python -m pytest -q -s --tb=short .github/stream-ab/test_probe.py || failures=1
+          done
+          exit "$failures"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        if: "!cancelled() && runner.os == 'Linux'"
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install browser harness
+        if: "!cancelled() && runner.os == 'Linux'"
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund playwright@1.56.1 typescript@5.9.3 @typescript/typescript6@6.0.2 zustand@5.0.11 react@19.2.4
+          ./node_modules/.bin/playwright install chromium firefox webkit
+      - name: Install missing Linux browser libraries
+        if: "!cancelled() && runner.os == 'Linux'"
+        timeout-minutes: 10
+        env:
+          RETRY_ATTEMPTS: '2'
+          RETRY_ATTEMPT_TIMEOUT: '180'
+          APT_ACQUIRE_RETRIES: '0'
+        run: |
+          if ! node -e 'const p=require("playwright"); (async()=>{for(const k of ["chromium","firefox","webkit"])await (await p[k].launch()).close()})()'; then
+            bash head/.github/scripts/retry-with-apt-lock.sh ./node_modules/.bin/playwright install-deps chromium firefox webkit
+          fi
+      - name: Check browser tool gating and recovery controls
+        if: "!cancelled() && runner.os == 'Linux'"
+        run: |
+          cd head/studio/frontend
+          node --test tests/{chat-stream-*,browser-agent-gate,durable-gate,keep-running-when-tab-closed}.test.ts
+      - name: Compare byte cuts, repeated drops and legacy completion
+        if: "!cancelled() && runner.os == 'Linux'"
+        run: node .github/stream-ab/browser.cjs
