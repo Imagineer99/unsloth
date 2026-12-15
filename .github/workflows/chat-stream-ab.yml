@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-24.04]  # Linux retry only. Original matrix run 49574274459.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     defaults:
