@@ -61,7 +61,7 @@ test("refreshFile swaps new bytes into the open tab without moving focus", async
   const first = openChatFile("sandbox:s1:log.md", "v1");
   const second = openChatFile("sandbox:s1:other.md", "x");
   assert.equal(useBrowserStore.getState().activeTabId, second);
-  useBrowserStore.getState().refreshFile("file:sandbox:s1:log.md", new Blob(["v2"]));
+  await useBrowserStore.getState().refreshFile("sandbox:s1:log.md", async () => new Blob(["v2"]));
   await flush();
   assert.equal(await shownText(first), "v2");
   // The refresh is silent: the other tab stays active and no second tab appeared.
@@ -75,7 +75,7 @@ test("refreshFile swaps new bytes into the open tab without moving focus", async
 test("refreshFile with the same bytes leaves the tab's entry alone", async () => {
   const tabId = openChatFile("sandbox:s2:log.md", "same");
   const before = fileEntry(tabId).fileId;
-  useBrowserStore.getState().refreshFile("file:sandbox:s2:log.md", new Blob(["same"]));
+  await useBrowserStore.getState().refreshFile("sandbox:s2:log.md", async () => new Blob(["same"]));
   await flush();
   assert.equal(fileEntry(tabId).fileId, before);
   assert.equal(await shownText(tabId), "same");
@@ -86,7 +86,7 @@ test("refreshFile updates a tab open in another chat", async () => {
   useBrowserStore.setState((state) => ({
     tabs: state.tabs.map((tab) => (tab.id === tabId ? { ...tab, chat: "single:other" } : tab)),
   }));
-  useBrowserStore.getState().refreshFile("file:sandbox:s3:log.md", new Blob(["v2"]));
+  await useBrowserStore.getState().refreshFile("sandbox:s3:log.md", async () => new Blob(["v2"]));
   await flush();
   assert.equal(await shownText(tabId), "v2");
 });
@@ -350,6 +350,77 @@ test("a file tab's openKey maps to the same token scope as a tool-result refresh
   assert.equal(fileTokenScope("file:html:sandbox:s1:log.md"), "sandbox:s1:log.md");
   // The tool-result refresh builds its scope the same way.
   assert.equal(`sandbox:${"s1"}:${"log.md"}`, fileTokenScope("file:sandbox:s1:log.md"));
+});
+
+for (const closeFirst of [true, false]) {
+  test(`a delayed refresh cannot overwrite a file reopened ${closeFirst ? "after closing" : "in place"}`, async () => {
+    const session = closeFirst ? "closed" : "in-place";
+    const key = `sandbox:${session}:log.md`;
+    const original = openChatFile(key, "v1");
+    const sibling = openChatFile(`html:${key}`, "v1");
+    let finish!: (response: Response) => void;
+    globals.__authFetch = () => new Promise<Response>((resolve) => { finish = resolve; });
+    refreshSandboxFileTabs(session, "log.md");
+    if (closeFirst) useBrowserStore.getState().closeTab(original);
+    const reopened = openChatFile(key, "v3");
+    assert.equal(reopened === original, !closeFirst);
+    finish(new Response("v2"));
+    await flush();
+    assert.equal(await shownText(reopened), "v3");
+    assert.equal(await shownText(sibling), "v2");
+  });
+}
+
+test("Reload superseding a tool read updates both chats and the HTML preview", async () => {
+  const key = "sandbox:shared:page.html";
+  const store = useBrowserStore.getState;
+  const previousChat = store().chat;
+  const first = openChatFile(key, "v1");
+  const preview = openChatFile(`html:${key}`, "v1");
+  store().showChat("single:reload");
+  try {
+    let reloads = 0;
+    store().openFile({
+      key,
+      name: "page.html",
+      blob: new Blob(["v1"]),
+      refetch: async () => {
+        reloads++;
+        return new Blob(["v3"]);
+      },
+    });
+    const second = store().activeTabId!;
+    assert.notEqual(second, first);
+    const nonce = (id: string) => store().tabs.find((tab) => tab.id === id)!.reloadKey;
+    const before = [nonce(first), nonce(preview), nonce(second)];
+    let finish!: (response: Response) => void;
+    globals.__authFetch = () => new Promise<Response>((resolve) => { finish = resolve; });
+    refreshSandboxFileTabs("shared", "page.html");
+    store().reload(second);
+    finish(new Response("v2"));
+    await flush();
+    assert.equal(reloads, 1);
+    assert.deepEqual(await Promise.all([first, preview, second].map(shownText)), ["v3", "v3", "v3"]);
+    assert.deepEqual([nonce(first), nonce(preview), nonce(second)], [before[0], before[1], before[2] + 1]);
+    assert.equal(store().activeTabId, second);
+  } finally {
+    store().showChat(previousChat);
+  }
+});
+
+test("a newer tool read supersedes a delayed Reload in both views", async () => {
+  let finish!: (blob: Blob) => void;
+  const key = "sandbox:delayed:page.html";
+  const source = openChatFile(key, "v1");
+  const preview = openChatFile(`html:${key}`, "v1", () => new Promise((resolve) => { finish = resolve; }));
+  useBrowserStore.getState().reload(preview);
+  globals.__authFetch = async () => new Response("v3");
+  refreshSandboxFileTabs("delayed", "page.html");
+  await flush();
+  finish(new Blob(["v2"]));
+  await flush();
+  assert.equal(await shownText(source), "v3");
+  assert.equal(await shownText(preview), "v3");
 });
 
 test("an out-of-order refresh fetch does not apply stale bytes last", async () => {

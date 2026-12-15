@@ -143,15 +143,18 @@ test("new inventories only build file groups and rows while the popover content 
 });
 
 test("a clicked file opens in the browser panel, as a page or as a file", async () => {
-  const pages: unknown[] = [];
+  type Reloadable = { refetch?: () => Promise<Blob> };
+  const pages: Reloadable[] = [];
+  const reads: string[] = [];
+  let disk = "<p>hi</p>";
   const views: unknown[] = [];
-  const opened: {
+  const opened: (Reloadable & {
     name: string;
     key?: string;
     type: string;
     text: string;
     diff?: string;
-  }[] = [];
+  })[] = [];
   let panel = true;
   const children = (props: { children: React.ReactNode }) => props.children;
   const { openChatFile, dataUrlBlob } = loadWithStubs<{
@@ -169,8 +172,8 @@ test("a clicked file opens in the browser panel, as a page or as a file", async 
         }),
       },
       filesOpenInBrowser: () => panel,
-      openHtmlInBrowser: (page: unknown) => pages.push(page),
-      openFileInBrowser: (input: {
+      openHtmlInBrowser: (page: Reloadable) => pages.push(page),
+      openFileInBrowser: (input: Reloadable & {
         blob: Blob;
         name: string;
         key?: string;
@@ -178,6 +181,7 @@ test("a clicked file opens in the browser panel, as a page or as a file", async 
       }) =>
         void input.blob.text().then((text) =>
           opened.push({
+            ...(input.refetch ? { refetch: input.refetch } : {}),
             name: input.name,
             key: input.key,
             type: input.blob.type,
@@ -188,8 +192,10 @@ test("a clicked file opens in the browser panel, as a page or as a file", async 
     },
     "@/components/assistant-ui/link-context-menu": {},
     "@/components/assistant-ui/sandbox-file-load": {
-      loadSandboxFile: async () =>
-        new Blob(["<p>hi</p>"], { type: "text/html" }),
+      loadSandboxFile: async (session: string, name: string) => {
+        reads.push(`${session}/${name}`);
+        return new Blob([disk], { type: name.endsWith(".html") ? "text/html" : "text/plain" });
+      },
     },
     "@/components/ui/popover": {
       Popover: children,
@@ -230,9 +236,14 @@ test("a clicked file opens in the browser panel, as a page or as a file", async 
   page.name = "game.html";
   page.sandbox = { sessionId: "s", name: "game.html" };
   assert.equal(await openChatFile(page), true);
+  const reloadPage = pages[0].refetch;
+  assert.ok(reloadPage);
+  disk = "<p>updated</p>";
+  assert.equal(await (await reloadPage()).text(), disk);
   assert.deepEqual(pages, [
     {
       key: "sandbox:s:game.html",
+      refetch: reloadPage,
       sandbox: { sessionId: "s", file: "game.html" },
       name: "game.html",
       code: "<p>hi</p>",
@@ -252,7 +263,7 @@ test("a clicked file opens in the browser panel, as a page or as a file", async 
   image.dataUrl = "data:image/png;base64,aGk=";
   assert.equal(await openChatFile(image), true);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(opened, [
+  assert.deepEqual(opened.slice(), [
     {
       name: "snippet.py",
       key: "chat-file:2",
@@ -277,6 +288,19 @@ test("a clicked file opens in the browser panel, as a page or as a file", async 
     diff: "@@ -1 +1 @@\n-a\n+b",
   });
   assert.deepEqual(views, [["tab", { mode: "changes" }]]);
+
+  const notes = file(5);
+  notes.name = "notes.md";
+  notes.kind = "code";
+  notes.sandbox = { sessionId: "s", name: "sub/notes.md" };
+  disk = "old";
+  assert.equal(await openChatFile(notes), true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const reloadNotes = opened.at(-1)?.refetch;
+  assert.ok(reloadNotes);
+  disk = "new";
+  assert.equal(await (await reloadNotes()).text(), "new");
+  assert.deepEqual(reads, ["s/game.html", "s/game.html", "s/sub/notes.md", "s/sub/notes.md"]);
 
   const png = dataUrlBlob("data:image/png,%89PNG%0D%0A%E2%9C%93é");
   assert.equal(png.type, "image/png");

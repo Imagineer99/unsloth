@@ -246,8 +246,11 @@ export async function openChatFile(file: ChatFile): Promise<boolean> {
   const html =
     file.kind === "html" || /\.html?$/i.test(file.sandbox?.name ?? "");
   let blob: Blob;
+  let refetch: (() => Promise<Blob>) | undefined;
   if (file.sandbox) {
-    blob = await loadSandboxFile(file.sandbox.sessionId, file.sandbox.name);
+    const { sessionId, name } = file.sandbox;
+    refetch = () => loadSandboxFile(sessionId, name);
+    blob = await refetch();
   } else if (file.dataUrl) {
     blob = dataUrlBlob(file.dataUrl);
   } else if (file.text != null) {
@@ -259,6 +262,7 @@ export async function openChatFile(file: ChatFile): Promise<boolean> {
   if (html) {
     openHtmlInBrowser({
       sandbox: file.sandbox && { sessionId: file.sandbox.sessionId, file: file.sandbox.name },
+      refetch,
       key,
       name: file.name,
       code: await blob.text(),
@@ -269,7 +273,7 @@ export async function openChatFile(file: ChatFile): Promise<boolean> {
   }
   const contentType =
     blob.type && blob.type !== "application/octet-stream" ? blob.type : undefined;
-  openFileInBrowser({ blob, name: file.name, contentType, key, diff });
+  openFileInBrowser({ blob, name: file.name, contentType, key, diff, refetch });
   const tabId = useBrowserStore.getState().activeTabId;
   if (diff && tabId) useBrowserStore.getState().setFileView(tabId, { mode: "changes" });
   return true;

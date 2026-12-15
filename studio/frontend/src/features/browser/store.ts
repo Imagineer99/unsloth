@@ -148,8 +148,8 @@ export function hasRefetcher(openKey: string): boolean {
   return refetchers.has(openKey);
 }
 
-// Per scope, the newest refresh token. Two refreshes for one file can have fetches in flight at
-// once; the token lets a stale fetch drop itself so the newest bytes win, not whichever resolves last.
+// Each tab tracks its latest read independently. Reopening a tab supersedes its pending read
+// without cancelling the same read for a different chat.
 // Tokens come from one counter that never resets, so a scope entry deleted on success can never be
 // handed a token an older in-flight fetch already holds.
 const refreshTokens = new Map<string, number>();
@@ -169,10 +169,7 @@ export function isLatestRefreshToken(scope: string, token: number): boolean {
   return true;
 }
 
-/**
- * The token scope for a file tab's openKey: the `file:` (and HTML `html:`) prefix stripped, so a
- * manual Reload and a tool-result refresh of the same file share one scope and order together.
- */
+/** Source and HTML preview keys identify the same sandbox file for both Reload and tool reads. */
 export function fileTokenScope(openKey: string): string {
   return openKey.replace(/^file:(html:)?/, "");
 }
@@ -424,8 +421,8 @@ type BrowserState = {
     options?: { newTab?: boolean; background?: boolean; method?: "GET" | "POST"; body?: string; from?: string },
   ) => void;
   openFile: (input: OpenFileInput) => void;
-  /** Swaps new bytes into every tab showing `openKey`, in any chat; no panel focus. */
-  refreshFile: (openKey: string, blob: Blob) => void;
+  /** Read once for all matching sandbox tabs. Only an explicit Reload restarts a preview. */
+  refreshFile: (scope: string, load: () => Promise<Blob>, reloadTabId?: string) => Promise<void>;
   editFile: (tabId: string, blob: Blob) => void;
   navigate: (
     tabId: string,
@@ -871,6 +868,7 @@ export const useBrowserStore = create<BrowserState>((set, get) => {
       };
       const existing = openKey ? chatTabs(get()).find((tab) => tab.openKey === openKey) : undefined;
       if (openKey && existing) {
+        refreshTokens.delete(existing.id);
         focusExisting(openKey);
         if (page) get().setFileView(existing.id, { pageTarget: { page } });
         queueFileRefresh(existing.id, entry, blob);
@@ -880,15 +878,38 @@ export const useBrowserStore = create<BrowserState>((set, get) => {
       openTab(tab);
       if (page) get().setFileView(tab.id, { pageTarget: { page } });
     },
-    refreshFile: (openKey, blob) => {
-      for (const tab of get().tabs) {
-        if (tab.openKey !== openKey) continue;
-        const shown = currentEntry(tab);
-        if (shown.kind !== "file") continue;
-        const fileId = newId("file");
-        files.set(fileId, blob);
-        copySandboxOrigin(shown.fileId, blob);
-        queueFileRefresh(tab.id, { ...shown, fileId }, blob);
+    refreshFile: async (scope, load, reloadTabId) => {
+      // Snapshot the recipients before reading. A tab opened later already has its own bytes.
+      const sandbox = scope.startsWith("sandbox:");
+      const targets = get().tabs.filter((tab) =>
+        sandbox ? tab.openKey && fileTokenScope(tab.openKey) === scope : tab.id === reloadTabId,
+      );
+      if (!targets.length) return;
+      const tokens = targets.map(({ id, openKey }) => ({ id, openKey, token: nextRefreshToken(id) }));
+      try {
+        const blob = await load();
+        for (const { id, openKey, token } of tokens) {
+          if (!isLatestRefreshToken(id, token)) continue;
+          const tab = get().tabs.find((candidate) => candidate.id === id);
+          const entry = tab && currentEntry(tab);
+          if (entry?.kind !== "file" || entry.openKey !== openKey) continue;
+
+          if (id === reloadTabId) {
+            // Run again even when the fetched bytes match. Leave other tabs' views alone.
+            pageCache.delete(entry);
+            set((state) => ({
+              tabs: patchTab(state.tabs, id, (current) => ({ ...current, reloadKey: current.reloadKey + 1 })),
+            }));
+          }
+          const fileId = newId("file");
+          files.set(fileId, blob);
+          copySandboxOrigin(entry.fileId, blob);
+          queueFileRefresh(id, { ...entry, fileId }, blob);
+        }
+      } catch (error) {
+        // Keep the last good bytes. A failed read must not discard a newer request.
+        for (const { id, token } of tokens) isLatestRefreshToken(id, token);
+        console.debug("[file-refresh] file refresh failed:", error);
       }
     },
     editFile: (tabId, blob) => {
@@ -965,35 +986,8 @@ export const useBrowserStore = create<BrowserState>((set, get) => {
       // A chat file tab re-reads from disk; re-showing its snapshot would be the same stale bytes.
       const refetchKey = shown.kind === "file" ? shown.openKey : undefined;
       const refetch = refetchKey ? refetchers.get(refetchKey) : undefined;
-      if (refetch) {
-        // One scope per file, shared with tool-result refreshes, so the newest edit wins either way.
-        const scope = fileTokenScope(refetchKey as string);
-        // Two quick Reloads can have fetches in flight at once; only the newest may apply.
-        const token = nextRefreshToken(scope);
-        void refetch()
-          .then((blob) => {
-            if (!isLatestRefreshToken(scope, token)) return;
-            const current = get().tabs.find((candidate) => candidate.id === tabId);
-            const entry = current && currentEntry(current);
-            if (!current || entry?.kind !== "file") return;
-            // An in-memory edit detaches the entry's openKey; a stale Reload must not clobber it.
-            if (entry.openKey !== refetchKey) return;
-
-            // A reload re-renders even when the bytes match, so "Run again" restarts the preview.
-            set((state) => ({
-              tabs: patchTab(state.tabs, tabId, (tab) => ({ ...tab, reloadKey: tab.reloadKey + 1 })),
-            }));
-
-            pageCache.delete(entry);
-            const fileId = newId("file");
-            files.set(fileId, blob);
-            copySandboxOrigin(entry.fileId, blob);
-            queueFileRefresh(tabId, { ...entry, fileId }, blob);
-          })
-          .catch((error) => {
-            // Gone or unreadable: the tab keeps its last good bytes.
-            console.debug("[file-reload] file reload failed:", error);
-          });
+      if (refetchKey && refetch) {
+        void get().refreshFile(fileTokenScope(refetchKey), refetch, tabId);
         return;
       }
 
@@ -1029,6 +1023,7 @@ export const useBrowserStore = create<BrowserState>((set, get) => {
       const { tabs, activeTabId, chat } = get();
       const closing = tabs.find((tab) => tab.id === tabId);
       if (!closing) return;
+      refreshTokens.delete(tabId);
       const remaining = tabs.filter((tab) => tab.id !== tabId);
       const siblings = tabs.filter((tab) => tab.chat === closing.chat);
       const index = siblings.indexOf(closing);

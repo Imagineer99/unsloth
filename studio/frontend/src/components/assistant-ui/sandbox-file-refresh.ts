@@ -3,47 +3,11 @@
 
 // The relative store import keeps this module loadable in node tests, which resolve
 // neither the @/ alias nor a component barrel.
-import { isLatestRefreshToken, nextRefreshToken, useBrowserStore } from "../../features/browser/store.ts";
+import { useBrowserStore } from "../../features/browser/store.ts";
 
 import { loadSandboxFile } from "./sandbox-file-load.ts";
 
-/**
- * Re-reads a chat-folder file into every browser tab showing it, when one is open.
- *
- * A tab holds the bytes from when it was opened; a tool result naming the file means
- * the disk has moved on. Silent: no panel focus, no toast. A file that is gone or
- * fails to load leaves the tab on its last good bytes. Two rapid edits to one file can
- * have fetches in flight at once; the token drops the stale one so the newest bytes win.
- */
+/** A tool result names a changed file. The store reads it only if a tab is showing it. */
 export function refreshSandboxFileTabs(sessionId: string, file: string): void {
-  try {
-    const isOpen = (openKey: string) =>
-      useBrowserStore.getState().tabs.some((tab) => tab.openKey === openKey);
-
-    // HTML files open under an `html:`-prefixed key, so a preview tab and a source tab can coexist.
-    const keysFor = () =>
-      [
-        `file:sandbox:${sessionId}:${file}`,
-        `file:html:sandbox:${sessionId}:${file}`,
-      ].filter(isOpen);
-
-    if (keysFor().length === 0) return;
-
-    // Same scope a manual Reload derives from the tab's openKey, so the two order together.
-    const scope = `sandbox:${sessionId}:${file}`;
-    const token = nextRefreshToken(scope);
-    loadSandboxFile(sessionId, file)
-      .then((blob) => {
-        if (!isLatestRefreshToken(scope, token)) return;
-        // Re-checked at apply time: a tab opened while the fetch was in flight still gets the new bytes.
-        for (const openKey of keysFor()) useBrowserStore.getState().refreshFile(openKey, blob);
-      })
-      .catch((error) => {
-        // Gone or unreadable: keep the tab's last good bytes.
-        console.debug("[sandbox-file-refresh] sandbox file refresh failed:", error);
-      });
-  } catch (error) {
-    // A refresh bug must not break the tool-result handling that calls this.
-    console.debug("[sandbox-file-refresh] sandbox file refresh setup failed:", error);
-  }
+  void useBrowserStore.getState().refreshFile(`sandbox:${sessionId}:${file}`, () => loadSandboxFile(sessionId, file));
 }
