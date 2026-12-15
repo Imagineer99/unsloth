@@ -1,0 +1,52 @@
+name: Claude Desktop A/B 23588
+on:
+  push:
+    branches: [fix/pr-23588-claude-desktop-repro]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: ${{ matrix.os }} / ${{ matrix.side }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, side: base, sha: c3da549ba6e608543895e5c316662f27499c8c50}
+          - {os: ubuntu-latest, side: head, sha: ebca2bf92fcd382b41a5aa9aae2dacc1dc2684a6}
+          - {os: windows-latest, side: head, sha: ebca2bf92fcd382b41a5aa9aae2dacc1dc2684a6}
+          - {os: macos-latest, side: head, sha: ebca2bf92fcd382b41a5aa9aae2dacc1dc2684a6}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: unslothai/unsloth
+          ref: ${{ matrix.sha }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Verify source revision
+        shell: bash
+        run: test "$(git -C source rev-parse HEAD)" = "${{ matrix.sha }}"
+      - name: Native profile restoration
+        if: matrix.side == 'head'
+        working-directory: source
+        run: python ../profiles.py
+      - name: Install probe dependencies
+        if: runner.os == 'Linux'
+        run: python -m pip install -q -r requirements.txt
+      - name: Database isolation and CLI
+        if: runner.os == 'Linux'
+        working-directory: source
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          export HOME="$RUNNER_TEMP/isolated" PYTHONPATH="$PWD:$PWD/studio/backend"
+          mkdir -p "$HOME"
+          python -m pytest -c /dev/null --import-mode=importlib -vs --tb=short ../probe.py unsloth_cli/tests/test_start.py::test_connect_claude_no_launch
+
