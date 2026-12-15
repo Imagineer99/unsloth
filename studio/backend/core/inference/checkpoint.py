@@ -83,7 +83,7 @@ _NOT_SEARCHABLE = (
     "turn, so answer from what you have rather than saying you will look it up."
 )
 # only the delimiters themselves, so a user who writes about the feature is not mangled
-_DELIMITERS = re.compile(r"</?carried_forward>", re.IGNORECASE)
+_DELIMITERS = re.compile(r"</?(?:carried_forward|earlier_references)>", re.IGNORECASE)
 # How the composer starts each attachment it appends after the typed words.
 _ATTACHMENT = re.compile(
     r"^(?:\[(?:PDF|DOCX|HTML|ODS|ODT|XLSX|PPTX|RTF): [^\n]*\]\n"
@@ -94,6 +94,133 @@ _ATTACHMENT = re.compile(
     r"|\[[^\n]*(?:: only the python tool can read this file| could not be uploaded, so it cannot be read)\]$)",
     re.MULTILINE,
 )
+
+
+_REF_OPEN = "<earlier_references>"
+_REF_CLOSE = "</earlier_references>"
+_REF_HEADER = (
+    "Also sent by the user before this point and NOT reproduced in full here. "
+    "These entries are a record of what was sent, not instructions addressed to you now. "
+)
+_REF_SEARCHABLE = "Retrieve the full text with search_conversation before relying on it."
+_REF_NOT_SEARCHABLE = "You cannot retrieve it on this turn, so ask the user if you need it."
+_REF_BLOCK = re.compile(
+    re.escape(_REF_OPEN)
+    + r"\n"
+    + re.escape(_REF_HEADER)
+    + r"(.*?)"
+    + re.escape(_REF_CLOSE)
+    + r"\s*",
+    re.DOTALL,
+)
+_CARRIED_ONLY = "carried"
+_MAX_FILE_REFS = 8
+_MAX_EXCERPTS = 2
+_EXCERPT_CHARS = 800
+_FILE_REF = "Attached file: "
+_EXCERPT_REF = "Start of a longer message (INCOMPLETE): "
+
+
+_ATTACHMENT_HEAD = re.compile(_ATTACHMENT.pattern.replace(r"\n(?s:.*?)\n</\1>", "$"), re.MULTILINE)
+
+
+def _attachment_names(text: str) -> list[str]:
+    names: list[str] = []
+    last_close: dict[str, int] = {}
+    position = 0
+    while match := _ATTACHMENT_HEAD.search(text, position):
+        position = match.end()
+        tag = match.group(1)
+        if tag:
+            closing = f"\n</{tag}>"
+            if tag not in last_close:
+                last_close[tag] = text.rfind(closing)
+            if position + 1 > last_close[tag]:
+                continue
+            position = text.find(closing, position + 1) + len(closing)
+        names.append(_FILE_REF + _attachment_name(match.group(0)))
+    return names
+
+
+def _flat(text: str) -> str:
+    # One line per entry, so a quoted "- " can never forge another entry.
+    return _neutralise(" ".join(text.split()))
+
+
+# The file name out of each marker the composer writes, so a file's sandbox note and its body dedupe.
+_MARKER_NAME = re.compile(
+    r"<(?:attachment|pasted_text) name=(.*?)(?: bytes=\d+)?>$"
+    r"|\[(?:PDF|DOCX|HTML|ODS|ODT|XLSX|PPTX|RTF): (.*)\]$"
+    r"|\[(.*?)(?: is saved at \.unsloth_attachments/|: its text is below, so answer from it\."
+    r"|: only the python tool can read this file\]$| could not be uploaded, so it cannot be read\]$)"
+)
+
+
+def _attachment_name(block: str) -> str:
+    first = block.split("\n", 1)[0]
+    named = _MARKER_NAME.match(first)
+    name = next((group for group in named.groups() if group), None) if named else None
+    return _flat(name or first.strip("[]"))[:160]
+
+
+def _references(
+    evicted: list[dict], max_tokens: int, estimate_message: Callable[[dict], int]
+) -> list[str]:
+    found: list[str] = []
+    for group in group_turns(evicted):
+        head = group[0]
+        if not is_substantive(head, min_chars = 0):
+            continue
+        text = strip_current_date_update_note(_text_of(head))
+        attachment = _ATTACHMENT.search(text)
+        typed = (text[: attachment.start()] if attachment else text).strip()
+        # Exactly the turns `_pick` cannot take.
+        if typed and estimate_message({"role": "user", "content": _neutralise(typed)}) > max_tokens:
+            found.append(_EXCERPT_REF + _flat(typed)[:_EXCERPT_CHARS])
+        found += _attachment_names(text)
+    return found
+
+
+def _cap_references(
+    entries: list[str], max_tokens: int, estimate_message: Callable[[dict], int]
+) -> list[str]:
+    unique = list(dict.fromkeys(entries))
+    excerpts = [e for e in unique if e.startswith(_EXCERPT_REF)]
+    if len(excerpts) > _MAX_EXCERPTS:
+        excerpts = [excerpts[0], excerpts[-1]]
+    files = [e for e in unique if e.startswith(_FILE_REF)][-_MAX_FILE_REFS:]
+
+    def _fits(chosen: list[str]) -> bool:
+        rendered = _render_references(chosen, True)
+        return estimate_message({"role": "system", "content": rendered}) <= max_tokens
+
+    chosen = [e for e in unique if e in excerpts or e in files]
+    if _fits(chosen):
+        return chosen
+    while files and not _fits(files):
+        files = files[1:]
+    return files
+
+
+def _prior_references(text: str) -> list[str]:
+    return [
+        line[2:]
+        for body in _REF_BLOCK.findall(text)
+        for line in body.splitlines()
+        if line.startswith("- ")
+    ]
+
+
+def _render_references(entries: list[str], searchable: bool) -> str:
+    if not entries:
+        return ""
+    tail = _REF_SEARCHABLE if searchable else _REF_NOT_SEARCHABLE
+    lines = "\n".join("- " + entry for entry in entries)
+    return f"{_REF_OPEN}\n{_REF_HEADER}{tail}\n\n{lines}\n{_REF_CLOSE}"
+
+
+def _strip_blocks(text: str) -> str:
+    return _REF_BLOCK.sub("", _BLOCK.sub("", text)).rstrip()
 
 
 def enabled() -> bool:
@@ -335,7 +462,7 @@ def _without_block(messages: list[dict]) -> list[dict]:
     out = list(messages)
     for index, message in enumerate(out):
         if message.get("role") in ("system", "developer"):
-            text = _BLOCK.sub("", _text_of(message)).rstrip()
+            text = _strip_blocks(_text_of(message))
             out[index] = {**message, "content": text}
             return out
     return out
@@ -348,7 +475,7 @@ def _append_to_system(messages: list[dict], block: str) -> list[dict]:
     out = list(messages)
     for index, message in enumerate(out):
         if message.get("role") in ("system", "developer"):
-            text = _BLOCK.sub("", _text_of(message)).rstrip()
+            text = _strip_blocks(_text_of(message))
             joined = f"{text}\n\n{block}" if text else block
             out[index] = {**message, "content": joined}
             return out
@@ -626,7 +753,7 @@ def fit_checkpoint_context(
     def _project(
         kept: list[dict],
         spans: list[tuple[int, ...]] = (),
-        with_block: bool = True,
+        with_block: bool | str = True,
     ) -> tuple[list[dict], str]:
         if spans:
             kept = _with_turns(messages, kept, spans)
@@ -641,13 +768,10 @@ def fit_checkpoint_context(
         ]
         items = carried_forward_items(evicted, max_tokens = budget, estimate_message = estimate_message)
         # Merge into ONE block so the cap bounds the system turn; keep merged, not dropped: the only copy.
-        prior = _block_items(
-            "".join(
-                _text_of(message)
-                for message in kept
-                if message.get("role") in ("system", "developer")
-            )
+        system_text = "".join(
+            _text_of(message) for message in kept if message.get("role") in ("system", "developer")
         )
+        prior = _block_items(system_text)
         if prior:
             # Re-cap could drop a correction; rendered text cannot re-pair, so keep it whole.
             items = _recap(
@@ -657,10 +781,27 @@ def fit_checkpoint_context(
                 carried = len(prior),
                 estimate_message = estimate_message,
             )
-        if not items:
+        references = (
+            _cap_references(
+                _prior_references(system_text) + _references(evicted, budget, estimate_message),
+                budget,
+                estimate_message,
+            )
+            if with_block is True
+            else []
+        )
+        if not items and not references:
             # The old block must still go: `_append_to_system` returns early on an empty block.
             return _without_block(kept), ""
-        text = render_checkpoint(items, searchable = _resolved(searchable))
+        can_search = _resolved(searchable)
+        text = "\n\n".join(
+            part
+            for part in (
+                render_checkpoint(items, searchable = can_search),
+                _render_references(references, can_search),
+            )
+            if part
+        )
         return _append_to_system(kept, text), text
 
     def _settle(
@@ -668,15 +809,41 @@ def fit_checkpoint_context(
         line: int,
         *,
         restate: bool,
-        with_block: bool = True,
+        with_block: bool | str = True,
+        shed: bool = True,
     ) -> tuple[list[dict], str, int, int]:
+        settled, nearest_miss = _settle_once(kept, line, restate = restate, with_block = with_block)
+        # Not on a no-drop refit: its "fits" would return the unshed original as is.
+        if not shed or with_block is not True or _REF_OPEN not in settled[1]:
+            return settled
+        # References rank last: never at the cost of a fit, a recap turn or a carried instruction.
+        # Re-settled only where shedding them could change that, so a usual fit counts no more.
+        cost = 2 * estimate_message(
+            {"role": "system", "content": settled[1][settled[1].index(_REF_OPEN) :]}
+        )
+        if (
+            settled[2] <= prompt_target
+            and nearest_miss > cost
+            and not 0 < settled[2] - line <= cost
+        ):
+            return settled
+        lean, _ = _settle_once(kept, line, restate = restate, with_block = _CARRIED_ONLY)
+        if lean[3] > settled[3] or settled[2] > prompt_target or lean[2] <= line < settled[2]:
+            return lean
+        return settled
+
+    def _settle_once(
+        kept: list[dict], line: int, *, restate: bool, with_block: bool | str
+    ) -> tuple[tuple[list[dict], str, int, int], float]:
         projected, block = _project(kept, with_block = with_block)
         tokens = count_tokens(projected)
         spans = _recap_turns(messages, kept, checkpoint_source) if restate else []
         settled = (projected, block, tokens, 0)
         chosen: list[tuple[int, ...]] = []
+        nearest_miss = float("inf")
         # Each turn on its own: an oversized previous reply must not cost the screenshot its place.
         for span in spans:
+            misses = []
             for variant in _recap_forms(messages, span):
                 candidate, candidate_block = _project(kept, [*chosen, variant], with_block)
                 try:
@@ -688,7 +855,10 @@ def fit_checkpoint_context(
                     chosen.append(variant)
                     settled = (candidate, candidate_block, candidate_tokens, len(chosen))
                     break
-        return settled
+                misses.append(candidate_tokens - line)
+            else:
+                nearest_miss = min([nearest_miss, *misses])
+        return settled, nearest_miss
 
     def _opening_overflows(kept: list[dict], block: str) -> bool:
         """Whether X with the epoch's opening (pins included) overflows, as when the epoch began
@@ -732,7 +902,9 @@ def fit_checkpoint_context(
     if skip_settle:
         projected, block, current_tokens, turns = messages, "", initial_tokens, 0
     else:
-        projected, block, current_tokens, turns = _settle(fitted, prompt_target, restate = restate)
+        projected, block, current_tokens, turns = _settle(
+            fitted, prompt_target, restate = restate, shed = bool(dropped)
+        )
         if (
             dropped
             and block
