@@ -1,7 +1,7 @@
 name: Chat stream A/B 23319
 on:
   push:
-    branches: [fix/23319-stream-ab-8a33535]
+    branches: [fix/23319-stream-ab-macos15]
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]  # Linux retry only. Original matrix run 49574274459.
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     defaults:
