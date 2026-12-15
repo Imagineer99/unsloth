@@ -1,0 +1,35 @@
+name: PR 22515 saved chat compatibility
+on:
+  push:
+    branches: [fix/pr-22515-ab]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install isolated test dependencies
+        run: |
+          python3 -m venv env
+          env/bin/pip install pytest fastapi httpx requests structlog psutil pillow pyyaml numpy python-multipart pyjwt bcrypt cryptography python-dotenv huggingface_hub
+      - name: Compare pinned initial tool catalogs
+        run: |
+          set -eu
+          git init -q source
+          cd source
+          git remote add public https://github.com/unslothai/unsloth.git
+          run_side() {
+            git fetch --no-tags --depth=1 public "$2"
+            git checkout -q --detach "$2"
+            test "$(git rev-parse HEAD)" = "$2"
+            git rev-parse HEAD
+            (cd studio/backend && PYTHONPATH=. ../../../env/bin/python ../../../probe.py "$1" "../../../$1.json")
+          }
+          run_side before b1ab928eb3011eae3fe7d11dfc85cddd277bb1ed
+          run_side head 4da6d821c985d5c53676a0751f94ced2e6a3cb55
+          cd ..
+          env/bin/python check.py
