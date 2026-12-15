@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15]
+        os: [macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     defaults:
@@ -18,6 +18,7 @@ jobs:
         shell: bash
     env:
       PYTHONUTF8: '1'
+      UNSLOTH_DISABLE_UPDATE_CHECK: '1'
       UNSLOTH_STUDIO_HOME: ${{ github.workspace }}/sandbox
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -68,7 +69,18 @@ jobs:
         if: "!cancelled() && runner.os == 'Linux'"
         run: |
           npm install --ignore-scripts --no-audit --no-fund playwright@1.56.1 typescript@5.9.3 @typescript/typescript6@6.0.2 zustand@5.0.11 react@19.2.4
-          ./node_modules/.bin/playwright install --with-deps chromium firefox webkit
+          ./node_modules/.bin/playwright install chromium firefox webkit
+      - name: Install missing Linux browser libraries
+        if: "!cancelled() && runner.os == 'Linux'"
+        timeout-minutes: 10
+        env:
+          RETRY_ATTEMPTS: '2'
+          RETRY_ATTEMPT_TIMEOUT: '180'
+          APT_ACQUIRE_RETRIES: '0'
+        run: |
+          if ! node -e 'const p=require("playwright"); (async()=>{for(const k of ["chromium","firefox","webkit"])await (await p[k].launch()).close()})()'; then
+            bash head/.github/scripts/retry-with-apt-lock.sh ./node_modules/.bin/playwright install-deps chromium firefox webkit
+          fi
       - name: Check browser tool gating and recovery controls
         if: "!cancelled() && runner.os == 'Linux'"
         run: |
