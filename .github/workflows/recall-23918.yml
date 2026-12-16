@@ -1,0 +1,85 @@
+# Disposable repro workflow. Delete after validation.
+
+name: "PR 23918 prompt recall A/B"
+
+on:
+  push:
+    branches:
+      - "fix/pr-23918-recall-ab-b3492789"
+
+permissions:
+  contents: read
+
+jobs:
+  repro:
+    name: "Targeted repro"
+    runs-on: "ubuntu-24.04"
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: "Install test dependencies"
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --only-binary=:all: --disable-pip-version-check -q -r .github/scripts/recall-23918.txt
+
+      - name: "Verify pinned revisions and stage the same tests"
+        shell: bash
+        run: |
+          set -euo pipefail
+          for side in base head; do
+            revision=db05102b7bb0c51190525a7b2d679806c4fc4494
+            if [ "$side" = head ]; then revision=b349278938ddbb318473bee5b81e4e1fb2fedf7b; fi
+            git init -q "$side"
+            git -C "$side" fetch -q --no-tags --depth=1 https://github.com/unslothai/unsloth.git "$revision"
+            test "$(git -C "$side" rev-parse FETCH_HEAD)" = "$revision"
+            git -C "$side" checkout -q --detach FETCH_HEAD
+            echo "$side $(git -C "$side" rev-parse HEAD)"
+            cp .github/scripts/test_prompt_recall_23918.py "$side/studio/backend/tests/"
+          done
+
+      - name: "Base must reproduce prefix breaks and preserve recall"
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AB_SIDE=base OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONHASHSEED=1
+          export HOME="$RUNNER_TEMP/base-home" TMPDIR="$RUNNER_TEMP/base-tmp"
+          export UNSLOTH_STUDIO_HOME="$HOME/app" HF_HUB_OFFLINE=1
+          mkdir -p "$HOME" "$TMPDIR"
+          cd base/studio/backend
+          python -m pytest -q -rfsE --tb=short -s --timeout=90 --timeout-method=thread --junitxml="$TMPDIR/results.xml" tests/test_prompt_recall_23918.py
+          python - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          tests = ET.parse(os.environ["TMPDIR"] + "/results.xml").findall(".//testcase")
+          assert len(tests) == 6 and not any(t.find("skipped") is not None for t in tests)
+          for case in tests:
+              print("PASS", case.get("name"))
+          PY
+
+      - name: "Head must preserve prefixes and recall"
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AB_SIDE=head OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONHASHSEED=1
+          export HOME="$RUNNER_TEMP/head-home" TMPDIR="$RUNNER_TEMP/head-tmp"
+          export UNSLOTH_STUDIO_HOME="$HOME/app" HF_HUB_OFFLINE=1
+          mkdir -p "$HOME" "$TMPDIR"
+          cd head/studio/backend
+          python -m pytest -q -rfsE --tb=short -s --timeout=90 --timeout-method=thread --junitxml="$TMPDIR/results.xml" tests/test_prompt_recall_23918.py
+          python - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          tests = ET.parse(os.environ["TMPDIR"] + "/results.xml").findall(".//testcase")
+          assert len(tests) == 6 and not any(t.find("skipped") is not None for t in tests)
+          for case in tests:
+              print("PASS", case.get("name"))
+          PY
+
