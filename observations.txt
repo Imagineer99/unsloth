@@ -1,0 +1,261 @@
+URL rows show (is_image, image_column, format, is_plain_text_for_one_column) on main then the PR.
+CASE rows show preview (format, needs_mapping), then auto (success, format, decoded_image) and HTTP hits.
+AUDIO rows show the selected column, training message parts and HTTP hits.
+VIDEO rows show success, parts or rejection, and HTTP hits. Indices are zero-based.
+STREAM rows show format and needs_mapping. SINGLE rows show format and is_image.
+Aggregate suite summaries follow in the order shown in README.md.
+widebase  445 passed, 45 warnings in 254.33s (0:04:14)
+multibase  110 passed, 3 warnings in 49.21s
+wide  446 passed, 45 warnings in 138.67s (0:02:18)
+multibroad  110 passed, 3 warnings in 58.21s
+olderbase  3 failed, 374 passed, 1 skipped in 57.73s
+olderbroad  3 failed, 375 passed, 1 skipped in 56.77s
+
+## matrix-3.12
+Linux 3.12.11
+{'HTTP(S)': 30576, 'corrected FN': 1010, 'corrected FP': 5186, 'non-http': 396, 'length': 30, 'non-string': 12}
+/chart.PNG#view (False, None, 'unknown', True) => (True, 'asset', 'simple_image_text', False)
+/post?next=chart.png (True, 'asset', 'simple_image_text', False) => (False, None, 'unknown', True)
+/chart.jpg?size=2 (True, 'asset', 'simple_image_text', False) => (True, 'asset', 'simple_image_text', False)
+/post#chart.gif (True, 'asset', 'simple_image_text', False) => (False, None, 'unknown', True)
+/download?file=chart.png (True, 'asset', 'simple_image_text', False) => (False, None, 'unknown', True)
+/chart.svg#view?x=1 (False, None, 'unknown', True) => (True, 'asset', 'simple_image_text', False)
+/chart.png?sig=one%23two#hi (True, 'asset', 'simple_image_text', False) => (True, 'asset', 'simple_image_text', False)
+/a.png%23view (False, None, 'unknown', True) => (False, None, 'unknown', True)
+/x%3Fy.jpg (True, 'asset', 'simple_image_text', False) => (True, 'asset', 'simple_image_text', False)
+edge https://host.png#view False True
+edge https://host.png True True
+edge https://host.png?size=1 True True
+edge https://host.png/#view False False
+edge http://[bad/p.png#x False True
+edge http:///x.png#t False True
+image [True, True]
+image_url [True, False]
+photo [True, True]
+asset [True, False]
+url [True, False]
+picture [True, True]
+link [True, False]
+img [True, True]
+OK
+
+## matrix-windows
+Windows 3.13.17
+{'HTTP(S)': 30576, 'corrected FN': 1010, 'corrected FP': 5186, 'non-http': 396, 'length': 30, 'non-string': 12}
+/chart.PNG#view (False, None, 'unknown', True) => (True, 'asset', 'simple_image_text', False)
+/post?next=chart.png (True, 'asset', 'simple_image_text', False) => (False, None, 'unknown', True)
+/chart.jpg?size=2 (True, 'asset', 'simple_image_text', False) => (True, 'asset', 'simple_image_text', False)
+/post#chart.gif (True, 'asset', 'simple_image_text', False) => (False, None, 'unknown', True)
+/download?file=chart.png (True, 'asset', 'simple_image_text', False) => (False, None, 'unknown', True)
+/chart.svg#view?x=1 (False, None, 'unknown', True) => (True, 'asset', 'simple_image_text', False)
+/chart.png?sig=one%23two#hi (True, 'asset', 'simple_image_text', False) => (True, 'asset', 'simple_image_text', False)
+/a.png%23view (False, None, 'unknown', True) => (False, None, 'unknown', True)
+/x%3Fy.jpg (True, 'asset', 'simple_image_text', False) => (True, 'asset', 'simple_image_text', False)
+edge https://host.png#view False True
+edge https://host.png True True
+edge https://host.png?size=1 True True
+edge https://host.png/#view False False
+edge http://[bad/p.png#x False True
+edge http:///x.png#t False True
+image [True, True]
+image_url [True, False]
+photo [True, True]
+asset [True, False]
+url [True, False]
+picture [True, True]
+link [True, False]
+img [True, True]
+OK
+
+## http-base
+CASE base asset /chart.PNG#view preview ('unknown', True) auto (True, 'unknown', False) []
+MANUAL asset /chart.PNG#view decoded OK [('GET', '/chart.PNG')]
+CASE base asset /post?next=chart.png preview ('simple_image_text', False) auto (False, 'simple_image_text', False) [('GET', '/post?next=chart.png')]
+CASE base asset /chart.png?sig=1%2B2&exp=100#view preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.png?sig=1%2B2&exp=100')]
+CASE base asset /download?file=chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/download?file=chart.png')]
+CASE base asset /?url=cdn.example.org/chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/?url=cdn.example.org/chart.png')]
+CASE base asset /chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.png')]
+CASE base asset /dir%23a/chart.png#crop?x=2 preview ('unknown', True) auto (True, 'unknown', False) []
+MANUAL asset /dir%23a/chart.png#crop?x=2 decoded OK [('GET', '/dir%23a/chart.png')]
+CASE base image_url /chart.PNG#view preview ('unknown', True) auto (True, 'unknown', False) []
+MANUAL image_url /chart.PNG#view decoded OK [('GET', '/chart.PNG')]
+CASE base image_url /post?next=chart.png preview ('simple_image_text', False) auto (False, 'simple_image_text', False) [('GET', '/post?next=chart.png')]
+CASE base image_url /chart.png?sig=1%2B2&exp=100#view preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.png?sig=1%2B2&exp=100')]
+CASE base image_url /download?file=chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/download?file=chart.png')]
+CASE base image_url /?url=cdn.example.org/chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/?url=cdn.example.org/chart.png')]
+CASE base image_url /chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.png')]
+CASE base image_url /dir%23a/chart.png#crop?x=2 preview ('unknown', True) auto (True, 'unknown', False) []
+MANUAL image_url /dir%23a/chart.png#crop?x=2 decoded OK [('GET', '/dir%23a/chart.png')]
+CASE base image /chart.PNG#view preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.PNG')]
+CASE base image /post?next=chart.png preview ('simple_image_text', False) auto (False, 'simple_image_text', False) [('GET', '/post?next=chart.png')]
+CASE base image /chart.png?sig=1%2B2&exp=100#view preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.png?sig=1%2B2&exp=100')]
+CASE base image /download?file=chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/download?file=chart.png')]
+CASE base image /?url=cdn.example.org/chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/?url=cdn.example.org/chart.png')]
+CASE base image /chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.png')]
+CASE base image /dir%23a/chart.png#crop?x=2 preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/dir%23a/chart.png')]
+DONE base
+
+## http-merged
+CASE merged asset /chart.PNG#view preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.PNG')]
+CASE merged asset /post?next=chart.png preview ('unknown', True) auto (True, 'unknown', False) []
+CASE merged asset /chart.png?sig=1%2B2&exp=100#view preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.png?sig=1%2B2&exp=100')]
+CASE merged asset /download?file=chart.png preview ('unknown', True) auto (True, 'unknown', False) []
+MANUAL asset /download?file=chart.png decoded OK [('GET', '/download?file=chart.png')]
+CASE merged asset /?url=cdn.example.org/chart.png preview ('unknown', True) auto (True, 'unknown', False) []
+MANUAL asset /?url=cdn.example.org/chart.png decoded OK [('GET', '/?url=cdn.example.org/chart.png')]
+CASE merged asset /chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.png')]
+CASE merged asset /dir%23a/chart.png#crop?x=2 preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/dir%23a/chart.png')]
+CASE merged image_url /chart.PNG#view preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.PNG')]
+CASE merged image_url /post?next=chart.png preview ('unknown', True) auto (True, 'unknown', False) []
+CASE merged image_url /chart.png?sig=1%2B2&exp=100#view preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.png?sig=1%2B2&exp=100')]
+CASE merged image_url /download?file=chart.png preview ('unknown', True) auto (True, 'unknown', False) []
+MANUAL image_url /download?file=chart.png decoded OK [('GET', '/download?file=chart.png')]
+CASE merged image_url /?url=cdn.example.org/chart.png preview ('unknown', True) auto (True, 'unknown', False) []
+MANUAL image_url /?url=cdn.example.org/chart.png decoded OK [('GET', '/?url=cdn.example.org/chart.png')]
+CASE merged image_url /chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.png')]
+CASE merged image_url /dir%23a/chart.png#crop?x=2 preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/dir%23a/chart.png')]
+CASE merged image /chart.PNG#view preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.PNG')]
+CASE merged image /post?next=chart.png preview ('simple_image_text', False) auto (False, 'simple_image_text', False) [('GET', '/post?next=chart.png')]
+CASE merged image /chart.png?sig=1%2B2&exp=100#view preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.png?sig=1%2B2&exp=100')]
+CASE merged image /download?file=chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/download?file=chart.png')]
+CASE merged image /?url=cdn.example.org/chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/?url=cdn.example.org/chart.png')]
+CASE merged image /chart.png preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/chart.png')]
+CASE merged image /dir%23a/chart.png#crop?x=2 preview ('simple_image_text', False) auto (True, 'simple_image_text', True) [('GET', '/dir%23a/chart.png')]
+DONE merged
+
+## media-base
+VIDEO base image /download?file=chart.png row 0 success False ["Rows mix video ('video') with image columns ['image']; video conversion would drop the images, so remove those columns or split the dataset."] []
+VIDEO base image /chart.PNG#view row 0 success True ['video', 'text'] []
+VIDEO base image /chart.png?sig=yes row 0 success False ["Rows mix video ('video') with image columns ['image']; video conversion would drop the images, so remove those columns or split the dataset."] []
+VIDEO base image /post?next=chart.png row 0 success False ["Rows mix video ('video') with image columns ['image']; video conversion would drop the images, so remove those columns or split the dataset."] []
+VIDEO base image /download?file=chart.png row 40 success False ["Failed to convert video + text rows to VLM format: Rows mix video with image columns ['image']; video conversion would drop the images, so remove those columns or split the dataset."] []
+AUDIO base image /download?file=chart.png auto image ['image', 'audio', 'text'] [('HEAD', '/download?file=chart.png'), ('GET', '/download?file=chart.png')]
+AUDIO base image /chart.PNG#view auto None ['audio', 'text'] []
+AUDIO base image /chart.png?sig=yes auto image ['image', 'audio', 'text'] [('HEAD', '/chart.png?sig=yes'), ('GET', '/chart.png?sig=yes')]
+AUDIO base image /?url=cdn.example.org/chart.png auto image ['image', 'audio', 'text'] [('HEAD', '/?url=cdn.example.org/chart.png'), ('GET', '/?url=cdn.example.org/chart.png')]
+AUDIO base image /download?file=chart.png mapped image ['image', 'audio', 'text'] [('HEAD', '/download?file=chart.png'), ('GET', '/download?file=chart.png')]
+AUDIO base image_url /download?file=chart.png auto image_url ['image', 'audio', 'text'] [('HEAD', '/download?file=chart.png'), ('GET', '/download?file=chart.png')]
+AUDIO base image_url /chart.PNG#view auto None ['audio', 'text'] []
+AUDIO base image_url /chart.png?sig=yes auto image_url ['image', 'audio', 'text'] [('HEAD', '/chart.png?sig=yes'), ('GET', '/chart.png?sig=yes')]
+AUDIO base image_url /?url=cdn.example.org/chart.png auto image_url ['image', 'audio', 'text'] [('HEAD', '/?url=cdn.example.org/chart.png'), ('GET', '/?url=cdn.example.org/chart.png')]
+AUDIO base image_url /download?file=chart.png mapped image_url ['image', 'audio', 'text'] [('HEAD', '/download?file=chart.png'), ('GET', '/download?file=chart.png')]
+AUDIO base asset /download?file=chart.png auto asset ['image', 'audio', 'text'] [('HEAD', '/download?file=chart.png'), ('GET', '/download?file=chart.png')]
+AUDIO base asset /chart.PNG#view auto None ['audio', 'text'] []
+AUDIO base asset /chart.png?sig=yes auto asset ['image', 'audio', 'text'] [('HEAD', '/chart.png?sig=yes'), ('GET', '/chart.png?sig=yes')]
+AUDIO base asset /?url=cdn.example.org/chart.png auto asset ['image', 'audio', 'text'] [('HEAD', '/?url=cdn.example.org/chart.png'), ('GET', '/?url=cdn.example.org/chart.png')]
+AUDIO base asset /download?file=chart.png mapped asset ['image', 'audio', 'text'] [('HEAD', '/download?file=chart.png'), ('GET', '/download?file=chart.png')]
+DONE base
+
+## media-head
+VIDEO head image /download?file=chart.png row 0 success True ['video', 'text'] []
+VIDEO head image /chart.PNG#view row 0 success False ["Rows mix video ('video') with image columns ['image']; video conversion would drop the images, so remove those columns or split the dataset."] []
+VIDEO head image /chart.png?sig=yes row 0 success False ["Rows mix video ('video') with image columns ['image']; video conversion would drop the images, so remove those columns or split the dataset."] []
+VIDEO head image /post?next=chart.png row 0 success True ['video', 'text'] []
+VIDEO head image /download?file=chart.png row 40 success True ['video', 'text'] []
+AUDIO head image /download?file=chart.png auto None ['audio', 'text'] []
+AUDIO head image /chart.PNG#view auto image ['image', 'audio', 'text'] [('HEAD', '/chart.PNG'), ('GET', '/chart.PNG')]
+AUDIO head image /chart.png?sig=yes auto image ['image', 'audio', 'text'] [('HEAD', '/chart.png?sig=yes'), ('GET', '/chart.png?sig=yes')]
+AUDIO head image /?url=cdn.example.org/chart.png auto None ['audio', 'text'] []
+AUDIO head image /download?file=chart.png mapped image ['image', 'audio', 'text'] [('HEAD', '/download?file=chart.png'), ('GET', '/download?file=chart.png')]
+AUDIO head image_url /download?file=chart.png auto None ['audio', 'text'] []
+AUDIO head image_url /chart.PNG#view auto image_url ['image', 'audio', 'text'] [('HEAD', '/chart.PNG'), ('GET', '/chart.PNG')]
+AUDIO head image_url /chart.png?sig=yes auto image_url ['image', 'audio', 'text'] [('HEAD', '/chart.png?sig=yes'), ('GET', '/chart.png?sig=yes')]
+AUDIO head image_url /?url=cdn.example.org/chart.png auto None ['audio', 'text'] []
+AUDIO head image_url /download?file=chart.png mapped image_url ['image', 'audio', 'text'] [('HEAD', '/download?file=chart.png'), ('GET', '/download?file=chart.png')]
+AUDIO head asset /download?file=chart.png auto None ['audio', 'text'] []
+AUDIO head asset /chart.PNG#view auto asset ['image', 'audio', 'text'] [('HEAD', '/chart.PNG'), ('GET', '/chart.PNG')]
+AUDIO head asset /chart.png?sig=yes auto asset ['image', 'audio', 'text'] [('HEAD', '/chart.png?sig=yes'), ('GET', '/chart.png?sig=yes')]
+AUDIO head asset /?url=cdn.example.org/chart.png auto None ['audio', 'text'] []
+AUDIO head asset /download?file=chart.png mapped asset ['image', 'audio', 'text'] [('HEAD', '/download?file=chart.png'), ('GET', '/download?file=chart.png')]
+DONE head
+
+## media-merged
+VIDEO merged image /download?file=chart.png row 0 success True ['video', 'text'] []
+VIDEO merged image /chart.PNG#view row 0 success False ["Rows mix video ('video') with image columns ['image']; video conversion would drop the images, so remove those columns or split the dataset."] []
+VIDEO merged image /chart.png?sig=yes row 0 success False ["Rows mix video ('video') with image columns ['image']; video conversion would drop the images, so remove those columns or split the dataset."] []
+VIDEO merged image /post?next=chart.png row 0 success True ['video', 'text'] []
+VIDEO merged image /download?file=chart.png row 40 success True ['video', 'text'] []
+AUDIO merged image /download?file=chart.png auto None ['audio', 'text'] []
+AUDIO merged image /chart.PNG#view auto image ['image', 'audio', 'text'] [('HEAD', '/chart.PNG'), ('GET', '/chart.PNG')]
+AUDIO merged image /chart.png?sig=yes auto image ['image', 'audio', 'text'] [('HEAD', '/chart.png?sig=yes'), ('GET', '/chart.png?sig=yes')]
+AUDIO merged image /?url=cdn.example.org/chart.png auto None ['audio', 'text'] []
+AUDIO merged image /download?file=chart.png mapped image ['image', 'audio', 'text'] [('HEAD', '/download?file=chart.png'), ('GET', '/download?file=chart.png')]
+AUDIO merged image_url /download?file=chart.png auto None ['audio', 'text'] []
+AUDIO merged image_url /chart.PNG#view auto image_url ['image', 'audio', 'text'] [('HEAD', '/chart.PNG'), ('GET', '/chart.PNG')]
+AUDIO merged image_url /chart.png?sig=yes auto image_url ['image', 'audio', 'text'] [('HEAD', '/chart.png?sig=yes'), ('GET', '/chart.png?sig=yes')]
+AUDIO merged image_url /?url=cdn.example.org/chart.png auto None ['audio', 'text'] []
+AUDIO merged image_url /download?file=chart.png mapped image_url ['image', 'audio', 'text'] [('HEAD', '/download?file=chart.png'), ('GET', '/download?file=chart.png')]
+AUDIO merged asset /download?file=chart.png auto None ['audio', 'text'] []
+AUDIO merged asset /chart.PNG#view auto asset ['image', 'audio', 'text'] [('HEAD', '/chart.PNG'), ('GET', '/chart.PNG')]
+AUDIO merged asset /chart.png?sig=yes auto asset ['image', 'audio', 'text'] [('HEAD', '/chart.png?sig=yes'), ('GET', '/chart.png?sig=yes')]
+AUDIO merged asset /?url=cdn.example.org/chart.png auto None ['audio', 'text'] []
+AUDIO merged asset /download?file=chart.png mapped asset ['image', 'audio', 'text'] [('HEAD', '/download?file=chart.png'), ('GET', '/download?file=chart.png')]
+DONE merged
+
+## guarded-base
+AUDIO base image /download?file=chart.png auto image ['image', 'audio', 'text'] [('GET', 'https://media.example.org/download?file=chart.png')]
+AUDIO base image_url /download?file=chart.png auto image_url ['image', 'audio', 'text'] [('GET', 'https://media.example.org/download?file=chart.png')]
+STREAM base /download?file=chart.png simple_image_text False
+AUDIO base image /download?file=chart.png mapped image ['image', 'audio', 'text'] [('GET', 'https://media.example.org/download?file=chart.png')]
+AUDIO base image /?url=cdn.example.org/chart.png auto image ['image', 'audio', 'text'] [('GET', 'https://media.example.org/?url=cdn.example.org/chart.png')]
+AUDIO base image_url /?url=cdn.example.org/chart.png auto image_url ['image', 'audio', 'text'] [('GET', 'https://media.example.org/?url=cdn.example.org/chart.png')]
+STREAM base /?url=cdn.example.org/chart.png simple_image_text False
+AUDIO base image /chart.png?sig=x%23a#view auto image ['image', 'audio', 'text'] [('GET', 'https://media.example.org/chart.png?sig=x%23a#view')]
+AUDIO base image_url /chart.png?sig=x%23a#view auto image_url ['image', 'audio', 'text'] [('GET', 'https://media.example.org/chart.png?sig=x%23a#view')]
+STREAM base /chart.png?sig=x%23a#view simple_image_text False
+AUDIO base image /chart.PNG#view auto None ['audio', 'text'] []
+AUDIO base image_url /chart.PNG#view auto None ['audio', 'text'] []
+STREAM base /chart.PNG#view unknown True
+SINGLE base /chart.PNG#view asset raw False
+SINGLE base /chart.PNG#view image raw False
+SINGLE base /post?next=chart.png asset unknown True
+SINGLE base /post?next=chart.png image unknown True
+SINGLE base /download?file=chart.png asset unknown True
+SINGLE base /download?file=chart.png image unknown True
+SINGLE base /chart.png?sig=x%23a#view asset unknown True
+SINGLE base /chart.png?sig=x%23a#view image unknown True
+DONE base
+
+## guarded-head
+AUDIO head image /download?file=chart.png auto None ['audio', 'text'] []
+AUDIO head image_url /download?file=chart.png auto None ['audio', 'text'] []
+STREAM head /download?file=chart.png unknown True
+AUDIO head image /download?file=chart.png mapped image ['image', 'audio', 'text'] [('GET', 'https://media.example.org/download?file=chart.png')]
+AUDIO head image /?url=cdn.example.org/chart.png auto None ['audio', 'text'] []
+AUDIO head image_url /?url=cdn.example.org/chart.png auto None ['audio', 'text'] []
+STREAM head /?url=cdn.example.org/chart.png unknown True
+AUDIO head image /chart.png?sig=x%23a#view auto image ['image', 'audio', 'text'] [('GET', 'https://media.example.org/chart.png?sig=x%23a#view')]
+AUDIO head image_url /chart.png?sig=x%23a#view auto image_url ['image', 'audio', 'text'] [('GET', 'https://media.example.org/chart.png?sig=x%23a#view')]
+STREAM head /chart.png?sig=x%23a#view simple_image_text False
+AUDIO head image /chart.PNG#view auto image ['image', 'audio', 'text'] [('GET', 'https://media.example.org/chart.PNG#view')]
+AUDIO head image_url /chart.PNG#view auto image_url ['image', 'audio', 'text'] [('GET', 'https://media.example.org/chart.PNG#view')]
+STREAM head /chart.PNG#view simple_image_text False
+SINGLE head /chart.PNG#view asset unknown True
+SINGLE head /chart.PNG#view image unknown True
+SINGLE head /post?next=chart.png asset raw False
+SINGLE head /post?next=chart.png image raw False
+SINGLE head /download?file=chart.png asset raw False
+SINGLE head /download?file=chart.png image raw False
+SINGLE head /chart.png?sig=x%23a#view asset unknown True
+SINGLE head /chart.png?sig=x%23a#view image unknown True
+DONE head
+
+## quick-base
+FAIL: test_fragment (__main__.URLRegression)
+FAIL: test_query_on_page (__main__.URLRegression)
+Ran 8 tests in 0.404s
+FAILED (failures=2)
+
+## quick-head
+FAIL: test_audio_image_selection (__main__.URLRegression)
+FAIL: test_video_cannot_discard_image (__main__.URLRegression) (first_image_index=0)
+FAIL: test_video_cannot_discard_image (__main__.URLRegression) (first_image_index=40)
+Ran 8 tests in 0.280s
+FAILED (failures=3)
+
+## quick-merged
+FAIL: test_audio_image_selection (__main__.URLRegression)
+FAIL: test_video_cannot_discard_image (__main__.URLRegression) (first_image_index=0)
+FAIL: test_video_cannot_discard_image (__main__.URLRegression) (first_image_index=40)
+Ran 8 tests in 0.321s
+FAILED (failures=3)
