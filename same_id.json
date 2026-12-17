@@ -1,0 +1,49 @@
+{
+  "head": "241d7a8ca95f840d990036ec7fd2038268a26ee4",
+  "tool": "Playwright Chromium 141.0.7390.37",
+  "index_sha256": "379d2a4d966e1bfbd6f16bfcf2cbe4d98ffecc51dae3280d22a80489df29c521",
+  "A": "85c49188-3fef-47ba-a4d4-7a005abce9d2",
+  "B": "c84e5f18-32b8-44ef-96b4-4691ac740694",
+  "fixture": "Two saved single chats with one simulated streaming reply in A",
+  "gesture": "ControlOrMeta-click on Return to Chat from Hub",
+  "expectation": "A's persisted history opens in the new tab on every attempt.",
+  "observations": [
+    {
+      "sequence": 1,
+      "selected": "85c49188-3fef-47ba-a4d4-7a005abce9d2",
+      "running": [
+        "85c49188-3fef-47ba-a4d4-7a005abce9d2"
+      ],
+      "href": "/chat",
+      "opened": "/chat",
+      "saved_A_visible": false,
+      "source_still_on_hub": true,
+      "source_state_unchanged": true
+    },
+    {
+      "sequence": 2,
+      "selected": "c84e5f18-32b8-44ef-96b4-4691ac740694",
+      "running": [
+        "85c49188-3fef-47ba-a4d4-7a005abce9d2"
+      ],
+      "href": "/chat?thread=85c49188-3fef-47ba-a4d4-7a005abce9d2",
+      "opened": "/chat?thread=85c49188-3fef-47ba-a4d4-7a005abce9d2",
+      "saved_A_visible": true,
+      "source_still_on_hub": true,
+      "source_state_unchanged": true
+    },
+    {
+      "sequence": 3,
+      "selected": "85c49188-3fef-47ba-a4d4-7a005abce9d2",
+      "running": [
+        "85c49188-3fef-47ba-a4d4-7a005abce9d2"
+      ],
+      "href": "/chat",
+      "opened": "/chat",
+      "saved_A_visible": false,
+      "source_still_on_hub": true,
+      "source_state_unchanged": true
+    }
+  ],
+  "ordinary_click_restored_saved_A_and_partial_reply": true
+}
