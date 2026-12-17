@@ -8652,6 +8652,7 @@ export const it = {
       alwaysOn: "Sempre attivo",
       loadFirst: "Carica prima un modello",
       preserveThinking: "Conserva il ragionamento",
+      codexFastHint: "La modalità veloce consuma più quota del tuo abbonamento",
       fastMode: "Modalità veloce",
       effort: "Impegno",
     },

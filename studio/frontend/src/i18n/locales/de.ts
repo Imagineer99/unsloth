@@ -8667,6 +8667,7 @@ export const de = {
       alwaysOn: "Immer an",
       loadFirst: "Lade zuerst ein Modell",
       preserveThinking: "Denkprozess beibehalten",
+      codexFastHint: "Im Schnellmodus erreichst du das Nutzungslimit deines Abos schneller",
       fastMode: "Schnellmodus",
       effort: "Aufwand",
     },
