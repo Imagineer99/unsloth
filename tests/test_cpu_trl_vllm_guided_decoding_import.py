@@ -5,6 +5,7 @@
 install_cpu_training_defaults() so TRL <= 0.28 GRPOTrainer / RLOOTrainer / OnlineDPOTrainer
 import cleanly and receive _unsloth_cpu_reference when vLLM >= 0.12 is installed."""
 
+import importlib.metadata
 import importlib.util
 import os
 import subprocess
@@ -12,12 +13,14 @@ import sys
 import textwrap
 from pathlib import Path
 import pytest
+from packaging.version import Version
 
 
 # A vLLM >= 0.12 shaped package: StructuredOutputsParams only, plus dist-info so TRL's
 # metadata based availability check sees vLLM as installed and takes its vLLM import branch.
 _FAKE_VLLM_FILES = {
     "vllm/__init__.py": """
+        __version__ = "0.12.0"
         from . import sampling_params
         from .sampling_params import SamplingParams
         class LLM:
@@ -36,6 +39,9 @@ _FAKE_VLLM_FILES = {
     "vllm-0.12.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: vllm\nVersion: 0.12.0\n",
     "vllm-0.12.0.dist-info/RECORD": "",
 }
+
+
+_LAST_TRL_WITH_GUIDED_DECODING = Version("0.28.99")
 
 
 def _write_fake_vllm(root):
@@ -61,7 +67,10 @@ def test_cpu_init_patches_vllm_guided_decoding_and_trl_rl_trainers(tmp_path):
     env["MKL_NUM_THREADS"] = "1"
     env["TMPDIR"] = str(tmp_path)
     pypath = [str(repo_root)]
-    if importlib.util.find_spec("vllm") is None:
+    trl_version = Version(importlib.metadata.version("trl"))
+    has_vllm = importlib.util.find_spec("vllm") is not None
+    use_fake_vllm = not has_vllm and trl_version <= _LAST_TRL_WITH_GUIDED_DECODING
+    if use_fake_vllm:
         fake_root = tmp_path / "fake_vllm"
         _write_fake_vllm(fake_root)
         pypath.insert(0, str(fake_root))
@@ -73,8 +82,12 @@ def test_cpu_init_patches_vllm_guided_decoding_and_trl_rl_trainers(tmp_path):
 
     code = (
         "import trl.import_utils as tiu\n"
-        "assert tiu.is_vllm_available(), 'vLLM not visible to TRL'\n"
-        "import unsloth\n"
+        + (
+            "assert tiu.is_vllm_available(), 'vLLM not visible to TRL'\n"
+            if has_vllm or use_fake_vllm
+            else ""
+        )
+        + "import unsloth\n"
         "from trl import GRPOTrainer, RLOOTrainer\n"
         "try:\n"
         "    from trl import OnlineDPOTrainer\n"
