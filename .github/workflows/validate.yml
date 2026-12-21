@@ -1,0 +1,44 @@
+name: PR 24644 version selection
+on:
+  push:
+    branches: [fix/verify-24644-18400c85]
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: unslothai/unsloth
+          ref: 9c3984d605acf9ae29470ceb6ac65105bc6bb571
+          path: BEFORE
+          persist-credentials: false
+          sparse-checkout: studio/src-tauri/src/preflight
+      - uses: actions/checkout@v4
+        with:
+          repository: unslothai/unsloth
+          ref: 18400c8530ee09fde5b270799e03d4cbdfc61394
+          path: AFTER
+          persist-credentials: false
+          sparse-checkout: studio/src-tauri/src/preflight
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv==0.13.5
+      - name: Compare installer choices with offline wheels
+        run: python probe.py
+      - name: Desktop version policy with installer markers
+        if: runner.os == 'Linux'
+        run: python desktop.py
+      - name: Forced WSL reroute failure with stub
+        if: always() && runner.os == 'Linux'
+        run: python wsl.py
