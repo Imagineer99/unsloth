@@ -1127,27 +1127,44 @@ def own_message_videos(
     return rows
 
 
-def _message_image_path(value):
-    """The local file a messages-row image value names, else None (decoded images, bytes, URLs)."""
+_AUDIO_KEYS = ("audio", "audio_url")
+_PART_MEDIA_KEYS = ("image", "image_url", "video", *_AUDIO_KEYS)
+
+
+def _local_media_paths(value, audio = False):
+    """Every local file a media cell can name: the collator tries `path` before `url`, nested and in lists."""
+    if isinstance(value, (list, tuple)):
+        if audio and value and isinstance(value[0], (int, float)):
+            return  # an inline waveform
+        for item in value:
+            yield from _local_media_paths(item, audio)
+        return
     if isinstance(value, dict):
-        if value.get("bytes"):
-            return None
-        value = value.get("url") or value.get("path")
+        yield from _local_media_paths(value.get("url"), audio)
+        # Beside embedded data `path` is only the original filename, but the collator opens it for audio
+        # `bytes` and for an image `array`, which it does not read.
+        embedded = value.get("array") is not None if audio else value.get("bytes")
+        if not embedded:
+            path = value.get("path")
+            path = os.fsdecode(path) if isinstance(path, bytes) else path
+            yield from _local_media_paths(path, audio)
+        return
     if not isinstance(value, str) or not value.strip():
-        return None
+        return
     text = value.strip()
     lowered = text.lower()
     if lowered.startswith(("http://", "https://", "data:")):
-        return None
+        return
     if lowered.startswith("file://"):
         from urllib.parse import unquote, urlparse
-        return unquote(urlparse(text).path)
-    return text
+        text = unquote(urlparse(text).path)
+    yield text
 
 
-def require_own_message_images(rows) -> None:
-    """Managed accounts: every local image a messages row names must be one the account may read.
-    The vision collator opens these strings itself, outside the typed media and flat-column checks."""
+def require_own_message_images(rows, videos_checked = False) -> None:
+    """Managed accounts: every local image, clip or audio file a messages row names must be one the account
+    may read. The vision collator opens these itself, outside the typed media and flat-column checks.
+    ``videos_checked``: own_message_videos already checked the ``messages`` video parts."""
     from utils.account_context import current_account
 
     account = current_account()
@@ -1156,19 +1173,29 @@ def require_own_message_images(rows) -> None:
     for row in rows:
         if not isinstance(row, dict):
             continue
-        values = []
-        for key in ("images", "image"):
-            cell = row.get(key)
-            values.extend(cell if isinstance(cell, list) else [cell])
-        messages = row.get("messages")
-        for message in messages if isinstance(messages, list) else []:
-            content = message.get("content") if isinstance(message, dict) else None
-            for part in content if isinstance(content, list) else []:
-                if isinstance(part, dict):
-                    values.extend(part.get(key) for key in ("image", "image_url"))
-        for value in values:
-            path = _message_image_path(value)
-            if path is not None:
+        values = [(key, row.get(key)) for key in ("images", "image", "audio")]
+        for column in ("messages", "conversations", "prompt", "completion"):
+            messages = row.get(column)
+            for message in messages if isinstance(messages, list) else []:
+                content = message.get("content") if isinstance(message, dict) else None
+                for part in content if isinstance(content, list) else []:
+                    if not isinstance(part, dict):
+                        continue
+                    checked = (
+                        videos_checked and column == "messages" and part.get("type") == "video"
+                    )
+                    values.extend(
+                        (key, part.get(key))
+                        for key in _PART_MEDIA_KEYS
+                        if not (checked and key == "video")
+                    )
+                    clip = part.get("audio")
+                    if part.get("type") == "audio" and (
+                        clip is None or (isinstance(clip, str) and not clip)
+                    ):
+                        values.extend(("audio", part.get(key)) for key in ("path", "url"))
+        for key, value in values:
+            for path in _local_media_paths(value, key in _AUDIO_KEYS):
                 _own_image_path(path, account)
 
 
