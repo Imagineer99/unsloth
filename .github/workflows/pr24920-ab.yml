@@ -1,0 +1,53 @@
+name: PR 24920 WebKit rendering A/B
+on:
+  push:
+    branches: [fix/pr-24920-ab-c2b62ec9]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'Imagineer99/unsloth'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      UNSLOTH_DISABLE_UPDATE_CHECK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.14.0
+          package-manager-cache: false
+      - name: Install browser engines
+        timeout-minutes: 8
+        env:
+          APT_ACQUIRE_RETRIES: "0"
+        run: |
+          python3 -m venv venv
+          venv/bin/pip install playwright==1.56.0
+          venv/bin/python -m playwright install webkit chromium firefox
+          if ! venv/bin/python -c "from playwright.sync_api import sync_playwright; p = sync_playwright().start(); [b.launch().close() for b in (p.webkit, p.chromium, p.firefox)]; p.stop()"; then
+            bash .github/scripts/retry-with-apt-lock.sh venv/bin/python -m playwright install-deps webkit chromium firefox
+          fi
+      - name: Build pinned fixtures and run focused tests
+        run: |
+          set -euo pipefail
+          for side in base head; do
+            sha=bb96b82663cd2cf3136d37aef7268517ee2d48ba
+            if [[ "$side" == head ]]; then sha=c2b62ec9402802993849e9293cb93e5789e6ea16; fi
+            echo "$side $sha"
+            git init -q "$side"
+            git -C "$side" fetch --depth=1 --no-tags https://github.com/unslothai/unsloth.git "$sha"
+            git -C "$side" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$side" rev-parse HEAD)" = "$sha"
+            (
+              cd "$side/studio/frontend"
+              npm ci --ignore-scripts --no-fund --no-audit
+              node --experimental-strip-types --test tests/{*glass*,*webkit*,*code-fence*,*wallpaper*,*scroll*}.test.ts
+              node --input-type=module -e 'import {build} from "vite"; await build({build:{minify:false,reportCompressedSize:false,outDir:"dist-review",rollupOptions:{input:"smoke-code-block-flicker.html"}}})'
+            )
+            mv "$side/studio/frontend/dist-review" "$side-build"
+          done
+      - name: Compare WebKit desktop simulation and browser controls
+        run: venv/bin/python -u .github/pr24920_ab.py
