@@ -7215,6 +7215,7 @@ export function createOpenAIStreamAdapter(
         clampReasoningEffortToLevels(
           reasoningEffort,
           externalReasoningCaps.reasoningEffortLevels,
+          externalReasoningCaps.fallbackEffort,
         ) as RequestReasoningEffort;
       // Clamp stale values to supported levels (gpt-oss low|medium|high, GLM high|max).
       const localReasoningEffort = clampReasoningEffortToLevels(
