@@ -1,0 +1,123 @@
+name: Panel 24877 WebView2 comparison
+on:
+  push:
+    branches: [fix/pr-24877-webview2-113a454]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Compile pinned capture functions and compare native PNGs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          mkdir src
+          @'
+          [package]
+          name="panel-probe"
+          version="0.1.0"
+          edition="2021"
+          [dependencies]
+          windows={version="=0.62.2",features=["Win32_System_Com","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi"]}
+          windows-core="=0.62.2"
+          webview2-com="=0.39.1"
+          base64="0.22"
+          serde_json="1"
+          '@ | Set-Content -Encoding utf8NoBOM Cargo.toml
+          @'
+          use std::result::Result;
+          use std::sync::{Mutex,mpsc};
+          use windows::{core::{w,HSTRING},Win32::{Foundation::RECT,System::Com::*,UI::WindowsAndMessaging::*}};
+          use webview2_com::{Microsoft::Web::WebView2::Win32::*,*};
+          struct Host(ICoreWebView2Controller);
+          impl Host { fn controller(&self)->&ICoreWebView2Controller { &self.0 } }
+          fn pump(ms:u64){
+           let start=std::time::Instant::now();
+           unsafe {while start.elapsed().as_millis()<ms as u128 {
+            let mut msg=MSG::default();
+            while PeekMessageW(&mut msg,None,0,0,PM_REMOVE).as_bool(){let _=TranslateMessage(&msg);DispatchMessageW(&msg);}
+            std::thread::sleep(std::time::Duration::from_millis(5));
+           }}
+          }
+          fn main(){unsafe{
+           CoInitializeEx(None,COINIT_APARTMENTTHREADED).ok().unwrap();
+           let parent=CreateWindowExW(Default::default(),w!("STATIC"),w!("Panel"),WS_POPUP|WS_VISIBLE,0,0,960,600,None,None,None,None).unwrap();
+           let (tx,rx)=mpsc::channel();
+           CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
+           Box::new(|h|CreateCoreWebView2Environment(&h).map_err(webview2_com::Error::WindowsError)),
+           Box::new(move|err,env|{err?;tx.send(env.unwrap()).unwrap();Ok(())})).unwrap();
+           let env=rx.recv().unwrap();
+           let (tx,rx)=mpsc::channel();
+           CreateCoreWebView2ControllerCompletedHandler::wait_for_async_operation(
+           Box::new(move|h|env.CreateCoreWebView2Controller(parent,&h).map_err(webview2_com::Error::WindowsError)),
+           Box::new(move|err,c|{err?;tx.send(c.unwrap()).unwrap();Ok(())})).unwrap();
+           let c=rx.recv().unwrap();
+           c.SetBounds(RECT{left:0,top:0,right:960,bottom:600}).unwrap();
+           c.SetIsVisible(true).unwrap();
+           let web=c.CoreWebView2().unwrap();
+           web.NavigateToString(&HSTRING::from("<!doctype html><body style='background:lime'><div style='position:fixed;right:0;bottom:0;width:300px;top:60px;background:magenta'></div>")).unwrap();
+           pump(1500);
+           for z in [1.0,1.25,0.75]{
+           c.SetZoomFactor(z).unwrap();pump(750);
+           let mut actual=0.;c.ZoomFactor(&mut actual).unwrap();
+           assert!((actual-z).abs()<0.001);
+           let (tx,rx)=mpsc::channel();
+           let cb=ExecuteScriptCompletedHandler::create(Box::new(move|e,s:String|{e?;tx.send(s).unwrap();Ok(())}));
+           web.ExecuteScript(&HSTRING::from("(()=>{let r=document.querySelector('div').getBoundingClientRect();return [r.x,r.y,r.width,r.height,innerWidth,devicePixelRatio]})()"),&cb).unwrap();
+           let a:Vec<f64>=serde_json::from_str(&wait_with_pump(rx).unwrap()).unwrap();
+           println!("zoom {z} bounds {a:?}");
+           assert_eq!(a[2],300.);
+           let clip=Clip{x:a[0],y:a[1],width:a[2],height:a[3],viewport_width:a[4]};
+           for (label,func) in [("before",before as fn(Host,Option<Clip>,Done)),("after",after)]{
+           for (mode,area) in [("panel",Some(clip)),("full",None)] {
+           let (tx,rx)=mpsc::channel();
+           func(Host(c.clone()),area,Box::new(move|v|tx.send(v).unwrap()));
+           let data=wait_with_pump(rx).unwrap().unwrap();
+           std::fs::write(format!("{label}-{mode}-{}.png",(z*100.) as i32),data).unwrap();
+           }
+           }
+           }
+           c.Close().unwrap();
+          }}
+          '@ | Set-Content -Encoding utf8NoBOM src/main.rs
+          @'
+          import hashlib,urllib.request,pathlib
+          pathlib.Path('src').mkdir(exist_ok=True)
+          with open('src/main.rs','a') as f:
+           for label,sha,digest in [('before','62190de3158f114876802c623a4fcf2fab888da9','68f947e193ccdb8ba2ebcd1cf5abe8ec1c71d218b55685e2436cfc95f9fb558f'),('after','113a454e4bdc3a1e5937c9b8278b0a9bd9a80d0d','1abf6a4dd620d3fbc87f2672f37cc410a03e17117abcfb9a0bec58de2557d4ec')]:
+            data=urllib.request.urlopen('https://raw.githubusercontent.com/unslothai/unsloth/'+sha+'/studio/src-tauri/src/browser_capture.rs',timeout=30).read()
+            assert hashlib.sha256(data).hexdigest()==digest
+            print(label,sha,digest)
+            src=data.decode()
+            if label=='before':print(src[src.index('#[derive'):src.index('#[tauri::command]')],file=f)
+            part=src[src.index('fn platform_capture',src.index('#[cfg(windows)]')):].split('\n}',1)[0]+'\n}'
+            print(part.replace('platform_capture',label).replace('tauri::webview::PlatformWebview','Host'),file=f)
+          '@ | Set-Content -Encoding utf8NoBOM prepare.py
+          @'
+          from PIL import Image,ImageChops
+          def read(label,mode,z):
+           return Image.open(f'{label}-{mode}-{z}.png').convert('RGBA')
+          for z in [100,125,75]:
+           full=read('before','full',z)
+           assert full.size==(960,600) and full.tobytes()==read('after','full',z).tobytes()
+           w,h=3*z,600-int(.6*z)
+           expected=full.crop((960-w,600-h,960,600))
+           assert expected.getcolors()==[(w*h,(255,0,255,255))]
+           for label in ['before','after']:
+            im=read(label,'panel',z)
+            colors=dict((c,n) for n,c in im.getcolors(1000000))
+            green=colors.get((0,255,0,255),0)
+            print(label,z,im.size,'chat pixels',green,'panel pixels',colors.get((255,0,255,255),0),flush=True)
+            if label=='before' and z!=100: assert green>0
+            else: assert im.size==expected.size and im.tobytes()==expected.tobytes()
+          print('PASS Windows native crop A/B and unclipped controls')
+          '@ | Set-Content -Encoding utf8NoBOM check.py
+          python prepare.py
+          if ($LASTEXITCODE) { exit 1 }
+          cargo run --quiet
+          if ($LASTEXITCODE) { exit 1 }
+          python -m pip install --quiet pillow==11.3.0
+          if ($LASTEXITCODE) { exit 1 }
+          python check.py
