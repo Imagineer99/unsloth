@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: NVIDIA profile uninstall A/B
+on:
+  push:
+    branches: [fix/pr24922-uninstall-ab-0y8u]
+permissions: {}
+jobs:
+  uninstall:
+    if: github.repository == 'Imagineer99/unsloth'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Compare isolated Linux homes on both revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d)
+          cd "$root"
+          mkdir bin
+          for tool in sudo defaults; do
+            printf '#!/bin/sh\nexit 0\n' > "bin/$tool"
+          done
+          printf '#!/bin/sh\nexit 1\n' > bin/pkill
+          chmod +x bin/*
+          failures=0
+          check() {
+            if "$@"; then
+              echo "PASS $side $case_name $*"
+            else
+              echo "::error::$side $case_name $*"
+              failures=$((failures+1))
+            fi
+          }
+          compare() {
+            side=$1
+            sha=$2
+            echo "$side $sha"
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/unslothai/unsloth/$sha/scripts/uninstall.sh" -o uninstall.sh
+            echo "$3  uninstall.sh" | sha256sum -c -
+            for case_name in missing generated directory; do
+              home=$(mktemp -d)
+              dir="$home/.nv/nvidia-application-profiles-rc.d"
+              rule="$dir/unsloth-studio"
+              mkdir -p "$dir" "$home/run" "$home/apps" "$home/.cache/ai.unsloth.studio"
+              echo keep > "$dir/mine"
+              case "$case_name" in
+                generated)
+                  cat > "$rule" <<'RULE'
+          # Written by Unsloth. Turn it off in Settings > Appearance > Rendering.
+          {
+              "rules": [
+                  {
+                      "pattern": { "feature": "procname", "matches": "WebKitWebProcess" },
+                      "profile": [ "GLVidHeapReuseRatio", 0 ]
+                  }
+              ]
+          }
+          RULE
+                  ;;
+                directory) mkdir "$rule"; echo keep > "$rule/keep" ;;
+              esac
+              for attempt in 1 2; do
+                echo "$side $case_name attempt=$attempt"
+                env -i HOME="$home" PATH="$root/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$home/run" UNSLOTH_APPLICATIONS_DIR="$home/apps" sh uninstall.sh > uninstall.log 2>&1 || { cat uninstall.log; exit 2; }
+                check test ! -e "$home/.cache/ai.unsloth.studio"
+                check grep -qx keep "$dir/mine"
+                if [[ $case_name == directory ]]; then
+                  check grep -qx keep "$rule/keep"
+                elif [[ $case_name == generated && $side == BEFORE ]]; then
+                  check test -f "$rule"
+                else
+                  check test ! -e "$rule"
+                fi
+              done
+            done
+          }
+          compare BEFORE bb96b82663cd2cf3136d37aef7268517ee2d48ba 87d79ae5d2e7219173408978b180b6ff36f36770af654be9dad7b52ba289d022
+          compare AFTER 9f20dc38dffe033138c378a6631dcf1831bd1fa5 5008fc61bfa1f94dba552cf65ca41e34cc12a235e16d376cbe4568e5d1eecf37
+          echo "Failed assertions: $failures"
+          test "$failures" -eq 0
