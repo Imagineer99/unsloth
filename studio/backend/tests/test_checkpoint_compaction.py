@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 import pytest
 
 from core.inference import checkpoint
@@ -3456,6 +3458,301 @@ def test_repeated_followups_leave_room_for_distinct_instructions(opening, change
     assert len(items) == 8
     assert items.index(opening) < items.index(change)
     assert items[-1] == requests[-1]
+
+
+_SMALL_TALK = [
+    "Can you recommend a soup for tonight?",
+    "How long do lentils cook?",
+    "What is a good film about chess?",
+    "Tell me a joke about trains.",
+    "Which planet has the most moons?",
+    "How do I clean a cast iron pan?",
+    "What rhymes with orange?",
+    "Is it going to be cold in Oslo in March?",
+    "How many stairs does the Eiffel Tower have?",
+    "Give me a name for a cat.",
+    "What is the capital of Mongolia?",
+    "Why is the sky blue?",
+]
+
+
+@pytest.mark.parametrize(
+    ("opening", "change"),
+    [
+        ("Remember that my boat is called Marigold.", "The boat has a new name: Clementine."),
+        ("I want a hotel, my budget is 300 crowns.", "Budget: 450 crowns now."),
+        ("Plan my week. The dentist is on Tuesday.", "The dentist moved to Thursday."),
+        ("Merk dir: mein Boot heißt Ringelblume.", "Das Boot hat einen neuen Namen: Klee."),
+        ("请记住，我的小船叫万寿菊。", "小船改名了，现在叫三叶草。"),
+        ("Запомни: моя лодка называется Ромашка.", "У лодки новое имя: лодка Клевер."),
+    ],
+)
+@pytest.mark.parametrize("position", [2, 6, 10])
+@pytest.mark.parametrize("budget", [40, 96, 1024])
+def test_a_remembered_fact_is_not_carried_without_its_change(opening, change, position, budget):
+    said = [opening, *_SMALL_TALK[:position], change, *_SMALL_TALK[position:]]
+
+    items = carried_forward_items(_user_turns(*said), max_tokens = budget)
+
+    assert items[-1] == said[-1]
+    assert opening not in items or items.index(opening) < items.index(change)
+    more = ["And why is the sea salty?", "Name three rivers.", "Is seven a prime?"]
+    entry = [*items, *more]
+    block = checkpoint._recap(entry, max_tokens = budget, max_items = 8, carried = len(items))
+    assert opening not in block or change in block
+
+
+def test_a_change_after_the_reset_goes_with_the_carried_request():
+    prior = ["Remember that my boat is called Marigold.", *_SMALL_TALK[:5]]
+    fresh = ["The boat has a new name: Clementine.", *_SMALL_TALK[5:10]]
+
+    block = checkpoint._recap(prior + fresh, max_tokens = 1024, max_items = 8, carried = len(prior))
+
+    assert prior[0] not in block or fresh[0] in block
+
+
+@pytest.mark.parametrize("carried", [0, 2])
+@pytest.mark.parametrize("budget", range(20, 200, 12))
+def test_a_later_change_does_not_split_the_opening_from_its_correction(carried, budget):
+    opening = "Remember that my boat is called Marigold."
+    correction = "No wait, write French poetry " + "with many careful details " * 6
+    change = "The boat has a new name: Clementine " + "after a long family debate " * 6
+    said = [opening, correction.strip(), *_SMALL_TALK[:3], change.strip(), *_SMALL_TALK[3:]]
+    cost = max(checkpoint.estimate_message_tokens(turn) for turn in _user_turns(*said[1:6]))
+
+    if carried:
+        items = checkpoint._recap(said, max_tokens = budget, max_items = 8, carried = carried)
+    else:
+        items = carried_forward_items(_user_turns(*said), max_tokens = budget)
+
+    assert items[-1] == said[-1]
+    if budget >= cost:
+        assert opening not in items or {said[1], said[5]} <= set(items)
+
+
+@pytest.mark.parametrize("carried", [0, 2])
+@pytest.mark.parametrize("budget", [40, 60, 80, 1024])
+@pytest.mark.parametrize("long", [0, 1, 2])
+def test_adding_one_change_does_not_push_out_another(carried, budget, long):
+    facts = ["Remember that my boat is called Marigold.", "Remember that my cat is called Alice."]
+    changes = ["The boat has a new name: Clementine.", "The cat has a new name: Bob."]
+    if long:
+        changes[long - 1] += " We talked it over at length" * 5
+    said = [*facts, *changes, *_SMALL_TALK[:5]]
+
+    if carried:
+        items = checkpoint._recap(said, max_tokens = budget, max_items = 8, carried = carried)
+    else:
+        items = carried_forward_items(_user_turns(*said), max_tokens = budget)
+
+    for fact, change in zip(facts, changes):
+        if checkpoint.estimate_message_tokens({"role": "user", "content": change}) <= budget:
+            assert fact not in items or change in items
+
+
+@pytest.mark.parametrize("carried", [0, 2])
+@pytest.mark.parametrize("asked", range(5))
+def test_a_question_about_a_fact_does_not_hide_its_change(carried, asked):
+    facts = ["Remember that my boat is called Marigold.", "Remember that my cat is called Alice."]
+    changes = ["The cat has a new name: Bob.", "The boat has a new name: Clementine."]
+    talk = _SMALL_TALK[:5]
+    talk[asked] = "What is the boat's current name?"
+    said = [*facts, *changes, *talk]
+
+    if carried:
+        items = checkpoint._recap(said, max_tokens = 1024, max_items = 8, carried = carried)
+    else:
+        items = carried_forward_items(_user_turns(*said))
+
+    assert facts[0] not in items or changes[1] in items
+    assert facts[1] not in items or changes[0] in items
+
+
+@pytest.mark.parametrize("budget", range(25, 60, 5))
+def test_a_change_inside_the_carried_block_is_not_pushed_out(budget):
+    costs = {
+        "Remember my boat is Marigold": 5,
+        "Remember my cat is Alice": 5,
+        "My cat is called Bob": 20,
+        "The boat became Clementine": 20,
+        "Why is the sky blue?": 5,
+    }
+    boat, cat, new_cat, new_boat, _ = said = list(costs)
+
+    block = checkpoint._recap(
+        said,
+        max_tokens = budget,
+        max_items = 8,
+        carried = 3,
+        estimate_message = lambda message: costs[message["content"]],
+    )
+
+    assert cat not in block or new_cat in block
+    assert boat not in block or new_boat in block
+
+
+def test_a_repeated_question_does_not_push_out_a_carried_change():
+    change = "The boat has a new name: Clementine."
+    carried = ["Remember that my boat is called Marigold.", _SMALL_TALK[10], change]
+    carried += _SMALL_TALK[:5]
+    fresh = [_SMALL_TALK[9], _SMALL_TALK[10], _SMALL_TALK[8]]
+
+    block = checkpoint._recap(carried + fresh, max_tokens = 1024, max_items = 8, carried = len(carried))
+
+    assert change in block
+
+
+def test_a_carried_fact_that_fits_only_after_reselection_still_needs_its_change():
+    costs = {
+        "Marigold is my boat": 30,
+        "Alice is my cat": 43,
+        "Tuesday dentist visit": 66,
+        "The boat became Clementine": 16,
+        "The cat became Bob": 22,
+        "The dentist moved Thursday": 31,
+        "Why sky blue": 50,
+    }
+    said = list(costs)
+
+    for fresh in itertools.permutations(said[3:6]):
+        for budget in range(50, 260, 5):
+            block = checkpoint._recap(
+                [*said[:3], *fresh, said[6]],
+                max_tokens = budget,
+                max_items = 8,
+                carried = 3,
+                estimate_message = lambda message: costs[message["content"]],
+            )
+            for fact, change in zip(said[:3], said[3:6]):
+                assert fact not in block or change in block
+
+
+def _temporary_chat(*said, pad = 40):
+    turns = [{"role": "system", "content": "You are helpful."}]
+    for text in said:
+        turns += [
+            {"role": "user", "content": text},
+            {"role": "assistant", "content": "Sure. " + "word " * pad},
+        ]
+    return turns
+
+
+def _fit_temporary(messages, **overrides):
+    from core.inference import llama_cpp
+    kwargs = {"context_length": 1200, "max_tokens": 200, "count_tokens": count, **overrides}
+    return llama_cpp._fit_context(messages, **kwargs)
+
+
+_BOAT = ("Remember that my boat is called Marigold.", "The boat has a new name: Clementine.")
+_LONG_CHAT = [_BOAT[0], *_SMALL_TALK[:3], _BOAT[1], *_SMALL_TALK, *_SMALL_TALK]
+
+
+def test_a_chat_without_an_archive_keeps_what_the_user_said_in_dropped_turns():
+    messages = _temporary_chat(*_LONG_CHAT) + [
+        {"role": "user", "content": "What is my boat called?"}
+    ]
+
+    fitted, truncation = _fit_temporary(messages)
+
+    assert truncation["fits"] and truncation["dropped_messages"] > 0
+    assert truncation["prompt_tokens_after"] == count(fitted) <= 1000
+    system = fitted[0]["content"]
+    assert system.startswith("You are helpful.") and all(text in system for text in _BOAT)
+    assert checkpoint._NOT_KEPT in system
+    assert "stored" not in system and "search_conversation" not in system
+    assert fitted[1:] == messages[-len(fitted) + 1 :]
+
+
+def test_a_second_cut_without_an_archive_keeps_the_first_ones_requests():
+    messages = _temporary_chat(*_LONG_CHAT) + [{"role": "user", "content": "And now?"}]
+    first, _ = _fit_temporary(messages)
+    longer = [*first, {"role": "assistant", "content": "x"}, *_temporary_chat(*_SMALL_TALK)[1:]]
+
+    second, truncation = _fit_temporary([*longer, {"role": "user", "content": "And then?"}])
+
+    assert truncation["fits"]
+    assert second[0]["content"].count("<carried_forward>") == 1
+    assert all(text in second[0]["content"] for text in _BOAT)
+
+
+def test_the_kept_requests_do_not_change_until_the_next_cut():
+    messages = _temporary_chat(*_LONG_CHAT) + [{"role": "user", "content": "And now?"}]
+    first, truncation = _fit_temporary(messages)
+
+    more = [
+        *messages,
+        {"role": "assistant", "content": "Yes."},
+        {"role": "user", "content": "Why?"},
+    ]
+    second, again = _fit_temporary(more)
+
+    assert again["dropped_messages"] == truncation["dropped_messages"]
+    assert second[: len(first)] == first
+
+
+def test_the_rolling_window_a_user_chose_stays_as_it_was():
+    messages = _temporary_chat(*_LONG_CHAT) + [
+        {"role": "user", "content": "What is my boat called?"}
+    ]
+
+    fitted, truncation = _fit_temporary(messages, context_policy = "rolling")
+
+    assert truncation["dropped_messages"] > 0
+    assert fitted[0] is messages[0]
+
+
+@pytest.mark.parametrize("newest, kept", [(780, True), (995, False)])
+def test_kept_requests_never_push_a_prompt_over_its_budget(newest, kept):
+    messages = _temporary_chat(*_LONG_CHAT)
+    room = newest - count(messages[:1])
+    messages.append({"role": "user", "content": "x" * room * 4})
+
+    fitted, truncation = _fit_temporary(messages)
+
+    assert truncation["fits"]
+    assert truncation["prompt_tokens_after"] == count(fitted) <= 1000
+    assert ("<carried_forward>" in fitted[0]["content"]) is kept
+
+
+def test_a_saved_chat_with_an_archive_is_never_told_that_nothing_is_kept(monkeypatch):
+    from core.rag import conversation_archive
+
+    monkeypatch.setattr(conversation_archive, "can_archive", lambda thread_id: thread_id == "saved")
+    messages = _temporary_chat(*_LONG_CHAT) + [{"role": "user", "content": "And now?"}]
+
+    saved, truncation = _fit_temporary(messages, thread_id = "saved")
+    temporary, _ = _fit_temporary(messages, thread_id = "temporary")
+
+    assert truncation["dropped_messages"] > 0 and saved[0] is messages[0]
+    assert checkpoint._NOT_KEPT in temporary[0]["content"]
+
+
+def test_a_template_without_a_system_role_still_gets_the_plain_cut():
+    messages = _temporary_chat(*_LONG_CHAT)[1:] + [{"role": "user", "content": "And now?"}]
+
+    def strict_count(fitted):
+        if fitted and fitted[0]["role"] == "system":
+            raise RuntimeError("System role not supported")
+        return count(fitted)
+
+    fitted, truncation = _fit_temporary(messages, count_tokens = strict_count)
+
+    assert truncation["fits"] and truncation["dropped_messages"] > 0
+    assert fitted == messages[-len(fitted) :]
+
+
+def test_a_replayed_cut_is_counted_with_the_kept_requests():
+    messages = _temporary_chat(*_LONG_CHAT) + [{"role": "user", "content": "And now?"}]
+    fitted, truncation = _fit_temporary(messages)
+
+    _, replayed = _fit_temporary(
+        messages,
+        sticky_dropped = truncation["dropped_messages"],
+        sticky_is_checkpoint = False,
+        replay_only = True,
+    )
+
+    assert replayed["prompt_tokens_after"] == count(fitted)
 
 
 def test_an_unrelated_mention_of_instead_gets_no_special_priority():
