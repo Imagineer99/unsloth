@@ -1,0 +1,512 @@
+diff --git a/tests/test_gguf_export_keeps_source_tokenizer.py b/tests/test_gguf_export_keeps_source_tokenizer.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a27598f678124ae460290c0eb03c8dbd3226dd4e
+--- /dev/null
++++ b/tests/test_gguf_export_keeps_source_tokenizer.py
+@@ -0,0 +1,133 @@
++# SPDX-License-Identifier: AGPL-3.0-only
++# Copyright 2023-present Daniel Han-Chen & the Unsloth team. All rights reserved.
++# This program is free software: you can redistribute it and/or modify
++# it under the terms of the GNU Affero General Public License as published by
++# the Free Software Foundation, either version 3 of the License, or
++# (at your option) any later version.
++# This program is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++# GNU Affero General Public License for more details.
++# You should have received a copy of the GNU Affero General Public License
++# along with this program.  If not, see <https://www.gnu.org/licenses/>.
++
++"""What a GGUF export needs again of the tokenizer in the GGUF a model was loaded from: sentencepiece scores, the
++pre-tokenizer name and the file itself."""
++
++import json
++import os
++import struct
++import types
++
++import pytest
++
++from unsloth import _gguf_load
++from unsloth.models import gguf_packed as gp
++
++pytest.importorskip("transformers.integrations.gguf.gguf_tokenizer_mapping")
++if gp.gguf_packed_supported() is not None:
++    pytest.skip("packed GGUF loading needs a newer transformers", allow_module_level = True)
++
++
++def _alphabet():
++    from transformers.convert_slow_tokenizer import bytes_to_unicode
++    return list(bytes_to_unicode().values())
++
++
++def _kv(value):
++    if isinstance(value, bool):
++        return 7, struct.pack("<?", value)
++    if isinstance(value, str):
++        data = value.encode()
++        return 8, struct.pack("<Q", len(data)) + data
++    if isinstance(value, float):
++        return 6, struct.pack("<f", value)
++    if isinstance(value, int):
++        return 4, struct.pack("<I", value)
++    kinds = {_kv(v)[0] for v in value}
++    return 9, struct.pack("<IQ", kinds.pop(), len(value)) + b"".join(_kv(v)[1] for v in value)
++
++
++def _write(path, kv):
++    blob = b"GGUF" + struct.pack("<IQQ", 3, 0, len(kv))
++    for key, value in kv.items():
++        kind, data = _kv(value)
++        blob += struct.pack("<Q", len(key)) + key.encode() + struct.pack("<I", kind) + data
++    path.write_bytes(blob + b"\0" * ((-len(blob)) % 32))
++
++
++@pytest.mark.parametrize("unknown_kind", [2, 3])  # Phi-3 and Gemma GGUFs list <unk> as control
++def test_a_sentencepiece_gguf_keeps_its_scores_for_the_export(tmp_path, unknown_kind):
++    # tokenizer.json holds no scores, and llama.cpp's converter then gives every token -1000.
++    spm = pytest.importorskip("sentencepiece")
++    tokens = ["<unk>", "<s>", "</s>", "\u2581", "a", "b", "\u2581a", "ab", "  "]
++    scores = [0.0, 0.0, 0.0, -9.0, -7.0, -8.0, -1.0, -2.0, -1000.0]
++    kinds = [unknown_kind, 3, 3, 1, 1, 1, 1, 1, 4]
++    tokens += [f"<0x{i:02X}>" for i in range(256)]
++    scores += [0.0] * 256
++    kinds += [6] * 256
++    kv = {
++        "general.architecture": "llama",
++        "llama.context_length": 64,
++        "llama.embedding_length": 64,
++        "llama.block_count": 1,
++        "llama.feed_forward_length": 128,
++        "llama.attention.head_count": 4,
++        "tokenizer.ggml.model": "llama",
++        "tokenizer.ggml.tokens": tokens,
++        "tokenizer.ggml.scores": scores,
++        "tokenizer.ggml.token_type": kinds,
++        "tokenizer.ggml.bos_token_id": 1,
++        "tokenizer.ggml.eos_token_id": 2,
++        "tokenizer.ggml.unknown_token_id": 0,
++    }
++    _write(tmp_path / "tok.gguf", kv)
++    tokenizer = _gguf_load.load_gguf_tokenizer_if_missing(str(tmp_path), "tok.gguf")
++    files = tokenizer.save_pretrained(str(tmp_path / "saved"))
++    out = tmp_path / "saved" / "tokenizer.model"
++    assert str(out) in files
++    model = spm.SentencePieceProcessor(model_file = str(out))
++    assert [model.IdToPiece(i) for i in range(8)] == tokens[:8]
++    assert model.IdToPiece(8) == "\u2581\u2581"
++    assert [model.GetScore(i) for i in range(len(tokens))] == scores
++    assert model.IsUnknown(0) and model.IsControl(1) and model.IsByte(9)
++    assert model.EncodeAsPieces("ab") == ["\u2581a", "b"]
++
++
++def test_the_pre_tokenizer_name_is_saved(tmp_path):
++    # The converter cannot tell MiniMax-M2 from its tokenizer once a BOS is in front, and stopped.
++    alphabet = _alphabet() + ["~~"]
++    kv = {
++        "general.architecture": "llama",
++        "llama.context_length": 64,
++        "llama.embedding_length": 64,
++        "llama.block_count": 1,
++        "llama.feed_forward_length": 128,
++        "llama.attention.head_count": 4,
++        "tokenizer.ggml.model": "gpt2",
++        "tokenizer.ggml.pre": "minimax-m2",
++        "tokenizer.ggml.tokens": alphabet,
++        "tokenizer.ggml.token_type": [1] * len(alphabet),
++        "tokenizer.ggml.merges": ["~ ~"],
++        "tokenizer.ggml.eos_token_id": 0,
++    }
++    _write(tmp_path / "tok.gguf", kv)
++    tokenizer = _gguf_load.load_gguf_tokenizer_if_missing(str(tmp_path), "tok.gguf")
++    tokenizer.save_pretrained(str(tmp_path / "saved"))
++    config = json.loads((tmp_path / "saved" / "tokenizer_config.json").read_text(encoding = "utf-8"))
++    assert config["unsloth_gguf_pre"] == "minimax-m2"
++    assert not (tmp_path / "saved" / "tokenizer.model").exists()
++
++
++def test_the_export_names_the_source_file(tmp_path, monkeypatch):
++    monkeypatch.delenv(gp.GGUF_SOURCE_TOKENIZER_ENV, raising = False)
++    _write(tmp_path / "m.gguf", {"general.architecture": "llama"})
++    model = types.SimpleNamespace()
++    where = {"token": None, "revision": None, "cache_dir": None, "subfolder": None}
++    gp._remember_gguf_tokenizer_source(model, str(tmp_path), "m.gguf", where)
++    assert model._unsloth_gguf_tokenizer_source == str(tmp_path / "m.gguf")
++    with gp.gguf_source_tokenizer_for_export(model):
++        assert os.environ[gp.GGUF_SOURCE_TOKENIZER_ENV] == str(tmp_path / "m.gguf")
++    assert gp.GGUF_SOURCE_TOKENIZER_ENV not in os.environ
++    with gp.gguf_source_tokenizer_for_export(types.SimpleNamespace()):
++        assert gp.GGUF_SOURCE_TOKENIZER_ENV not in os.environ
+diff --git a/unsloth/_cpu_init.py b/unsloth/_cpu_init.py
+index 33be452106f042d2d3f3dbb989cbd83daff28581..9363ad722de03a6501b6bfd16e36825f5932bbaf 100644
+--- a/unsloth/_cpu_init.py
++++ b/unsloth/_cpu_init.py
+@@ -368,7 +368,10 @@ def _attach_cpu_lora_gguf(model):
+                 token = kwargs.get("token"),
+             )
+         export = merged_export if merged_func is None else types.MethodType(merged_func, self)
+-        return export(save_directory, tokenizer, quantization_method = quantization_method, **kwargs)
++        with _gguf_packed_module().gguf_source_tokenizer_for_export(self):
++            return export(
++                save_directory, tokenizer, quantization_method = quantization_method, **kwargs
++            )
+ 
+     save_pretrained_gguf._unsloth_cpu_lora_gguf = True
+     model.save_pretrained_gguf = types.MethodType(save_pretrained_gguf, model)
+@@ -654,7 +657,14 @@ def _cpu_from_pretrained(
+         _register_cpu_glm5_next(
+             kwargs.get("model_name", args[0] if args else None), adapter_base, where
+         )
+-    with packed_load or contextlib.nullcontext(), tokenizer_overrides, pissa_init:
++    tokenizer_hub = contextlib.nullcontext()
++    if kwargs.get("gguf_file"):
++        tokenizer_hub = _gguf_packed_module()._gguf_tokenizer_hub(
++            kwargs.get("model_name", args[0] if args else None),
++            kwargs.get("token"),
++            kwargs.get("local_files_only"),
++        )
++    with packed_load or contextlib.nullcontext(), tokenizer_overrides, tokenizer_hub, pissa_init:
+         model, tokenizer = FastCPUModel.from_pretrained(*args, **kwargs)
+     if _cpu_requested_float32(args, kwargs):
+         # Keep an explicit float32 request in float32; generated RL/SFT trainers would pick fp16 autocast on CPU.
+@@ -663,7 +673,14 @@ def _cpu_from_pretrained(
+         _check_cpu_gguf_packed(model)
+     _restore_cpu_gguf_rope(model, args, kwargs, where)
+     if kwargs.get("gguf_file"):
+-        _gguf_packed_module()._remember_gguf_load(model, kwargs["gguf_file"], where["subfolder"])
++        name = (
++            adapter_base[0]
++            if adapter_base is not None
++            else kwargs.get("model_name", args[0] if args else None)
++        )
++        _gguf_packed_module()._remember_gguf_load(
++            model, kwargs["gguf_file"], where["subfolder"], name, where
++        )
+     if fast_pissa:
+         lora_init.record_fast_pissa(model)
+     # As the GPU loaders: transformers v5 can replace a byte-level pre-tokenizer, dropping every space and newline.
+diff --git a/unsloth/_gguf_load.py b/unsloth/_gguf_load.py
+index 443cddc15ee4b6b5ab850d7efa5e3084ff1be890..86ed12ab1a29ee7250ea547fba6c6b49cc4fbcca 100644
+--- a/unsloth/_gguf_load.py
++++ b/unsloth/_gguf_load.py
+@@ -372,10 +372,12 @@ def load_gguf_tokenizer_if_missing(
+     hub_kwargs = {k: v for k, v in hub_kwargs.items() if v is not None}
+     if local_files_only:
+         hub_kwargs["local_files_only"] = True
++    tokenizer_scope = _gguf_tokenizer_scope(model_name, token, local_files_only)
+     try:
+-        tokenizer = AutoTokenizer.from_pretrained(
+-            model_name, gguf_file = gguf_file, **hub_kwargs, **tokenizer_kwargs
+-        )
++        with tokenizer_scope:
++            tokenizer = AutoTokenizer.from_pretrained(
++                model_name, gguf_file = gguf_file, **hub_kwargs, **tokenizer_kwargs
++            )
+     except Exception as error:
+         # Packed-only architectures (qwen4exp) read only inside the packed loader's config scope; Studio asks first.
+         # transformers' own reader also builds configs its model class refuses (Gemma 4 E2B: per-layer feed forward
+@@ -385,7 +387,7 @@ def load_gguf_tokenizer_if_missing(
+         if scope is None:
+             raise
+         try:
+-            with scope:
++            with scope, _gguf_tokenizer_scope(model_name, token, local_files_only):
+                 tokenizer = AutoTokenizer.from_pretrained(
+                     model_name, gguf_file = gguf_file, **hub_kwargs, **tokenizer_kwargs
+                 )
+@@ -399,6 +401,20 @@ def load_gguf_tokenizer_if_missing(
+     return _drop_tokens_outside_the_gguf(tokenizer)
+ 
+ 
++def _gguf_tokenizer_scope(repo, token, local_files_only):
++    """Scope in which transformers builds a GGUF's tokenizer with Unsloth's splits and keeps what an export needs."""
++    import contextlib
++
++    scope = contextlib.ExitStack()
++    try:
++        gguf_packed = _gguf_packed()
++        scope.enter_context(gguf_packed._gguf_tokenizer_hub(repo, token, local_files_only))
++        scope.enter_context(gguf_packed._extra_gguf_tokenizer_overrides())
++    except Exception:
++        pass
++    return scope
++
++
+ def _gguf_packed():
+     # The CPU backend imports it without Triton (unsloth.models' __init__ needs Triton).
+     import sys
+diff --git a/unsloth/models/gguf_packed.py b/unsloth/models/gguf_packed.py
+index 13eb7ef07ce4e95452e3ecf88e4e937dac3528be..d1dc248db026553e1b39ee1ca825eb9cdafd2360 100644
+--- a/unsloth/models/gguf_packed.py
++++ b/unsloth/models/gguf_packed.py
+@@ -2924,11 +2924,15 @@ def _remember_gguf_load(
+     model,
+     gguf_file,
+     subfolder = None,
++    name = None,
++    where = None,
+ ):
+     """Keep the `gguf_file` (and whether it loaded packed) on `model`, so adapter saves record it for the reload."""
+     try:
+         packed = bool(is_gguf_packed_model(model))
+         gguf_file = os.fspath(gguf_file)
++        if name is not None:
++            _remember_gguf_tokenizer_source(model, name, gguf_file, where or {})
+         if subfolder:
+             # Base-relative: a `subfolder` reload kwarg would also move where PEFT reads the adapter.
+             gguf_file = f"{os.fspath(subfolder).replace(os.sep, '/').strip('/')}/{gguf_file}"
+@@ -2941,6 +2945,14 @@ def _remember_gguf_load(
+     _install_adapter_gguf_record()
+ 
+ 
++def _remember_gguf_tokenizer_source(model, name, gguf_file, where):
++    try:
++        path = _gguf_model_paths(name, gguf_file, {**where, "local_files_only": True})[0]
++        model._unsloth_gguf_tokenizer_source = os.path.abspath(os.fspath(path))
++    except Exception:
++        pass
++
++
+ _ADAPTER_GGUF_RECORD = "_unsloth_adapter_gguf_record"
+ 
+ 
+@@ -3093,7 +3105,7 @@ def gguf_packed_config_scope(fn):
+             _GGUF_CONFIG_SOURCE.reset(token)
+         model = loaded[0] if isinstance(loaded, tuple) and loaded else loaded
+         restore_gguf_rope_freqs(model, name, gguf_file, **where)
+-        _remember_gguf_load(model, gguf_file, where["subfolder"])
++        _remember_gguf_load(model, gguf_file, where["subfolder"], name, where)
+         return loaded
+ 
+     return wrapper
+@@ -3343,6 +3355,7 @@ def _extra_gguf_tokenizer_overrides():
+         if original is not None and not hasattr(original, "_unsloth_split_regex"):
+             wrapped = original
+             tokenizer_module.set_split_regex = _with_extra_splits(original, splits)
++    restore_source_hooks = _install_gguf_tokenizer_source_hooks(tokenizer_module)
+     wrapped_specials = None
+     original_specials = getattr(tokenizer_module, "add_gguf_special_tokens", None)
+     if original_specials is not None and not hasattr(original_specials, "_unsloth_raw_specials"):
+@@ -3357,6 +3370,206 @@ def _extra_gguf_tokenizer_overrides():
+             tokenizer_module.set_split_regex = wrapped
+         if wrapped_specials is not None:
+             tokenizer_module.add_gguf_special_tokens = wrapped_specials
++        restore_source_hooks()
++
++
++# What `load_gguf_tokenizer_if_missing` knows about the load: {"repo", "token", "local_files_only"}.
++_GGUF_TOKENIZER_HUB = contextvars.ContextVar("_unsloth_gguf_tokenizer_hub", default = None)
++
++
++@contextlib.contextmanager
++def _gguf_tokenizer_hub(
++    repo,
++    token = None,
++    local_files_only = False,
++):
++    reset = _GGUF_TOKENIZER_HUB.set(
++        {"repo": repo, "token": token, "local_files_only": bool(local_files_only)}
++    )
++    try:
++        yield
++    finally:
++        _GGUF_TOKENIZER_HUB.reset(reset)
++
++
++def _install_gguf_tokenizer_source_hooks(tokenizer_module):
++    """Keep what transformers drops when it builds a tokenizer from a GGUF and an export needs again: the
++    pre-tokenizer name (saved in tokenizer_config.json) and the file itself, for its sentencepiece scores. Returns the
++    restore function."""
++    package = sys.modules.get(tokenizer_module.__name__.rpartition(".")[0])
++    read = getattr(tokenizer_module, "get_gguf_tokenizer", None)
++    convert = getattr(tokenizer_module, "convert_gguf_tokenizer", None)
++    if package is None or read is None or convert is None or hasattr(convert, "_unsloth_source"):
++        return lambda: None
++
++    @functools.wraps(read)
++    def get_gguf_tokenizer(gguf_path, *args, **kwargs):
++        architecture, tokenizer_dict, config = read(gguf_path, *args, **kwargs)
++        tokenizer_dict["_unsloth_gguf_path"] = gguf_path
++        return architecture, tokenizer_dict, config
++
++    @functools.wraps(convert)
++    def convert_gguf_tokenizer(architecture, tokenizer_dict, *args, **kwargs):
++        backend, extra = convert(architecture, tokenizer_dict, *args, **kwargs)
++        pre = tokenizer_dict.get("pre_tokenizer_type")
++        if pre and tokenizer_dict.get("tokenizer_type") == "gpt2":
++            extra = {**(extra or {}), "unsloth_gguf_pre": pre}
++        elif tokenizer_dict.get("tokenizer_type") == "llama" and tokenizer_dict.get("scores"):
++            _remember_gguf_sentencepiece(tokenizer_dict)
++        return backend, extra
++
++    convert_gguf_tokenizer._unsloth_source = True
++    # transformers imports both names from the package at every load.
++    saved = [
++        (m, getattr(m, "get_gguf_tokenizer"), getattr(m, "convert_gguf_tokenizer"))
++        for m in (tokenizer_module, package)
++    ]
++    for module, _, _ in saved:
++        module.get_gguf_tokenizer = get_gguf_tokenizer
++        module.convert_gguf_tokenizer = convert_gguf_tokenizer
++
++    def restore():
++        for module, old_read, old_convert in saved:
++            module.get_gguf_tokenizer, module.convert_gguf_tokenizer = old_read, old_convert
++
++    return restore
++
++
++# `name_or_path` of a tokenizer built from a sentencepiece GGUF -> that GGUF.
++_GGUF_SENTENCEPIECE_SOURCES = {}
++
++
++def _remember_gguf_sentencepiece(tokenizer_dict):
++    repo = (_GGUF_TOKENIZER_HUB.get() or {}).get("repo")
++    path = tokenizer_dict.get("_unsloth_gguf_path")
++    if repo and path:
++        _GGUF_SENTENCEPIECE_SOURCES[os.fspath(repo)] = os.path.abspath(os.fspath(path))
++        _save_gguf_sentencepiece_models()
++
++
++def _save_gguf_sentencepiece_models():
++    """Every save of a tokenizer read from a sentencepiece GGUF also writes tokenizer.model, on GPU and CPU."""
++    from transformers import PreTrainedTokenizerFast
++
++    original = PreTrainedTokenizerFast._save_pretrained
++    if hasattr(original, "_unsloth_gguf_sentencepiece"):
++        return
++
++    @functools.wraps(original)
++    def _save_pretrained(self, save_directory, *args, **kwargs):
++        files = original(self, save_directory, *args, **kwargs)
++        path = os.path.join(os.fspath(save_directory), "tokenizer.model")
++        try:
++            if not os.path.exists(path) and write_gguf_sentencepiece_model(self, path):
++                files = tuple(files) + (path,)
++        except Exception as error:
++            print(
++                f"Unsloth: WARNING: tokenizer.model could not be written from the GGUF ({error}); a GGUF exported "
++                "from this folder can cut text in other places than the trained model."
++            )
++        return files
++
++    _save_pretrained._unsloth_gguf_sentencepiece = True
++    PreTrainedTokenizerFast._save_pretrained = _save_pretrained
++
++
++def write_gguf_sentencepiece_model(tokenizer, path):
++    """Write the sentencepiece model a tokenizer was read from (vocabulary, scores and types of its GGUF) to `path`.
++    tokenizer.json has no scores: without this file llama.cpp's converter gives every token the same one, and llama.cpp
++    then cuts nearly every text in other places than the model was trained on. Returns whether it was written."""
++    source = _GGUF_SENTENCEPIECE_SOURCES.get(str(getattr(tokenizer, "name_or_path", "")))
++    if source is None or not os.path.isfile(source):
++        return False
++    from transformers.integrations.gguf.reader import read_gguf_metadata
++
++    # The reader gives arrays of text as a count unless asked for them; numbers always come whole.
++    metadata = read_gguf_metadata(source, ("tokenizer.ggml.tokens",))[0]
++    tokens, scores, kinds = (
++        metadata.get(f"tokenizer.ggml.{key}") for key in ("tokens", "scores", "token_type")
++    )
++    if not all(isinstance(x, (list, tuple)) for x in (tokens, scores, kinds)):
++        return False
++    kinds = list(kinds)
++    if 2 not in kinds:
++        # A GGUF may list the unknown token as control; sentencepiece needs exactly one unknown token.
++        unknown = metadata.get("tokenizer.ggml.unknown_token_id")
++        if not isinstance(unknown, int) or not 0 <= unknown < len(kinds):
++            return False
++        kinds[unknown] = 2
++    # The converter writes a user-defined token's spaces plain; the sentencepiece model holds the escaped ones.
++    tokens = [t.replace(" ", "\u2581") if kind == 4 else t for t, kind in zip(tokens, kinds)]
++    vocab = tokenizer.get_vocab()
++    if "" in tokens or len(set(tokens)) != len(tokens) or kinds.count(2) != 1:
++        return False
++    if any(vocab.get(t, i) != i for i, t in enumerate(tokens)):
++        return False
++    _write_sentencepiece_model(
++        path, tokens, scores, kinds, metadata.get("tokenizer.ggml.add_space_prefix") is not False
++    )
++    return True
++
++
++def _write_sentencepiece_model(path, tokens, scores, kinds, add_space_prefix):
++    """A sentencepiece `ModelProto` (BPE). GGUF's token types are sentencepiece's own numbers."""
++    import struct
++
++    def varint(value):
++        out = bytearray()
++        while value > 127:
++            out.append(value & 127 | 128)
++            value >>= 7
++        out.append(value)
++        return bytes(out)
++
++    def field(number, data):
++        return varint(number << 3 | 2) + varint(len(data)) + data
++
++    def number(field_number, value):
++        return varint(field_number << 3) + varint(int(value))
++
++    unknown = kinds.index(2)
++    # trainer_spec: model_type BPE, vocab_size, byte_fallback, unk_id. normalizer_spec: add_dummy_prefix,
++    # remove_extra_whitespaces, escape_whitespaces.
++    trainer = (
++        number(3, 2)
++        + number(4, len(tokens))
++        + number(35, kinds.count(6) == 256)
++        + number(40, unknown)
++    )
++    normalizer = number(3, add_space_prefix) + number(4, False) + number(5, True)
++    with open(path, "wb") as f:
++        for token, score, kind in zip(tokens, scores, kinds):
++            piece = (
++                field(1, token.encode("utf-8"))
++                + b"\x15"
++                + struct.pack("<f", score)
++                + number(3, kind)
++            )
++            f.write(field(1, piece))
++        f.write(field(2, trainer) + field(3, normalizer))
++
++
++# llama.cpp's converter reads this in the child process unsloth_zoo starts: the tokenizer part of the GGUF it writes
++# then equals this file's, except for tokens the user added or replaced.
++GGUF_SOURCE_TOKENIZER_ENV = "UNSLOTH_GGUF_SOURCE_TOKENIZER"
++
++
++@contextlib.contextmanager
++def gguf_source_tokenizer_for_export(model):
++    """While a model that was loaded from a GGUF is exported to GGUF: name that file to the converter."""
++    path = getattr(model, "_unsloth_gguf_tokenizer_source", None)
++    if not isinstance(path, str) or not os.path.isfile(path):
++        yield
++        return
++    saved = os.environ.get(GGUF_SOURCE_TOKENIZER_ENV)
++    os.environ[GGUF_SOURCE_TOKENIZER_ENV] = path
++    try:
++        yield
++    finally:
++        if saved is None:
++            os.environ.pop(GGUF_SOURCE_TOKENIZER_ENV, None)
++        else:
++            os.environ[GGUF_SOURCE_TOKENIZER_ENV] = saved
+ 
+ 
+ def _gguf_tokenizer_mapping():
+diff --git a/unsloth/save.py b/unsloth/save.py
+index 018ee7b26cb4a622b6ff3701c9993fb7353ca2f3..d11398d95e1d6c83125b86e07cc4ab4a7f07a815 100644
+--- a/unsloth/save.py
++++ b/unsloth/save.py
+@@ -6131,9 +6131,11 @@ def unsloth_save_pretrained_gguf(
+         raise
+ 
+     try:
++        from .models.gguf_packed import gguf_source_tokenizer_for_export
+         with (
+             _gguf_converter_remote_code(remote_code_approved),
+             _gguf_converter_glm5_next_config(save_directory),
++            gguf_source_tokenizer_for_export(self),
+         ):
+             all_file_locations, want_full_precision, is_vlm_update = save_to_gguf(
+                 model_name = model_name,
