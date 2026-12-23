@@ -1,0 +1,96 @@
+name: mac
+on:
+  push:
+    branches: ['ws6-pytest-1798035302-bb72ce']
+permissions:
+  contents: read
+jobs:
+  t:
+    name: mac ${{ matrix.torch }}
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      UNSLOTH_COMPILE_DISABLE: '1'
+      UV_NO_CONFIG: '1'
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"torch": "2.16.0", "tv": "0.29.2", "rel": 0, "nine": 1}, {"torch": "2.14.1", "tv": "0.29.1", "rel": 1, "nine": 0}]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: |
+          mkdir -p out; pip install -q uv
+          for p in unsloth:1a7194bf97f60024bc0c43a2bc04262414c8811f unsloth-zoo:fd46cc0bb5823119850938245a675635aa95322a; do
+            n=${p%%:*}; git init -q $n; git -C $n fetch -q --depth 1 https://github.com/unslothai/$n ${p##*:} && git -C $n checkout -q FETCH_HEAD
+          done
+          cp payload/run_real_mlx_smoke.py unsloth/tests/studio/run_real_mlx_smoke.py
+          printf 'torch==%s\ntorchvision==%s\n' '${{ matrix.torch }}' '${{ matrix.tv }}' > over.txt; export UV_OVERRIDE=$PWD/over.txt
+          uv pip install --system torch==${{ matrix.torch }} torchvision ./unsloth-zoo -r unsloth/studio/backend/requirements/studio.txt python-multipart aiofiles sqlalchemy cryptography pyyaml jinja2 mammoth unpdf requests typer 'numpy<3' 'pytest<9.2' pytest-asyncio httpx 2>&1 | tail -5
+          uv pip install -q --system -e ./unsloth --no-deps
+          uv pip freeze --system | tee out/freeze.txt | grep -iE '^(torch|mlx|transformers|unsloth|numpy)'
+          cd payload; python -c "import torch,torchvision,unsloth; assert torch.__version__.startswith('${{ matrix.torch }}'); assert unsloth._IS_MLX; print('IMPORT_OK', torch.__version__)" | tee ../out/import.txt
+      - name: tests worker
+        if: success() || failure()
+        run: |
+          cd unsloth; set -o pipefail; export PYTHONPATH=$PWD/studio:$PWD/studio/backend
+          python -m pytest -q -rsfE --tb=short tests/studio/test_mlx_training_worker_behaviors.py unsloth_cli/tests/test_train_mlx_ddp_launch.py tests/python/test_mlx_public_trainer_api.py --junitxml=../out/a.xml 2>&1 | tee ../out/a.log
+      - name: tests inference
+        if: success() || failure()
+        run: |
+          set -o pipefail; cd unsloth/studio/backend; python -m pytest -q -rsfE --tb=short tests/test_mlx_inference_backend.py tests/test_mlx_qwen4_moe.py tests/test_mlx_qwen4_fused.py tests/test_mlx_qwen4_mtp.py --junitxml=../../../out/b.xml 2>&1 | tee ../../../out/b.log
+      - name: mps and cpu torch beside unsloth
+        if: success() || failure()
+        run: |
+          set -o pipefail; (cd payload; python mps.py ../out/mps.json) 2>&1 | tee out/mps.log
+      - name: train and export
+        if: success() || failure()
+        run: |
+          set -o pipefail; mkdir -p wd; python unsloth/tests/studio/run_real_mlx_smoke.py train --workdir $PWD/wd 2>&1 | tee out/train.log
+      - name: reload lora
+        if: success() || failure()
+        run: |
+          set -o pipefail; python unsloth/tests/studio/run_real_mlx_smoke.py reload --format lora --dir $PWD/wd/lora 2>&1 | tee out/reload_lora.log
+      - name: reload merged
+        if: success() || failure()
+        run: |
+          set -o pipefail; python unsloth/tests/studio/run_real_mlx_smoke.py reload --format merged --dir $PWD/wd/merged_16bit 2>&1 | tee out/reload_merged.log
+      - name: reload gguf
+        if: success() || failure()
+        run: |
+          set -o pipefail; python unsloth/tests/studio/run_real_mlx_smoke.py reload --format gguf --dir $PWD/wd/gguf 2>&1 | tee out/reload_gguf.log
+      - name: gguf raw completion
+        if: success() || failure()
+        timeout-minutes: 5
+        run: |
+          B=$(find $HOME/.unsloth $PWD -name 'llama-completion' -type f 2>/dev/null | head -1); G=$(find wd/gguf -name '*.gguf' | head -1); echo "$B $G"
+          "$B" -m "$G" -p '<<HELLO!!>> My name is ' -n 16 --temp 0 -no-cnv < /dev/null 2>/dev/null | tee out/gguf_raw.txt
+      - name: release install
+        if: success() || failure()
+        timeout-minutes: 25
+        run: |
+          mkdir -p rel; cd rel; set +e; python ../p_rel/driver.py ${{ matrix.rel }} > ../out/release.log 2>&1; rc=$?; mkdir -p ../out/release; cp -r out/. ../out/release/; tail -30 ../out/release.log; exit $rc
+      - name: nine files
+        if: success() || failure()
+        timeout-minutes: 40
+        run: |
+          mkdir -p nine; cd nine; uv venv -q --seed --python 3.12 v; v/bin/python -m pip install -q uv; set +e
+          STG_OS=macos-15 v/bin/python ../p_nine/driver.py --arm 0 --env ${{ matrix.nine }} --shard 0 > ../out/nine.log 2>&1; rc=$?; mkdir -p ../out/nine; cp -r out/. ../out/nine/; tail -40 ../out/nine.log; exit $rc
+      - if: always()
+        run: cp wd/*.json out/ || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mac-${{ matrix.torch }}
+          path: out
+          retention-days: 3

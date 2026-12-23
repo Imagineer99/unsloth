@@ -1,0 +1,87 @@
+diff --git a/.github/workflows/gemma4-audio-probe.yml b/.github/workflows/gemma4-audio-probe.yml
+index 29c0ded1b32bc097c15b6d527639ee64f14e74ba..7b3c9ee0dd868018a224e1bcba787b81339990b3 100644
+--- a/.github/workflows/gemma4-audio-probe.yml
++++ b/.github/workflows/gemma4-audio-probe.yml
+@@ -96,7 +96,7 @@ jobs:
+         # alone. torch first: pyproject gates it off on darwin+arm64, zoo still imports it.
+         run: |
+           python -m pip install --upgrade pip
+-          pip install "torch>=2.4.0,<2.16.0"
++          pip install "torch>=2.4.0,<2.17.0"
+           pip install -e .[mlx] "mlx-vlm==${{ matrix.mlx_vlm }}" "transformers==5.5.0"
+           python -c "
+           import mlx_vlm, transformers
+diff --git a/.github/workflows/mlx-ci.yml b/.github/workflows/mlx-ci.yml
+index 920830848a8d5a458c38e66bc49a4bf2415e2337..8bd9f9170a7b8d32ecf8f21d79c06294daca30eb 100644
+--- a/.github/workflows/mlx-ci.yml
++++ b/.github/workflows/mlx-ci.yml
+@@ -86,7 +86,7 @@ jobs:
+         # ModuleNotFoundError: No module named 'torch'.
+         run: |
+           python -m pip install --upgrade pip
+-          pip install "torch>=2.4.0,<2.16.0"
++          pip install "torch>=2.4.0,<2.17.0"
+           pip install -e .[mlx]
+           pip install pytest==9.0.3
+           # The vision model used by tests/test_mlx_generate_metal.py loads
+diff --git a/.github/workflows/security-audit.yml b/.github/workflows/security-audit.yml
+index 4ccc3bd244b9f633154e9e2eddfc22caf1b520b2..a8390ed21ffd01e8eae86cb62a185588d4622c27 100644
+--- a/.github/workflows/security-audit.yml
++++ b/.github/workflows/security-audit.yml
+@@ -245,7 +245,7 @@ jobs:
+         # removes the need for it entirely.
+         run: |
+           pip install --index-url https://download.pytorch.org/whl/cpu \
+-            "torch>=2.4.0,<2.16.0"
++            "torch>=2.4.0,<2.17.0"
+           pip install -e .[core]
+ 
+       - name: Run security regression tests
+diff --git a/pyproject.toml b/pyproject.toml
+index 6a4d4b11e14ab1c83e2df79bf5b497cd32120965..5a263690e6c4569a22975cd0755ddd6af9eb872d 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -28,7 +28,7 @@ classifiers = [
+ ]
+ dependencies = [
+     # --- GPU-only deps (skipped on macOS arm64) ---
+-    "torch>=2.4.0,<2.16.0 ; (sys_platform != 'darwin' or platform_machine != 'arm64')",
++    "torch>=2.4.0,<2.17.0 ; (sys_platform != 'darwin' or platform_machine != 'arm64')",
+     "torchao>=0.13.0 ; (sys_platform != 'darwin' or platform_machine != 'arm64')",
+     "triton>=3.0.0 ; ('linux' in sys_platform)",
+     "accelerate>=0.34.1 ; (sys_platform != 'darwin' or platform_machine != 'arm64')",
+diff --git a/tests/test_published_version_window.py b/tests/test_published_version_window.py
+index 4228ea9da435c3fccfba4598a4769976bcbd4652..155273353a1661f265359030f1997e827a70de5e 100644
+--- a/tests/test_published_version_window.py
++++ b/tests/test_published_version_window.py
+@@ -40,8 +40,8 @@ WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+ TESTED_CEILING = Version("5.27.1")
+ 
+ # Newest torch the matrix was run against, and the exclusive bound that admits it.
+-TESTED_TORCH = Version("2.15.0")
+-TORCH_BOUND = "<2.16.0"
++TESTED_TORCH = Version("2.16.0")
++TORCH_BOUND = "<2.17.0"
+ 
+ # Floor since peft declares none: peft 0.18.0 needs transformers.modeling_layers (4.52.0+); 4.51.3
+ # resolves but fails unsloth_zoo.saving_utils import; 4.52.4 floor, 4.52.0-4.52.3 rejected.
+@@ -245,7 +245,7 @@ def test_no_workflow_mirror_of_the_torch_bound_drifted() -> None:
+             f"{name} installs {drifted}, which excludes the {TESTED_TORCH} pyproject now "
+             f"admits, so the lane tests a torch users do not get."
+         )
+-        # Mirrors must copy the published bound; a <2.16.0 widening installs untested 2.15.x.
++        # Mirrors must copy the published bound; a <2.18.0 widening installs untested 2.17.x.
+         widened = sorted(
+             raw
+             for raw in mirrors[name]
+@@ -469,8 +469,8 @@ def test_the_ceiling_helper_reports_the_tightest_upper_bound() -> None:
+ 
+ 
+ def test_a_widened_torch_bound_is_rejected_even_though_it_admits_the_tested_release() -> None:
+-    """Negative control: <2.17.0 admits 2.15.0 but would publish untested torch 2.16.x."""
+-    widened = SpecifierSet(">=2.4.0,<2.17.0")
++    """Negative control: <2.18.0 admits 2.16.0 but would publish untested torch 2.17.x."""
++    widened = SpecifierSet(">=2.4.0,<2.18.0")
+     assert TESTED_TORCH in widened, "the premise: an admission-only check cannot see this"
+     assert _ceiling_bound(widened) != _ceiling_bound(SpecifierSet(TORCH_BOUND))
+     assert _ceiling_bound(SpecifierSet(f">=2.4.0,{TORCH_BOUND}")) == _ceiling_bound(SpecifierSet(TORCH_BOUND))
