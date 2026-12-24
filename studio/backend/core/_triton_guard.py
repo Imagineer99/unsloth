@@ -4,12 +4,16 @@
 """One check per process that Triton can build its C helper here; if it cannot, every Triton path takes its plain code.
 
 No kernel starts without that helper (``cuda_utils`` / ``hip_utils``, built with the C compiler and Python.h, then
-cached on disk), so the check is work the first kernel does anyway."""
+cached on disk), so the check is work the first kernel does anyway. On Windows, Smart App Control may refuse to load
+that new, unsigned library: unsloth/_triton_ctypes_helper.py then does its work, and Triton stays on."""
 
 from __future__ import annotations
 
 import atexit
+import contextlib
 import importlib.metadata
+import importlib.util
+import inspect
 import logging
 import os
 import shutil
@@ -121,8 +125,128 @@ def _compiler_error() -> str | None:
     return f"{cc} failed with exit code {done.returncode}" + (f" ({first[:200]})" if first else "")
 
 
+def _refusals():
+    """unsloth/_windows_refused_libraries.py as this process loaded it, or None (not Windows)."""
+    for name in ("_unsloth_windows_refused_libraries", "unsloth._windows_refused_libraries"):
+        if sys.modules.get(name) is not None:
+            return sys.modules[name]
+    return None
+
+
+def was_refused(exc: BaseException) -> bool:
+    refusals = _refusals()
+    return refusals is not None and refusals.came_from_refusal(exc)
+
+
+def _helper():
+    """unsloth/_triton_ctypes_helper.py, loaded by its path: importing unsloth would load much more. None if absent."""
+    name = "_unsloth_triton_ctypes_helper"
+    if sys.modules.get(name) is None:
+        spec = importlib.util.find_spec("unsloth")
+        for folder in list(spec.submodule_search_locations or []) if spec else []:
+            path = os.path.join(folder, "_triton_ctypes_helper.py")
+            if os.path.isfile(path):
+                file_spec = importlib.util.spec_from_file_location(name, path)
+                module = importlib.util.module_from_spec(file_spec)
+                file_spec.loader.exec_module(module)
+                sys.modules[name] = module
+                break
+    return sys.modules.get(name)
+
+
+def _start_driver() -> None:
+    refusals = _refusals()
+    helper = None if refusals is None else _helper()
+    if helper is None:
+        _build_driver()
+    else:
+        helper.start_driver(refusals, _build_driver)
+
+
+def _load_kernel_compiler() -> None:
+    """The unsigned file beside libtriton that the first kernel needs: ptxas on NVIDIA, a DLL on AMD (Triton 3.9)."""
+    import torch  # noqa: PLC0415
+
+    if getattr(torch.version, "hip", None):
+        from triton.backends.amd import compiler  # noqa: PLC0415
+
+        path, load = (
+            getattr(compiler, n, None) for n in ("get_amd_codegen_path", "_load_amd_codegen")
+        )
+        if path is not None and load is not None:
+            load(path())
+        return
+    from triton.backends.nvidia import compiler  # noqa: PLC0415
+
+    ask = compiler.get_ptxas_version
+    for card in range(torch.cuda.device_count()):
+        major, minor = torch.cuda.get_device_capability(card)
+        # Remembered by Triton, which asks the same for its first kernel.
+        ask(major * 10 + minor) if inspect.signature(ask).parameters else ask()
+
+
+def _ptxas_file(triton_file: str) -> str:
+    """The ptxas Triton runs for this PC's newest card, by the same rule as unsloth/_triton_off.py."""
+    import torch  # noqa: PLC0415
+
+    folder = os.path.join(os.path.dirname(triton_file), "backends", "nvidia", "bin")
+    blackwell = os.path.join(folder, "ptxas-blackwell.exe")
+    cards = map(torch.cuda.get_device_capability, range(torch.cuda.device_count()))
+    if max(cards, default = (0, 0)) >= (10, 0) and os.path.exists(blackwell):
+        return blackwell
+    return os.path.join(folder, "ptxas.exe")
+
+
+def _kernel_compiler_refused() -> BaseException | None:
+    """The error if Windows keeps that file from running. It gets up to 30 seconds once per file, not at every start."""
+    refusals = _refusals()
+    if refusals is None:
+        return None
+    try:
+        from utils.paths.storage_roots import cache_root  # noqa: PLC0415
+        mark = os.path.join(str(cache_root()), "triton_compiler_refused")
+    except Exception:  # noqa: BLE001 - then it waits again
+        mark = os.devnull
+    import triton  # noqa: PLC0415
+
+    key = f"{triton.__version__} {triton.__file__}"
+    try:
+        with open(mark, encoding = "utf-8") as fh:
+            known = fh.read() == key
+    except OSError:
+        known = False
+
+    def load() -> None:
+        try:
+            _load_kernel_compiler()
+        except OSError as exc:
+            # A refused DLL was asked for again already; a refused program was not.
+            if not refusals.is_refusal(exc) or "Smart App Control blocked" in str(exc):
+                raise
+            refusals._try_again(_load_kernel_compiler, exc, "triton", _ptxas_file(triton.__file__))
+
+    try:
+        helper = _helper() if known else None
+        with contextlib.nullcontext() if helper is None else helper.without_waiting(refusals):
+            load()
+    except Exception as exc:  # noqa: BLE001 - any other error is left to the first kernel
+        if not refusals.came_from_refusal(exc):
+            return None
+        with contextlib.suppress(OSError):
+            os.makedirs(os.path.dirname(mark), exist_ok = True)
+            with open(mark, "w", encoding = "utf-8") as fh:
+                fh.write(key)
+        return exc
+    if known:
+        with contextlib.suppress(OSError):
+            os.remove(mark)
+    return None
+
+
 def _explain(exc: BaseException) -> tuple[str, str]:
     """(what is missing, how to fix it)."""
+    if was_refused(exc):
+        return str(exc).rstrip("."), "Windows may allow the file later: wait a while"
     if sys.platform.startswith("linux"):
         missing = _missing_tool()
         if missing is not None:
@@ -184,6 +308,18 @@ def _switch_off(reason: str) -> None:
         logger.debug("torch.compile could not be switched off", exc_info = True)
 
 
+def _go_without(exc: BaseException, log: logging.Logger) -> None:
+    reason, fix = _explain(exc)
+    _switch_off(reason)
+    log.warning(
+        "Triton cannot build GPU kernels on this machine: %s. Pictures and videos still render, only "
+        "slower. %s, then restart Studio.",
+        reason,
+        fix,
+    )
+    log.debug("Triton's driver could not be created", exc_info = exc)
+
+
 def _too_old_for_smart_app_control() -> str | None:
     """Same rule as unsloth/_triton_off.py, which this process never imports."""
     from utils.code_integrity import smart_app_control_is_on  # noqa: PLC0415
@@ -235,29 +371,27 @@ def ensure_triton_builds(log: logging.Logger | None = None) -> bool:
             if _is_out_of_memory(exc):
                 raise
             usable = False
+            if was_refused(exc):
+                _go_without(exc, log)  # or every kernel module would ask Windows again
         if not usable:
             _CHECKED = True
-            return True
+            return _OFF_REASON is None
         if sys.platform.startswith("linux"):
             from ._linux_cc import ensure_linux_c_compiler  # noqa: PLC0415
 
             # gcc or clang, else the installer's user-level zig cc: this process never set that one up.
             ensure_linux_c_compiler(log, warn = False)
         try:
-            _build_driver()
+            _start_driver()
+            refused = _kernel_compiler_refused()
+            if refused is not None:
+                _go_without(refused, log)
         except Exception as exc:  # noqa: BLE001
             if _is_out_of_memory(exc):
                 raise
-            if not _repaired_on_windows():
-                reason, fix = _explain(exc)
-                _switch_off(reason)
-                log.warning(
-                    "Triton cannot build GPU kernels on this machine: %s. Pictures and videos still render, only "
-                    "slower. %s, then restart Studio.",
-                    reason,
-                    fix,
-                )
-                log.debug("Triton's driver could not be created", exc_info = exc)
+            # A refused library is no broken toolchain: another build is refused as well.
+            if was_refused(exc) or not _repaired_on_windows():
+                _go_without(exc, log)
         _CHECKED = True
         return _OFF_REASON is None
 

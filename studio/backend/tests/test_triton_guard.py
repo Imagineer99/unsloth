@@ -454,3 +454,216 @@ out(verdict = guard.ensure_triton_builds(), builds = len(builds), kept = sys.mod
         {"UNSLOTH_TRITON_GUARD": "0"},
     )
     assert got == {"verdict": True, "builds": 0, "kept": True}
+
+
+# Smart App Control refuses a new, unsigned library now and then; {refuse} says which loads fail here.
+_REFUSED = (
+    _STUB_TRITON
+    + """
+import importlib.util, time
+folder = os.path.join({root!r}, "unsloth")
+spec = importlib.util.spec_from_file_location("_unsloth_windows_refused_libraries", os.path.join(folder, "_windows_refused_libraries.py"))
+refusals = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = refusals
+spec.loader.exec_module(refusals)
+unsloth = types.ModuleType("unsloth")
+unsloth.__path__ = [folder]
+unsloth.__spec__ = importlib.util.spec_from_file_location("unsloth", os.path.join(folder, "__init__.py"), submodule_search_locations = [folder])
+sys.modules["unsloth"] = unsloth
+waited = []
+refusals.time = types.SimpleNamespace(time = time.time, monotonic = lambda: sum(waited), sleep = waited.append)
+said = []
+refusals._say = said.append
+def refused():
+    error = OSError(22, refusals._REFUSED_ENGLISH)
+    error.winerror = 4551
+    return error
+def refused_library(name):
+    def load():
+        raise ImportError(f"DLL load failed while importing {{name}}: {{refusals._REFUSED_ENGLISH}}")
+    try:
+        load()
+    except ImportError as error:
+        open({helper!r}, "w").write(str(len(builds)))
+        os.utime({helper!r}, (time.time(), time.time() + len(builds)))  # a new file, whatever the clock's steps
+        refusals._try_again(load, error, name, {helper!r})
+torch.cuda.device_count = lambda: 1
+torch.cuda.get_device_capability = lambda card = 0: (12, 0)
+stub.__file__ = os.path.join({cache!r}, "triton", "__init__.py")
+os.environ["UNSLOTH_STUDIO_HOME"] = os.environ["XDG_CACHE_HOME"] = {cache!r}
+asked = []
+def get_ptxas_version(arch = 80):
+    asked.append(arch)
+    if {ptxas_refused!r}:
+        raise refused()
+nvidia = types.ModuleType("triton.backends.nvidia")
+nvidia.compiler = types.SimpleNamespace(get_ptxas_version = get_ptxas_version)
+backends = types.ModuleType("triton.backends")
+backends.nvidia = nvidia
+"""
+)
+_REFUSED_END = """
+sys.modules["triton.backends"], sys.modules["triton.backends.nvidia"] = backends, nvidia
+on = guard.ensure_triton_builds()
+guard.ensure_triton_builds()
+out(on = on, builds = len(builds), waited = sum(waited), records = records, said = said, asked = asked,
+    reason = guard.triton_off_reason(), triton = sys.modules["triton"] is not None)
+"""
+
+
+def _refused(
+    tmp_path: Path,
+    body: str,
+    ptxas_refused: bool = False,
+) -> dict:
+    prelude = _REFUSED.format(
+        root = str(_BACKEND.parents[1]),
+        helper = str(tmp_path / "cuda_utils.pyd"),
+        cache = str(tmp_path),
+        ptxas_refused = ptxas_refused,
+    )
+    return _run(prelude + textwrap.dedent(body) + _REFUSED_END)
+
+
+def test_a_refused_helper_is_replaced_by_python_without_waiting(tmp_path):
+    got = _refused(
+        tmp_path,
+        """
+        installed = []
+        guard._helper().install = lambda name: installed.append(name) or True
+        def build():
+            if not installed:
+                refused_library("cuda_utils")
+            return healthy
+        """,
+    )
+    assert (got["on"], got["triton"], got["reason"]) == (True, True, None)
+    assert got["builds"] == 2 and got["waited"] == 0
+    assert got["records"] == [] and len(got["said"]) == 2 and "without that file" in got["said"][1]
+
+
+def test_a_refused_helper_without_a_replacement_waits_once_and_names_the_reason(tmp_path):
+    got = _refused(
+        tmp_path,
+        """
+        guard._helper().install = lambda name: False
+        guard._repaired_on_windows = lambda: out(repaired = True) or sys.exit("built a third time")
+        def build():
+            refused_library("cuda_utils")
+        """,
+    )
+    assert (got["on"], got["triton"]) == (False, False)
+    assert got["builds"] == 2 and 0 < got["waited"] <= 30
+    (message,) = got["records"]
+    assert "Smart App Control blocked" in message and "cuda_utils" in message
+    assert "Visual Studio" not in message
+
+
+def test_a_refused_ptxas_turns_triton_off_and_the_next_start_does_not_wait(tmp_path):
+    body = """
+    def build():
+        return healthy
+    """
+    first, second = (_refused(tmp_path, body, ptxas_refused = True) for _ in range(2))
+    for got in (first, second):
+        assert (got["on"], got["triton"]) == (False, False)
+        (message,) = got["records"]
+        assert "ptxas" in message and "Smart App Control" in message
+    assert 0 < first["waited"] <= 30 and second["waited"] == 0
+    allowed = _refused(tmp_path, body)
+    assert allowed["on"] and allowed["records"] == [] and allowed["asked"] == [120]
+    assert _refused(tmp_path, body, ptxas_refused = True)["waited"] > 0
+
+
+def test_the_refused_ptxas_of_a_blackwell_card_is_named(tmp_path):
+    folder = tmp_path / "triton" / "backends" / "nvidia" / "bin"
+    folder.mkdir(parents = True)
+    (folder / "ptxas-blackwell.exe").touch()
+    body = """
+    def build():
+        return healthy
+    """
+    (message,) = _refused(tmp_path, body, ptxas_refused = True)["records"]
+    assert "ptxas-blackwell.exe" in message
+
+
+def test_a_refused_triton_itself_is_reported_once(tmp_path):
+    got = _refused(
+        tmp_path,
+        """
+        for name in ("triton", "triton.runtime"):
+            del sys.modules[name]
+        class Refuse:
+            def find_spec(self, name, path = None, target = None):
+                if name == "triton":
+                    raise ImportError("DLL load failed while importing libtriton: " + refusals._REFUSED_ENGLISH)
+        sys.meta_path.insert(0, Refuse())
+        """,
+    )
+    assert (got["on"], got["triton"], got["builds"]) == (False, False, 0)
+    assert len(got["records"]) == 1
+
+
+def test_results_measured_without_triton_are_kept_apart():
+    got = _run(
+        """
+        from core import _triton_guard as guard
+        from core.inference import diffusion_probe_cache as cache
+        torch.cuda.current_device = lambda: 0
+        torch.cuda.get_device_properties = lambda index: types.SimpleNamespace(uuid = "GPU-1", name = "card", major = 12, minor = 0)
+        cache._driver_identity = lambda hip: "580"
+        import pathlib, tempfile
+        root = pathlib.Path(tempfile.mkdtemp())
+        cache._cache_file = lambda: root / "probe.json"
+        store = cache.Namespace("race", ())
+        store.put("cuda:0", "winner", "triton")
+        guard._OFF_REASON = "Windows refused it"
+        off = store.get("cuda:0", "winner")
+        store.put("cuda:0", "winner", "torch")
+        guard._OFF_REASON = None
+        out(off = off, on = store.get("cuda:0", "winner"), later = cache.Namespace("race", ()).get("cuda:0", "winner"))
+        """
+    )
+    assert got == {"off": None, "on": "triton", "later": "triton"}
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux") or not (shutil.which("gcc") or shutil.which("clang")),
+    reason = "compiles Triton's helper with the host's compiler",
+)
+def test_studio_itself_goes_on_without_a_refused_helper(tmp_path):
+    """From Studio's own startup call to the kernel launch: only the refusal is made up."""
+    pytest.importorskip("triton")
+    got = _run(
+        """
+        import importlib.util, time
+        from importlib.machinery import ExtensionFileLoader
+        import triton
+        import triton.backends.nvidia.driver as nv
+        from triton.backends import backends
+        real, asked = ExtensionFileLoader.create_module, []
+        def create_module(self, spec):
+            if spec.name == "cuda_utils":
+                asked.append(spec.origin)
+                raise ImportError("DLL load failed while importing cuda_utils: An Application Control policy has blocked this file.")
+            return real(self, spec)
+        ExtensionFileLoader.create_module = create_module
+        from utils.subprocess_compat import survive_refused_windows_libraries
+        platform, sys.platform = sys.platform, "win32"
+        survive_refused_windows_libraries()
+        sys.platform = platform
+        for name, backend in backends.items():
+            backend.driver.is_active = staticmethod(lambda name = name: name == "nvidia")
+        nv.library_dirs = lambda: []
+        nv.libraries = []  # a CI machine has no libcuda to link
+        torch.cuda.device_count = lambda: 0
+        from core import _triton_guard as guard
+        start = time.monotonic()
+        on = guard.ensure_triton_builds()
+        from triton.runtime import driver
+        out(on = on, asked = len(asked) > 0, quick = time.monotonic() - start < 20, records = records,
+            python = type(driver.active.utils.launch).__name__)
+        """,
+        {"TRITON_CACHE_DIR": str(tmp_path), "PYTHONPATH": str(_BACKEND.parents[1])},
+    )
+    assert got == {"on": True, "asked": True, "quick": True, "records": [], "python": "function"}

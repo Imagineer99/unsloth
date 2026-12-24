@@ -165,6 +165,7 @@ def survive_refused_windows_libraries() -> None:
                     file_spec = importlib.util.spec_from_file_location(f"_unsloth{name}", path)
                     module = importlib.util.module_from_spec(file_spec)
                     file_spec.loader.exec_module(module)
+                    sys.modules[file_spec.name] = module  # core/_triton_guard.py asks it
                     module.install()
                     if name == "_windows_without_scipy" and smart_app_control_is_on():
                         module.leave_installed_ones_out()

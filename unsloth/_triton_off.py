@@ -17,6 +17,8 @@ import sysconfig
 
 import torch
 
+from . import _windows_refused_libraries
+from ._triton_ctypes_helper import start_driver
 from ._windows_refused_libraries import _try_again, came_from_refusal, is_refusal
 from .torch_native_fallback import _DRIVER, _driver_ready, logger
 
@@ -106,6 +108,17 @@ def _compiler_refused():
     return None
 
 
+def _go_around_refused_helper():
+    """Triton stays on when Windows refuses only the library Triton compiles here."""
+    if sys.platform == "win32" and _DRIVER["ready"] is None:
+        # In a Studio process its own copy was first, and the libraries load through that one.
+        studio = sys.modules.get("_unsloth_windows_refused_libraries")
+        try:
+            start_driver(studio or _windows_refused_libraries)
+        except Exception:
+            pass  # _driver_ready asks again and reports it
+
+
 def _too_old_for_smart_app_control():
     from .import_fixes import _smart_app_control_is_on
 
@@ -151,6 +164,7 @@ def switch_off():
         else:
             if _libcuda_is_linked_later():
                 return False
+            _go_around_refused_helper()
             if _driver_ready():
                 error = _compiler_refused()
                 if error is None:
