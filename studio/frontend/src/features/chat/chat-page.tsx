@@ -1725,6 +1725,7 @@ function GeneralCompareHeader({
     () => ({
       models,
       loraModels,
+      lorasFromChatStore: true,
       externalModels,
       onPick: (id, meta) => {
         // A plain pick runs with the model's saved settings; Run settings' own config wins.
@@ -5369,6 +5370,7 @@ export function ChatPage({
     () => ({
       models,
       loraModels,
+      lorasFromChatStore: true,
       externalModels,
       onPick: handleModelPickerChange,
       eject: handleEject,
