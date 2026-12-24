@@ -32,7 +32,7 @@ import calendar
 import os
 import re
 from collections.abc import Callable
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from core.inference.context_window import (
     _COMPACTION_HEADROOM_RATIO,
@@ -40,6 +40,7 @@ from core.inference.context_window import (
     _OMITTED_TOOL_EXCHANGE,
     _calibrated_total,
     _counted_overflow,
+    _reply_floor,
     clamp_compaction_headroom_ratio,
     compact_completed_tool_arguments,
     context_length_for_prompt_budget,
@@ -47,12 +48,17 @@ from core.inference.context_window import (
     estimate_messages_tokens_conservative,
     group_turns,
     has_unpriced_media,
+    is_users_turn,
     prompt_budget,
     truncate_oldest_messages,
+    window_groups,
 )
 from core.inference.instruction_pin import _has_non_text_part, is_substantive
 from core.inference.mcp_images import is_synthetic_image_turn
 from utils.current_date_prompt_settings import strip_current_date_update_note
+
+if TYPE_CHECKING:
+    from core.inference.turn_record import TurnRecord
 
 # "rolling" is the old window, kept as A/B arm and escape hatch.
 CONTEXT_POLICY = os.environ.get("UNSLOTH_CONTEXT_POLICY", "checkpoint").strip().lower()
@@ -443,16 +449,18 @@ def _append_to_system(messages: list[dict], block: str) -> list[dict]:
 def _live_turn_groups(messages: list[dict]) -> list[list[dict]]:
     """The tool exchanges of the turn in progress, oldest first: the groups after the newest user
     message, minus the last group, which `truncate_oldest_messages` always keeps."""
-    groups = group_turns(messages)
+    groups = window_groups(messages)
     newest = next(
-        (
-            index
-            for index in range(len(groups) - 1, -1, -1)
-            if any(message.get("role") == "user" for message in groups[index])
-        ),
+        (index for index in range(len(groups) - 1, -1, -1) if is_users_turn(groups[index])),
         None,
     )
-    return [] if newest is None else groups[newest + 1 : -1]
+    live: list[list[dict]] = []
+    for group in [] if newest is None else groups[newest + 1 : -1]:
+        if live and live[-1][-1].get("role") == "user":
+            live[-1] = live[-1] + group
+        else:
+            live.append(group)
+    return live
 
 
 def _followup_index(messages: list[dict], source: Optional[list[dict]]) -> Optional[int]:
@@ -706,6 +714,8 @@ def fit_checkpoint_context(
     max_tokens: Optional[int],
     count_tokens: Callable[[list[dict]], int],
     protected_message_ids: Optional[set[int]] = None,
+    # Recalled passages are unpinned; a new epoch may recall them again.
+    recalled_message_ids: Optional[set[int]] = None,
     # Unused: the rolling fit's recall reserve. Recall here takes the room the reset leaves.
     reserve_tokens: int = 0,
     sticky_dropped: int = 0,
@@ -725,6 +735,7 @@ def fit_checkpoint_context(
     retain_tool_receipts: bool = False,
     replay_only: bool = False,
     on_evict: Optional[Callable[[], None]] = None,
+    turn_record: Optional["TurnRecord"] = None,
 ) -> tuple[list[dict], Optional[dict[str, Any]]]:
     """can_reset=False blocks new epochs (unsearchable reset loses data) but still replays one in force.
     on_evict runs only when a new epoch drops turns, never for a replay.
@@ -984,19 +995,30 @@ def fit_checkpoint_context(
     # Full epoch: start anew; keep_ratio 0.0 evicts every evictable group, protecting system,
     # developer, final and newest user groups; live turn goes oldest first until headroom is free.
     # Newest first: the turn in progress outranks the recap turns, which take the room left.
+    draft = None
+    live: list = []
     lost_tail = dropped and sticky_exchanges and not retained
     if (current_tokens > prompt_target or force_reset or lost_tail) and _resolved(can_reset):
         if on_evict is not None:
             on_evict()
         restate = not force_reset
-        live = _live_turn_groups(messages)
+        recalled = set(recalled_message_ids or ())
+        if turn_record is not None:
+            recalled |= {id(message) for message in messages if turn_record.owns(message)}
+            draft = turn_record.open(messages, checkpoint_source)
+        anchored = (protected_message_ids or set()) - recalled
+        live = [
+            group
+            for group in _live_turn_groups(messages)
+            if not any(id(message) in recalled for message in group)
+        ]
         fallback = None
         for released in range(len(live) + 1):
             held = {id(message) for group in live[released:] for message in group}
             candidate, reset_dropped = truncate_oldest_messages(
                 messages,
                 0.0,
-                protected_message_ids = (protected_message_ids or set()) | held,
+                protected_message_ids = anchored | held,
                 estimate_message = estimate_message,
             )
             if not reset_dropped:
@@ -1004,11 +1026,12 @@ def fit_checkpoint_context(
             fitted = candidate
             dropped = reset_dropped
             is_new_epoch = True
+            line = hold_target - (draft.reserve(fitted, prompt_target) if draft else 0)
             projected, block, current_tokens, turns, retained = _settle(
-                fitted, hold_target, restate = restate
+                fitted, line, restate = restate
             )
             measured = projected
-            if current_tokens <= hold_target:
+            if current_tokens <= (line if released < len(live) else hold_target):
                 if restate and not turns and released < len(live) and fallback is None:
                     recaps = _recap_turns(messages, fitted, checkpoint_source)
                     if recaps and len(recaps[0]) > 2:
@@ -1043,7 +1066,14 @@ def fit_checkpoint_context(
             with_block = False,
         )
         measured = projected
-    if current_tokens > prompt_target:
+    if current_tokens > prompt_target and not (
+        # The newest exchange alone can be over the line; dropping older ones still gives the reply room.
+        turn_record is not None
+        and live
+        and is_new_epoch
+        and current_tokens < initial_tokens
+        and current_tokens + _reply_floor(context_length) <= context_length
+    ):
         # let the rolling fit retry from the originals; any projection made here would be discarded by `_fit_context`
         from core.inference.context_window import turn_diagnosis  # noqa: PLC0415
         return messages, {
@@ -1059,14 +1089,29 @@ def fit_checkpoint_context(
             "prompt_target": prompt_target,
         }
 
+    receipt_limit = prompt_target
+    if is_new_epoch:
+        receipt_limit = hold_target if ratio is not None else prompt_target - prompt_target // 16
+        if draft is not None:
+            from core.inference.turn_record import room_for, room_for_every_call
+            projected, current_tokens = draft.attach(
+                fitted,
+                projected,
+                current_tokens,
+                room = room_for(
+                    prompt_target,
+                    tokens = current_tokens,
+                    left = receipt_limit - current_tokens
+                    if current_tokens <= prompt_target
+                    else (context_length - current_tokens) // 4,
+                    free = hold_target - current_tokens,
+                ),
+                most = room_for_every_call(prompt_target, current_tokens),
+                count_tokens = count_tokens,
+                searchable = _resolved(searchable),
+            )
     if retain_tool_receipts and dropped and not (force_reset or sticky_manual):
         from core.inference.completed_tools import with_tool_receipts
-
-        receipt_limit = prompt_target
-        if is_new_epoch:
-            receipt_limit = (
-                hold_target if ratio is not None else prompt_target - prompt_target // 16
-            )
         projected, current_tokens = with_tool_receipts(
             messages, projected, current_tokens, receipt_limit, count_tokens
         )
