@@ -1,0 +1,149 @@
+name: local tests 9082633
+'on':
+  push:
+    branches:
+    - pr-9082633-localtests-ci
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  windows-latest:
+    name: windows-latest ${{ matrix.arm }} ${{ matrix.shard }}
+    runs-on: windows-latest
+    timeout-minutes: 50
+    env:
+      UNSLOTH_COMPILE_DISABLE: '1'
+      UNSLOTH_IS_PRESENT: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - arm: head
+          sha: 9faf47ff818763da95b8c12fd690df111a952376
+          kind: named
+          shard: named
+          list: '-'
+        - arm: base
+          sha: a3ae4936d808eb8c2def163c21f7d1b9be43d539
+          kind: named
+          shard: named
+          list: '-'
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        path: _st
+        ref: ${{ github.sha }}
+        sparse-checkout: .github/staging-local
+    - name: Lists
+      run: mkdir -p "$RUNNER_TEMP/st"; date +%s > "$RUNNER_TEMP/st/job.begin"; mv "_st/.github/staging-local" "$RUNNER_TEMP/st_lists"; rm -rf _st
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        ref: ${{ matrix.sha }}
+    - name: Tree
+      run: test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: '3.12'
+    - run: python -m pip install -r studio/backend/requirements/studio.txt pytest pytest-asyncio pytest-timeout python-multipart psutil
+    - run: python -m pip install torch torchvision diffusers==0.42.1 transformers accelerate
+    - name: Tests 1
+      if: ${{ !cancelled() }}
+      run: 'cd "$GITHUB_WORKSPACE"; cd studio/backend
+
+        : > "$RUNNER_TEMP/st/args.txt"
+
+        while IFS= read -r f || [ -n "$f" ]; do f="${f%$''\r''}"; if [ -f "$f" ]; then printf ''%s\n'' "$f" >> "$RUNNER_TEMP/st/args.txt"; fi; done < "$RUNNER_TEMP/st_lists/named-1.txt"
+
+        wc -l < "$RUNNER_TEMP/st/args.txt"
+
+        if [ ! -s "$RUNNER_TEMP/st/args.txt" ]; then echo "none of these files exist in this commit"; echo absent > "$RUNNER_TEMP/st/named1.absent"; exit 0; fi
+
+        trap ''echo $? > "$RUNNER_TEMP/st/named1.rc"'' EXIT
+
+        date +%s > "$RUNNER_TEMP/st/named1.begin"
+
+        python -m pytest --junitxml="$RUNNER_TEMP/st/named1.xml" @"$RUNNER_TEMP/st/args.txt" -q -rs --tb=short --timeout=330 --timeout-method=thread --continue-on-collection-errors'
+    - name: End
+      if: always()
+      run: date +%s > "$RUNNER_TEMP/st/job.end"
+    - name: Results
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: st-${{ matrix.arm }}-windows-latest-${{ matrix.shard }}
+        path: ${{ runner.temp }}/st/
+        retention-days: 1
+  macos-15:
+    name: macos-15 ${{ matrix.arm }} ${{ matrix.shard }}
+    runs-on: macos-15
+    timeout-minutes: 50
+    env:
+      UNSLOTH_COMPILE_DISABLE: '1'
+      UNSLOTH_IS_PRESENT: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - arm: head
+          sha: 9faf47ff818763da95b8c12fd690df111a952376
+          kind: named
+          shard: named
+          list: '-'
+        - arm: base
+          sha: a3ae4936d808eb8c2def163c21f7d1b9be43d539
+          kind: named
+          shard: named
+          list: '-'
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        path: _st
+        ref: ${{ github.sha }}
+        sparse-checkout: .github/staging-local
+    - name: Lists
+      run: mkdir -p "$RUNNER_TEMP/st"; date +%s > "$RUNNER_TEMP/st/job.begin"; mv "_st/.github/staging-local" "$RUNNER_TEMP/st_lists"; rm -rf _st
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        ref: ${{ matrix.sha }}
+    - name: Tree
+      run: test "$(git rev-parse HEAD)" = "${{ matrix.sha }}"
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: '3.12'
+    - run: python -m pip install -r studio/backend/requirements/studio.txt pytest pytest-asyncio pytest-timeout python-multipart psutil
+    - run: python -m pip install git+https://github.com/unslothai/unsloth-zoo mlx mlx-lm mlx-vlm gguf
+    - run: python -c "import importlib.util as u, mlx.core as mx, mlx_lm; assert u.find_spec('unsloth_zoo'), 'unsloth_zoo missing'; print('mlx', mx.__version__, mx.default_device())"
+    - run: python -m pip install torch torchvision diffusers==0.42.1 transformers accelerate
+    - name: Tests 1
+      if: ${{ !cancelled() }}
+      run: 'cd "$GITHUB_WORKSPACE"; cd studio/backend
+
+        : > "$RUNNER_TEMP/st/args.txt"
+
+        while IFS= read -r f || [ -n "$f" ]; do f="${f%$''\r''}"; if [ -f "$f" ]; then printf ''%s\n'' "$f" >> "$RUNNER_TEMP/st/args.txt"; fi; done < "$RUNNER_TEMP/st_lists/named-1.txt"
+
+        wc -l < "$RUNNER_TEMP/st/args.txt"
+
+        if [ ! -s "$RUNNER_TEMP/st/args.txt" ]; then echo "none of these files exist in this commit"; echo absent > "$RUNNER_TEMP/st/named1.absent"; exit 0; fi
+
+        trap ''echo $? > "$RUNNER_TEMP/st/named1.rc"'' EXIT
+
+        date +%s > "$RUNNER_TEMP/st/named1.begin"
+
+        python -m pytest --junitxml="$RUNNER_TEMP/st/named1.xml" @"$RUNNER_TEMP/st/args.txt" -q -rs --tb=short --timeout=330 --timeout-method=thread --continue-on-collection-errors'
+    - name: End
+      if: always()
+      run: date +%s > "$RUNNER_TEMP/st/job.end"
+    - name: Results
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: st-${{ matrix.arm }}-macos-15-${{ matrix.shard }}
+        path: ${{ runner.temp }}/st/
+        retention-days: 1

@@ -1,0 +1,5 @@
+tests/test_finished_images.py
+tests/test_sd_cpp_batch_split.py
+tests/test_sd_cpp_replicas.py
+tests/test_sd_cpp_backend.py
+tests/test_sd_cpp_server.py
