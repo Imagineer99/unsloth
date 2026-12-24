@@ -378,7 +378,65 @@ Cap Unsloth's native CPU thread pools on high-core hosts at launch: `UNSLOTH_CPU
 
 Local flags go after `--local`, e.g. `./install.sh --local --no-rollback` or `.\install.ps1 --local --no-rollback`.
 
-Setup also installs [audio.cpp](https://github.com/0xShug0/audio.cpp) (prebuilt by [unslothai/audio.cpp](https://github.com/unslothai/audio.cpp)) for the speech, music and speech-to-text models on the Audio page, in Voice settings and behind `/v1/audio/*`. It is optional and never blocks setup:
+Point the frontend build at a corporate npm mirror/proxy with `UNSLOTH_NPM_REGISTRY`:
+```bash
+UNSLOTH_NPM_REGISTRY=https://artifactory.example.com/api/npm/npm/ ./install.sh --local
+```
+```powershell
+$env:UNSLOTH_NPM_REGISTRY='https://artifactory.example.com/api/npm/npm/'; .\install.ps1 --local
+```
+
+Cap Unsloth's native CPU thread pools on high-core hosts: `UNSLOTH_CPU_THREADS=8 unsloth studio -p 8888`.
+
+#### Vulkan, custom llama.cpp backends:
+
+Pick the llama.cpp build GGUF chat runs on during installation. PyTorch is picked separately from your GPU, so this does not change it:
+```bash
+export UNSLOTH_LLAMA_CPP_BACKEND=vulkan   # or cpu, cuda, rocm, auto
+curl -fsSL https://unsloth.ai/install.sh | sh
+```
+```powershell
+$env:UNSLOTH_LLAMA_CPP_BACKEND="vulkan"   # or cpu, cuda, rocm, auto
+irm https://unsloth.ai/install.ps1 | iex
+```
+
+To choose PyTorch yourself, pin its index:
+```bash
+curl -fsSL https://unsloth.ai/install.sh | UNSLOTH_TORCH_INDEX_FAMILY=cpu sh   # or a family like rocm7.2
+```
+Or skip PyTorch for GGUF chat only:
+```bash
+curl -fsSL https://unsloth.ai/install.sh | UNSLOTH_NO_TORCH=1 sh
+```
+
+##### Intel SYCL builds and oneAPI environment
+
+If a custom llama.cpp build uses Intel SYCL, source oneAPI only for the `llama-server`
+child process instead of exporting it before starting Studio. This avoids changing the
+parent environment used to detect PyTorch/XPU. In the custom llama.cpp `bin` directory,
+rename the real executable and add a wrapper with the original name:
+
+```bash
+cd /path/to/llama.cpp/build/bin
+mv llama-server llama-server.bin
+cat > llama-server <<'EOF'
+#!/usr/bin/env bash
+set -e
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+source /opt/intel/oneapi/setvars.sh --force >/dev/null 2>&1
+exec "$SCRIPT_DIR/llama-server.bin" "$@"
+EOF
+chmod +x llama-server
+```
+
+Point Studio at that custom llama.cpp folder and restart the model. Replace the oneAPI path
+when it is installed elsewhere. To undo the wrapper, remove it and rename `llama-server.bin`
+back to `llama-server`. This keeps oneAPI scoped to llama-server and leaves Studio's Python
+environment unchanged.
+
+#### audio.cpp audio engine:
+
+Setup also installs [audio.cpp](https://github.com/0xShug0/audio.cpp) (prebuilt by [unslothai/audio.cpp](https://github.com/unslothai/audio.cpp)), which runs the audio.cpp speech, music and speech-to-text models on the Audio page, in Voice settings and behind `/v1/audio/*`. It is optional and never blocks setup:
 - `UNSLOTH_SKIP_AUDIO_CPP_INSTALL=1` skips it.
 - `UNSLOTH_AUDIO_CPP_ACCELERATOR=cpu` (or `cuda`, `vulkan`, `metal`) picks the bundle instead of auto-detecting. On a host with both NVIDIA and AMD cards, `vulkan` runs voice on the AMD card.
 - `AUDIOCPP_SERVER_PATH=/path/to/audiocpp_server` uses your own build.
