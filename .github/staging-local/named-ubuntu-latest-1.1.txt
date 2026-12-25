@@ -1,0 +1,2 @@
+tests/test_torch_native_fallback.py
+tests/test_triton_off.py
