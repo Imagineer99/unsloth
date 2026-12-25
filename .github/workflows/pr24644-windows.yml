@@ -1,0 +1,152 @@
+name: Windows release pin A-B 24644
+on:
+  push:
+    branches: ['feat/pr-24644-version-pin-repro-ci']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'Imagineer99/unsloth'
+    runs-on: windows-latest
+    timeout-minutes: 55
+    steps:
+      - name: Checkout exact base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: unslothai/unsloth
+          ref: 9ced23eb3b6f1baf7a4caaea49296e99bb330eb8
+          path: before
+          persist-credentials: false
+      - name: Checkout exact head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: unslothai/unsloth
+          ref: 1b2b81e9d1dd87961f2345d76133c788db2fd469
+          path: after
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Prepare native Windows checks
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check uv==0.13.5 pytest typer==0.29.5 packaging requests psutil platformdirs huggingface_hub
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell.exe -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+      - name: Compare real installs and check pin integrity
+        shell: python
+        run: |
+          from pathlib import Path
+          from importlib.metadata import version
+          import json, os, subprocess as sp, sys
+          from pytest import MonkeyPatch
+          from typer.testing import CliRunner
+          import typer
+
+          BASE = "9ced23eb3b6f1baf7a4caaea49296e99bb330eb8"
+          HEAD = "1b2b81e9d1dd87961f2345d76133c788db2fd469"
+          latest = ("2026.12.16", "2026.12.13")
+          pinned = ("2026.12.8", "2026.12.6")
+          root = Path(os.environ["RUNNER_TEMP"]) / "pin24644"
+          root.mkdir()
+          errors, defects = [], []
+          for side, expected in (("before", BASE), ("after", HEAD)):
+              sha = sp.check_output(["git","-C",side,"rev-parse","HEAD"], text=True).strip()
+              assert sha == expected, (side, sha, expected)
+              print("INPUT", side, sha, flush=True)
+          print("Environment", sys.version, sp.check_output(["uv","--version"],text=True).strip(), flush=True)
+          assert version("uv") == "0.13.5"
+
+          def update_probe():
+              tree = Path("after").resolve()
+              sys.path[:0] = [str(tree), str(tree/"unsloth_cli/tests")]
+              import test_studio_update_local_repo as test
+              with MonkeyPatch.context() as mp:
+                  home = root / "verify"
+                  marker = home/"unsloth_studio/unsloth_version_pin.json"
+                  marker.parent.mkdir(parents=True)
+                  data = json.dumps({"version": pinned[0]})
+                  marker.write_text(data)
+                  mp.setenv("UNSLOTH_STUDIO_HOME", str(home))
+                  studio, _ = test._neutered(mp)
+                  assert Path(studio.__file__).resolve().is_relative_to(tree)
+                  mp.setattr(studio, "STUDIO_HOME", home)
+                  called = []
+                  def broken(*args, **kwargs):
+                      called.append(True)
+                      raise typer.Exit(1)
+                  mp.setattr(studio, "_fail_if_install_damaged", broken)
+                  result = CliRunner().invoke(studio.studio_app, ["update"])
+                  assert called and result.exit_code == 1, (result.exit_code, repr(result.exception))
+                  kept = marker.is_file() and marker.read_text() == data
+                  print(f"VERIFY simulated failure exit={result.exit_code} pin_retained={kept}", flush=True)
+                  if not kept:
+                      defects.append("Failed verification lost live pin")
+
+          def install(label, side, dest, request=True, conflict=False):
+              home = root / dest
+              env = dict(os.environ, UNSLOTH_HOME=str(home), UNSLOTH_STUDIO_HOME=str(home/"studio"),
+                         UNSLOTH_SKIP_AUTOSTART="1", UNSLOTH_PYTHON="3.12", UNSLOTH_INSTALL_RETRIES="2",
+                         UV_EXCLUDE_NEWER="2026-12-24T12:00:00Z", UV_CACHE_DIR=str(root/"uv-cache"))
+              for name in ["UNSLOTH_CI_SOURCE_OVERLAY", "UNSLOTH_INSTALL_VERSION", "UV_OVERRIDE", "VIRTUAL_ENV"]:
+                  env.pop(name, None)
+              if conflict:
+                  spec = root/"override.txt"
+                  spec.write_text("unsloth==2026.12.16\n", encoding="ascii")
+                  env["UV_OVERRIDE"] = str(spec)
+              args = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                      "-File", str(Path(side, "install.ps1").resolve()), "--no-torch"]
+              if request:
+                  args += ["--version", pinned[0]]
+              print(f"BEGIN {label} side={side} pin={request} conflict={conflict}", flush=True)
+              work = root / ("cwd-" + label)
+              work.mkdir()
+              log = root / (label + ".log")
+              with log.open("wb") as out:
+                  rc = sp.run(args, cwd=work, env=env, stdout=out, stderr=sp.STDOUT, timeout=900).returncode
+              venv = home/"studio/unsloth_studio"
+              py = venv/"Scripts/python.exe"
+              marker = venv/"unsloth_version_pin.json"
+              print(f"INSTALL {label} exit={rc} python={py.exists()} marker={marker.exists()}", flush=True)
+              if rc or not py.exists():
+                  import re
+                  for line in log.read_text(encoding="utf-8", errors="replace").splitlines()[-35:]:
+                      print("installer | " + re.sub(r"https?://\S+", "[URL]", line)[:240])
+                  raise RuntimeError("Installer did not finish; inspect setup separately")
+              code = ("import json,sys,importlib.metadata as m;"
+                      "print(json.dumps([m.version('unsloth'),m.version('unsloth-zoo'),sys.version.split()[0]]))")
+              u,z,python = json.loads(sp.check_output([str(py),"-I","-c",code],env=env,cwd=work,text=True))
+              mark = json.loads(marker.read_text(encoding="utf-8-sig"))["version"] if marker.exists() else None
+              print(f"FACT {label} python={python} unsloth={u} zoo={z} marker={mark}", flush=True)
+              assert python.startswith("3.12.")
+              assert (venv/"Scripts/unsloth.exe").is_file(), "Missing CLI"
+              if conflict:
+                  if (u,z) != pinned:
+                      defects.append(f"Override substituted {u} + {z}, marker={mark}")
+                  return
+              expected = pinned if side == "after" and request else latest
+              assert (u,z) == expected, ((u,z), expected)
+              if side == "after" and request:
+                  assert mark == pinned[0], mark
+              else:
+                  assert not marker.exists()
+              print("PASS", label, flush=True)
+
+          def attempt(name, fn, *args):
+              try:
+                  fn(*args)
+              except Exception as exc:
+                  errors.append(name)
+                  print(f"::error::{name} {type(exc).__name__} {str(exc)[:240]}",flush=True)
+
+          attempt("verify", update_probe)
+          attempt("before", install, "before", "before", "base")
+          attempt("after", install, "after", "after", "pr")
+          if "after" not in errors:
+              attempt("unpin", install, "unpin", "after", "pr", False)
+          attempt("conflict", install, "conflict", "after", "override", True, True)
+          for defect in defects:
+              print("::warning::REPRO " + defect)
+          print("SUMMARY failed checks", errors, "reproduced defects", defects, flush=True)
+          if errors or defects:
+              sys.exit(1)
