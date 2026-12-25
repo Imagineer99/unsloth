@@ -1,0 +1,173 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright 2026-present the Unsloth AI Inc. team. All rights reserved.
+name: Settings 20905 native A-B
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/pr-20905-settings-ab.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'Imagineer99/unsloth' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feat/pr-20905-settings-ab-3f736126-jv'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      BASE_SHA: d2c00af60ff2d7649c451973054d2620e8249276
+      HEAD_SHA: 3f7361263684381b3c37f3a76bd3b868ce5a90ce
+      NO_COLOR: '1'
+      PYTHONUTF8: '1'
+      HF_HUB_OFFLINE: '1'
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+    steps:
+      - name: Pin Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Check out base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: unslothai/unsloth
+          ref: ${{ env.BASE_SHA }}
+          path: base
+          persist-credentials: false
+      - name: Check out head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: unslothai/unsloth
+          ref: ${{ env.HEAD_SHA }}
+          path: head
+          persist-credentials: false
+      - name: Install CLI test dependencies
+        run: >-
+          python -m pip install --disable-pip-version-check
+          typer==0.27.1 click==8.5.1 rich==15.0.0 pydantic==2.13.4 PyYAML==6.0.5
+          json5 nest-asyncio huggingface-hub structlog requests psutil pytest
+      - name: Prepare isolated checks
+        id: ready
+        shell: python {0}
+        run: |
+          from pathlib import Path
+          Path("check.py").write_text(r'''
+          import contextlib
+          import json
+          import os
+          from pathlib import Path
+          import sqlite3
+          import subprocess
+          import sys
+          import tempfile
+          import yaml
+
+          root = Path(tempfile.mkdtemp(prefix="settings-20905-"))
+          print("Platform", sys.platform, "Python", sys.version, "SQLite", sqlite3.sqlite_version)
+          def cli(side, *args, code=0):
+              result = subprocess.run(
+                  [sys.executable, "-m", "unsloth_cli", *map(str, args)],
+                  cwd=side, capture_output=True, text=True, encoding="utf-8", timeout=60,
+                  env={**os.environ, "UNSLOTH_STUDIO_HOME": str(root / side), "COLUMNS": "160"},
+              )
+              if result.returncode != code:
+                  raise RuntimeError(f"{side} {args[:2]} exited {result.returncode}, expected {code}: {result.stderr[-800:]}")
+              return result.stdout + result.stderr
+
+          def db(home):
+              return contextlib.closing(sqlite3.connect(home / "studio.db"))
+
+          def rows(home):
+              assert (home / "studio.db").is_file()
+              with db(home) as conn:
+                  assert conn.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+                  return {key: json.loads(value) for key, value in conn.execute("SELECT key,value_json FROM app_settings")}
+
+          def seed(home, data):
+              home.mkdir()
+              with db(home) as conn:
+                  assert conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+                  conn.execute("CREATE TABLE app_settings(key TEXT PRIMARY KEY NOT NULL, value_json TEXT NOT NULL, updated_at TEXT NOT NULL)")
+                  conn.executemany("INSERT INTO app_settings VALUES(?,?,?)", [(k, json.dumps(v), "2026-01-01T00:00:00+00:00") for k,v in data.items()])
+                  conn.commit()
+
+          if os.environ["CASE"] == "transfer":
+              for side in ("base", "head"):
+                  sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=side, text=True).strip()
+                  assert sha == os.environ[side.upper()+"_SHA"]
+                  help_text = cli(side, "--help")
+                  assert "train" in help_text and "inference" in help_text
+                  print(side, sha, "PASS existing commands")
+              before = cli("base", "settings", "export", code=2)
+              assert "No such command" in before and "settings" in before
+              print("PASS base rejects settings as an unknown command")
+              source, dest = root / "source café #1", root / "destination 東京"
+              portable = {"chat_memory_enabled": True, "personalization": {"profile": {"displayName": "Zoë 東京"}}}
+              machine = {"projects_home": str(root / "source projects")}
+              data = {**portable, **machine, "studio_identity_secret": "excluded-fixture"}
+              seed(source, data)
+              # A live writer has an uncommitted edit. Export must see only committed data.
+              with db(source) as writer:
+                  writer.execute("UPDATE app_settings SET value_json='false' WHERE key='chat_memory_enabled'")
+                  for suffix in ("json","yaml"):
+                      export = root / ("saved café." + suffix)
+                      export.write_text("replace me", encoding="utf-8")
+                      cli("head","settings","export","--studio-home",source,"-o",export)
+                      parse = json.loads if suffix == "json" else yaml.safe_load
+                      doc = parse(export.read_text(encoding="utf-8"))
+                      assert doc["schema_version"] == 1 and doc["portable"] == portable and doc["machine_specific"] == machine
+                  writer.rollback()
+              assert rows(source) == data
+              print("PASS native paths, YAML/JSON, atomic replacement, committed WAL snapshot and allowlist")
+              def restore(path, home, *flags):
+                  return cli("head","settings","import",path,"--studio-home",home,*flags)
+              assert "chat_memory_enabled" in restore(export,dest,"--dry-run")
+              assert not (dest / "studio.db").exists()
+              restore(export,dest,"--yes")
+              assert rows(dest) == portable
+              assert "No changes" in restore(export,dest,"--yes")
+              print("PASS dry run, fresh import and idempotency")
+              existing = root / "existing path"
+              local = {"projects_home": str(root / "dest projects"), "untouched": 123}
+              seed(existing, {**local, "chat_memory_enabled": False})
+              restore(export.with_suffix(".json"),existing,"--yes")
+              assert rows(existing) == {**local, **portable}
+              restore(export,existing,"--include-machine","--yes")
+              assert rows(existing) == {**local, **portable, **machine}
+              print("PASS portable preservation and explicit machine restore")
+          else:
+              assert os.environ["CASE"] == "redaction"
+              # Synthetic canaries only. Never log settings contents.
+              failures = []
+              for label, canary in [
+                  ("basic-control", "Authorization: Basic " + "Zm9vOmJhcg=="),
+                  ("api-key-assignment", "OPENAI_API_KEY=" + "example-123456789-Fake"),
+                  ("oauth-segmented", "HF_TOKEN=" + "hf_" + "oauth_" + "x"*11 + "." + "y"*22),
+              ]:
+                  src = root / label
+                  seed(src, {"chat_memory_enabled": True, "client_preferences": {"globalSystemPrompt": {"systemPrompt": canary}}})
+                  out = root / (label + ".json")
+                  cli("head","settings","export","--portable-only","--studio-home",src,"-o",out)
+                  text = out.read_text(encoding="utf-8")
+                  assert json.loads(text)["portable"]["chat_memory_enabled"] is True
+                  leaked = canary in text
+                  print(label, "FAIL canary present" if leaked else "PASS excluded")
+                  if leaked:
+                      failures.append(label)
+              assert not failures, "Synthetic credentials present in portable export: " + ", ".join(failures)
+          ''', encoding="utf-8")
+      - name: CLI A-B and native SQLite round trip
+        env:
+          CASE: transfer
+        run: python check.py
+      - name: PR transfer tests
+        if: "!cancelled() && steps.ready.outcome == 'success'"
+        working-directory: head
+        run: python -m pytest -q -p no:cacheprovider unsloth_cli/tests/test_settings_transfer.py
+      - name: Portable export must exclude synthetic credentials
+        if: "!cancelled() && steps.ready.outcome == 'success'"
+        env:
+          CASE: redaction
+        run: python check.py
