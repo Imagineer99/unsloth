@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: PR 25939 temporary chat A/B
+
+on:
+  push:
+    branches: [fix/pr-25939-temporary-chat-ab]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.repository == 'Imagineer99/unsloth'
+    name: ${{ matrix.side }} / temporary chat
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    env:
+      BEFORE: 4847ff2bf9b2c5bc6dae93af7c29ce7e3a666147
+      AFTER: 95a8403a959bc60d71041e976ce14cd5a88b3185
+      SIDE: ${{ matrix.side }}
+    steps:
+      - name: Check out only the fork probe
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/pr25939.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify upstream commits and use identical PR tests
+        run: |
+          set -euo pipefail
+          git init -q source
+          cd source
+          git remote add upstream https://github.com/unslothai/unsloth.git
+          git fetch --no-tags --depth=1 --filter=blob:none upstream "$BEFORE" refs/pull/25939/head:refs/remotes/upstream/pr25939
+          test "$(git rev-parse refs/remotes/upstream/pr25939)" = "$AFTER"
+          rev="$BEFORE"
+          if [[ "$SIDE" == after ]]; then rev="$AFTER"; fi
+          git sparse-checkout init --cone
+          git sparse-checkout set studio/frontend
+          git checkout -q --detach "$rev"
+          test "$(git rev-parse HEAD)" = "$rev"
+          echo "$SIDE $(git rev-parse HEAD)"
+          file=studio/frontend/tests/temporary-chat-settings.test.ts
+          git show "$AFTER:$file" > "$file"
+          echo "8782bf32d8a8b108000a395ccd7f720bb074867c071907ac3f5050622e56f571  $file" | sha256sum -c -
+          node --version
+          npm --version
+      - name: Install locked frontend dependencies
+        working-directory: source/studio/frontend
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify four PR tests and the expected baseline failures
+        working-directory: source/studio/frontend
+        run: node "$GITHUB_WORKSPACE/.github/scripts/pr25939.mjs" "$SIDE" suite
+      - name: Check early page hide, normal launch and genuine save failure
+        working-directory: source/studio/frontend
+        run: |
+          set -euo pipefail
+          for scenario in temporary normal edit; do
+            node "$GITHUB_WORKSPACE/.github/scripts/pr25939.mjs" "$SIDE" "$scenario"
+          done
+      - name: Keep Create image exclusive across model refresh
+        working-directory: source/studio/frontend
+        run: |
+          set -euo pipefail
+          status=0
+          for scenario in fresh edited; do
+            node "$GITHUB_WORKSPACE/.github/scripts/pr25939.mjs" "$SIDE" "$scenario" || status=1
+          done
+          exit "$status"
