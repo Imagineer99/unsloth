@@ -423,6 +423,7 @@ from .stop_pacing import record_device_event as _record_device_event
 from .stop_pacing import StopRequested, stop_before_calls, stop_between_blocks, stoppable_export
 from .video_encode import encode_x264
 from .video_nvenc import encode_nvenc, nvenc_gpu, nvenc_requested
+from .windows_free_pages import make_room_for_load
 from .video_stream_encode import (
     claim_stream,
     h3_decode_streams_to_host,
@@ -17102,12 +17103,13 @@ class VideoBackend:
         device_memory: Optional[DeviceMemory] = None,
         pipe: Any = None,
         te_in_memory: bool = False,
+        before_weights: Optional[Callable[[Any], Any]] = None,
     ) -> bool:
         """Refuse H3 modular loads that cannot fit unified memory; best-effort, skipped if no table/device.
 
         True when the whole set does not fit but everything except the conditioner does, so the conditioner has to
         be read from its file for each prompt; False keeps the normal placement. ``te_in_memory``: it is already
-        loaded, so that way out is gone."""
+        loaded, so that way out is gone. ``before_weights``: called with the plan of an admitted load."""
         components = getattr(fam, "bf16_components_gb", None)
         if not components:
             return False
@@ -17164,6 +17166,8 @@ class VideoBackend:
             # The least this load can hold, so also the number a refusal names.
             plan = _plan(transformer_gb + H3_TE_FILE_STREAM_GB + min(vae_gb, H3_VAE_BUILT_GB))
         raise_on_unified_memory_shortfall(plan, family = family, logger = logger)
+        if before_weights is not None:
+            before_weights(plan)
         return bool(from_file)
 
     def _keeps_loras(self, loras: Any) -> bool:
@@ -17425,6 +17429,15 @@ class VideoBackend:
             te_scheme = te_scheme,
             device_memory = preseed_memory,
             pipe = pipe,
+            # Ryzen AI Max, Windows: a clip took 885 to 1,024 s instead of 682 to 713 s when the card got its memory
+            # out of a full file cache. LTX-2.5 wins only 6 s per clip and pays 22 s for the step, so it stays off there.
+            before_weights = lambda plan: make_room_for_load(
+                plan,
+                umem_target,
+                (repo_id, base, fetch_base),
+                logger,
+                check = lambda: self._raise_if_video_load_superseded(_load_token),
+            ),
         )
         if comfy_scan is not None:
             from .video_minimax_h3_comfy import load_h3_comfy_transformer
