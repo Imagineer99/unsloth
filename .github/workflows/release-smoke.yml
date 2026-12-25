@@ -1,0 +1,24 @@
+name: Release smoke b13656-mix-4a00bd3
+on: {push: {branches: ['release-smoke-b13656-mix-4a00bd3-1224184659']}}
+permissions: {contents: read, actions: read}
+jobs:
+  smoke:
+    name: ${{ matrix.id }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy: {fail-fast: false, matrix: {include: [{"id": "studio-mac-arm64", "os": "macos-15"}, {"id": "studio-mac-x64", "os": "macos-15-intel"}, {"id": "studio-win-x64", "os": "windows-latest"}, {"id": "studio-win-arm64", "os": "windows-11-arm"}, {"id": "studio-lin-x64", "os": "ubuntu-latest"}, {"id": "studio-lin-arm64", "os": "ubuntu-24.04-arm"}]}}
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v6
+        with: {persist-credentials: false}
+      - name: Start every bundle
+        env: {GH_TOKEN: '${{ github.token }}', PYTHONUTF8: '1'}
+        run: |
+          for PY in python3 python; do "$PY" -c 'import sys; sys.exit(sys.version_info < (3, 9))' && break; done
+          case "${{ matrix.id }}" in
+            studio-*) "$PY" studio_node.py b13656-mix-4a00bd3 "b13656-mix-852f67f" "result-${{ matrix.id }}.json" ;;
+            *) "$PY" -I smoke_node.py --spec "specs/${{ matrix.id }}.json" --out "result-${{ matrix.id }}.json" ;;
+          esac
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: {name: 'result-${{ matrix.id }}', path: 'result-${{ matrix.id }}.json', retention-days: 3, if-no-files-found: error}
