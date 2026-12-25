@@ -1,0 +1,102 @@
+diff --git a/tests/test_batch_prefetch.py b/tests/test_batch_prefetch.py
+index c35c7ec520d3343a80ae3478a3eb64456e3cf7b6..075ea060406f7d12048ea5c366af4f9b8d13ae65 100644
+--- a/tests/test_batch_prefetch.py
++++ b/tests/test_batch_prefetch.py
+@@ -7,6 +7,7 @@ import random
+ import sys
+ import threading
+ import time
++from types import SimpleNamespace
+ 
+ import pytest
+ import torch
+@@ -351,13 +352,42 @@ def test_only_one_step_ahead_and_nothing_for_a_step_that_never_comes(make):
+ 
+ def test_auto_starts_only_when_steps_wait(make, monkeypatch):
+     monkeypatch.setattr(prefetch, "_wanted", lambda trainer: "auto")
+-    fast, slow = Collator(), Collator(0.02)
++    fast, slow = Collator(), Collator(0.06)
+     for collator in (fast, slow):
+         make("auto", Rows(60), collator, num_train_epochs = 1).train()
+     assert fast.threads == {True}
+     assert slow.threads == {True, False}
+ 
+ 
++@pytest.mark.parametrize(
++    "waits, batches, step, starts",
++    [
++        # Measured waits. RTX 3090 with a slow CPU: the thread made these steps up to 5% slower ...
++        ([0.0095] * 20, 1, 0.381, False),
++        ([0.0184] * 20, 1, 0.388, False),
++        ([0.0159] * 20, 1, 0.2315, False),
++        # ... and these up to 26% faster, as with 4 batches a step on an RTX 5060 Ti and on a T4.
++        ([0.0625] * 20, 1, 0.297, True),
++        ([0.134] * 20, 4, 1.122, True),
++        ([0.285] * 20, 4, 6.311, True),
++        # Less than 1% of the step, a tiny step, and single slow reads.
++        ([0.002] * 20, 1, 0.01, False),
++        ([0.13] * 20, 4, 14.4, False),
++        ([0.002, 0.2, 0.2, 0.002, 0.2] * 4, 1, 0.3, False),
++    ],
++)
++def test_auto_weighs_the_wait_for_each_batch(monkeypatch, waits, batches, step, starts):
++    now = [0.0]
++    monkeypatch.setattr(prefetch.time, "perf_counter", lambda: now[0])
++    run, state = prefetch._Run("auto", 1), SimpleNamespace(max_steps = 0, global_step = 0)
++    for wait in waits:
++        for _ in range(batches):
++            run.note_inline(wait / batches, {"x": torch.zeros(1)}, False)
++        now[0] += step
++        run.step_end(state)
++    assert run.engaged is starts
++
++
+ def test_auto_leaves_cpu_training_and_worker_processes_alone(make, monkeypatch):
+     monkeypatch.setenv("UNSLOTH_BATCH_PREFETCH", "auto")
+     trainer = make("auto")
+diff --git a/unsloth/models/_batch_prefetch.py b/unsloth/models/_batch_prefetch.py
+index 994c4f5ebc5b8dd59307417819f3813ccb1a45e6..d000359ad50c23fc804b345968ebf1f302a2d130 100644
+--- a/unsloth/models/_batch_prefetch.py
++++ b/unsloth/models/_batch_prefetch.py
+@@ -13,8 +13,13 @@ from collections import deque
+ 
+ import torch
+ 
++# The thread competes with the main thread, which launches the step from Python: 17 to 28 ms per small batch, measured.
+ MIN_WAIT_SHARE = 0.01
+-MIN_WAIT_SECONDS = 0.005
++MIN_WAIT_SECONDS = 0.04  # per batch
++# Or, as a fast CPU prepares a batch in less time and loses less beside it:
++REAL_WAIT_SHARE = 0.1
++REAL_WAIT_SECONDS = 0.005  # per step
++WAITING_STEPS = 3  # in a row: one slow read is no reason to start
+ MAX_RAM_SHARE = 0.1
+ IDLE_SECONDS = 30.0
+ _WATCHED_BATCHES = 64
+@@ -99,7 +104,8 @@ class _Run:
+         self.refused = None
+         self.last_step = False
+         self.waited = 0.0
+-        self.batches = 0
++        self.waiting_steps = 0
++        self.batches = self.batches_before = 0
+         self.largest = 0
+         self.step_began = None
+         self.iterator = None
+@@ -144,10 +150,15 @@ class _Run:
+             self.iterator.wait_idle()
+         if self.step_began is not None and not self.engaged and self.mode == "auto":
+             step = now - self.step_began
+-            if self.waited >= max(MIN_WAIT_SECONDS, MIN_WAIT_SHARE * step):
++            taken = self.batches - self.batches_before
++            long = max(MIN_WAIT_SECONDS * taken, MIN_WAIT_SHARE * step)
++            waits = self.waited >= min(long, max(REAL_WAIT_SECONDS, REAL_WAIT_SHARE * step))
++            self.waiting_steps = self.waiting_steps + 1 if waits and taken else 0
++            if self.waiting_steps >= WAITING_STEPS:
+                 self.engage()
+         STATS["verdict"] = self.refused or ("ahead" if self.engaged else "inline")
+         self.waited = 0.0
++        self.batches_before = self.batches
+         self.step_began = now
+ 
+     def close(self):
