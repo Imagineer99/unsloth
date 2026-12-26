@@ -3799,6 +3799,15 @@ mod tests {
             .unwrap()
     }
 
+    #[test]
+    fn a_small_window_asks_for_no_summaries() {
+        for (window, asks) in [(8_192, false), (32_768, false), (65_536, true)] {
+            let provider = mimir_test_support::CapturingProvider::with_context_window([], window);
+            let agent = Agent::builder().provider(provider).build().unwrap();
+            assert_eq!(asks_for_summaries(&agent), asks, "{window}");
+        }
+    }
+
     #[tokio::test]
     async fn stale_measurement_append_preserves_applied_checkpoint() {
         let memory = Arc::new(JsonlSessionStore::temporary());
