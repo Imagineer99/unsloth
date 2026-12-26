@@ -1,0 +1,16 @@
+tests/test_temporary_chat_outputs.py
+tests/test_chat_history_routes.py
+tests/test_chat_history_storage.py
+tests/test_sandbox_files_and_storage_roots.py
+tests/test_recover_output_references.py
+tests/test_tool_result_fits_window.py
+tests/test_tool_output_streaming.py
+tests/test_tool_loop_controller.py
+tests/test_account_tool_isolation.py
+tests/test_tool_sandbox_per_thread.py
+tests/test_tool_sandbox_hardening.py
+tests/test_tool_tasks.py
+tests/test_session_guard_exception_paths.py
+tests/test_file_history.py
+tests/test_account_sandbox_retirement.py
+tests/test_project_working_folder.py
