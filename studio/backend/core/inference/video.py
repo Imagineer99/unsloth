@@ -4510,6 +4510,12 @@ def _h3_request_vae_gb(state: Any) -> Optional[float]:
     return _h3_vae_device_gb(getattr(state, "pipe", None))
 
 
+def _h3_hosted_denoiser_maps(scheme: str) -> Any:
+    """An int8 denoiser's weights are only read: blocks are copied to be pinned, LoRAs run beside them."""
+    from .prequant_safetensors import weights_only_read
+    return weights_only_read() if scheme == "int8" else contextlib.nullcontext()
+
+
 def _h3_sink_decode_vae_gb(
     state: Any,
     fps: int,
@@ -17189,32 +17195,33 @@ class VideoBackend:
                         fam.name,
                     )
             else:
-                transformer = load_prequantized_transformer(
-                    getattr(diffusers, fam.transformer_class),
-                    fetch_base,
-                    source,
-                    # enable_auto_cpu_offload owns placement; pre-placing a 66 GB denoiser OOMs.
-                    device = "cpu",
-                    dtype = dtype,
-                    hf_token = hf_token,
-                    scheme = scheme,
-                    # Must match the runtime quant's Linear filter.
-                    min_features = DEFAULT_MIN_LINEAR_FEATURES,
-                    # Auto is re-decided here against live memory, so this fetch may be unplanned; it must honor local_files_only.
-                    local_files_only = local_files_only,
-                    # Unset, fetches use huggingface_hub's import-time cache root.
-                    cache_dir = hub_cache_dir(),
-                    # Hosted H3 denoisers carry a pruned curve-form adaLN; reshape or the strict load fails.
-                    prepare_model = h3_prepare_prequant_model(logger),
-                    # Reference loads stage transformer_ref/, so an offline config read must come from there.
-                    config_subfolder = denoiser_component,
-                    logger = logger,
-                    host_copy_follows = _h3_host_copy_follows(device),
-                    on_host_memory_error = functools.partial(
-                        h3_host_memory_error, "denoiser", H3_TRANSFORMER_BF16_GB
-                    ),
-                    **({"cancel_event": stop_event} if stop_event is not None else {}),
-                )
+                with _h3_hosted_denoiser_maps(scheme):
+                    transformer = load_prequantized_transformer(
+                        getattr(diffusers, fam.transformer_class),
+                        fetch_base,
+                        source,
+                        # enable_auto_cpu_offload owns placement; pre-placing a 66 GB denoiser OOMs.
+                        device = "cpu",
+                        dtype = dtype,
+                        hf_token = hf_token,
+                        scheme = scheme,
+                        # Must match the runtime quant's Linear filter.
+                        min_features = DEFAULT_MIN_LINEAR_FEATURES,
+                        # Auto is re-decided here against live memory, so this fetch may be unplanned; it must honor local_files_only.
+                        local_files_only = local_files_only,
+                        # Unset, fetches use huggingface_hub's import-time cache root.
+                        cache_dir = hub_cache_dir(),
+                        # Hosted H3 denoisers carry a pruned curve-form adaLN; reshape or the strict load fails.
+                        prepare_model = h3_prepare_prequant_model(logger),
+                        # Reference loads stage transformer_ref/, so an offline config read must come from there.
+                        config_subfolder = denoiser_component,
+                        logger = logger,
+                        host_copy_follows = _h3_host_copy_follows(device),
+                        on_host_memory_error = functools.partial(
+                            h3_host_memory_error, "denoiser", H3_TRANSFORMER_BF16_GB
+                        ),
+                        **({"cancel_event": stop_event} if stop_event is not None else {}),
+                    )
                 if transformer is None:
                     from .diffusion_prequant import (
                         last_prequant_failure,

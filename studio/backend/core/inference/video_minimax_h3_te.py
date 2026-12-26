@@ -448,6 +448,7 @@ def load_h3_quantized_text_encoder(
 
         from utils.hf_xet_fallback import hf_hub_download_with_xet_fallback
 
+        from .prequant_safetensors import MappedSafetensors, maps_read_only, weights_only_read
         from .video_minimax_h3_te_file import (
             H3TeFileStream,
             UnmappedSafetensors,
@@ -506,11 +507,15 @@ def load_h3_quantized_text_encoder(
             state_dict, quantized, gguf_weights = _h3_gguf_state(encoder, path, dtype)
         else:
             int8_linear_cls = _int8_convrot_linear_class()
-            with (
-                UnmappedSafetensors(path)
-                if from_file
-                else safe_open(path, framework = "pt", device = "cpu")
-            ) as handle:
+            with weights_only_read():
+                reader = (
+                    UnmappedSafetensors(path)
+                    if from_file
+                    else MappedSafetensors(path)
+                    if maps_read_only()
+                    else safe_open(path, framework = "pt", device = "cpu")
+                )
+            with reader as handle:
                 names = set(handle.keys())
                 quantized = {
                     name[: -len(_SCALE_SUFFIX)] for name in names if name.endswith(_SCALE_SUFFIX)

@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
-from typing import Any, Iterable, Optional
+import sys
+import threading
+from typing import Any, Iterable, Iterator, Optional
 
 SAFETENSORS_SUFFIX = ".safetensors"
 
@@ -417,6 +420,78 @@ _ST_DTYPES = {
 _MAX_HEADER_BYTES = 100_000_000
 
 
+# "0" maps the weights of a Windows load as private views again.
+WINDOWS_READONLY_MAP_ENV = "UNSLOTH_WINDOWS_READONLY_MAP"
+_thread = threading.local()
+
+
+@contextlib.contextmanager
+def weights_only_read() -> Iterator[None]:
+    """On Windows, files this thread maps are read-only: a private view counts in full against RAM + page file.
+
+    Only for loads that never write into a mapped weight: such a write ends the process.
+    """
+    off = (os.environ.get(WINDOWS_READONLY_MAP_ENV) or "").strip().lower()
+    previous = maps_read_only()
+    _thread.read_only = sys.platform == "win32" and off not in ("0", "off", "false", "no")
+    try:
+        yield
+    finally:
+        _thread.read_only = previous
+
+
+def maps_read_only() -> bool:
+    return bool(getattr(_thread, "read_only", False))
+
+
+def _map_file(path: str, size: int) -> Any:
+    import torch
+
+    if not maps_read_only():
+        return torch.UntypedStorage.from_file(path, shared = False, nbytes = size)
+    import mmap
+    import warnings
+
+    with open(path, "rb") as handle:
+        view = mmap.mmap(handle.fileno(), size, access = mmap.ACCESS_READ)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # "the given buffer is not writable": nothing writes here
+        return torch.frombuffer(view, dtype = torch.uint8).untyped_storage()
+
+
+class MappedSafetensors:
+    """The part of safe_open that a loader reads, on the mapping of ``_mapped_tensors``."""
+
+    def __init__(self, path: str) -> None:
+        self._metadata, self._tensors = _mapped_tensors(path)
+
+    def __enter__(self) -> "MappedSafetensors":
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        self._tensors = {}
+
+    def metadata(self) -> dict:
+        return self._metadata
+
+    def keys(self) -> list:
+        return list(self._tensors)
+
+    def get_tensor(self, name: str) -> Any:
+        return self._tensors[name]
+
+    def get_slice(self, name: str) -> "_MappedSlice":
+        return _MappedSlice(self._tensors[name])
+
+
+class _MappedSlice:
+    def __init__(self, tensor: Any) -> None:
+        self._tensor = tensor
+
+    def get_shape(self) -> list:
+        return list(self._tensor.shape)
+
+
 def _mapped_tensors(path: str) -> tuple:
     import struct
 
@@ -460,9 +535,7 @@ def _mapped_tensors(path: str) -> tuple:
         cursor = end
     if cursor != size - base:
         raise ValueError(f"{path}: the data section does not match its header")
-    storage = (
-        torch.UntypedStorage.from_file(path, shared = False, nbytes = size) if size > base else None
-    )
+    storage = _map_file(path, size) if size > base else None
     tensors = {}
     for start, end, name, dtype, shape, itemsize in entries:
         offset = base + start
@@ -491,7 +564,7 @@ def load_prequant_safetensors(
             "torchao.prototype.safetensors.safetensors_support"
         )
     _, unflatten = helpers
-    if mmap and str(device) == "cpu":
+    if (mmap or maps_read_only()) and str(device) == "cpu":
         raw, tensors = _mapped_tensors(path)
     else:
         from safetensors import safe_open
