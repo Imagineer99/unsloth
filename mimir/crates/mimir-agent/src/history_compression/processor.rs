@@ -2277,6 +2277,16 @@ impl CheckpointFacts {
         chars / self.budget_divisor.max(1)
     }
 
+    /// Characters for what the user wrote, about a fifth of a small window. It
+    /// can stand nowhere else: a file can be read again.
+    fn request_room(&self) -> usize {
+        let window = usize::try_from(FULL_CHECKPOINT_WINDOW).unwrap_or(usize::MAX)
+            / self.budget_divisor.max(1).saturating_add(1);
+        (window / 4 * 3)
+            .min(TASK_SECTION_CHARS)
+            .max(self.budget(TASK_SECTION_CHARS))
+    }
+
     fn shrunk(&self, chars: usize) -> usize {
         self.budget(chars) / self.shrink.max(1)
     }
@@ -2602,11 +2612,12 @@ impl CheckpointFacts {
             ),
             None => (tasks.as_slice(), None),
         };
+        let budget = self.budget(TASK_SECTION_CHARS);
         let current = if current_task_last {
-            push_task_section(&mut output, older, None, self.budget(TASK_SECTION_CHARS));
+            push_task_section(&mut output, older, None, budget, self.request_room());
             newest
         } else {
-            push_task_section(&mut output, older, newest, self.budget(TASK_SECTION_CHARS));
+            push_task_section(&mut output, older, newest, budget, self.request_room());
             None
         };
         push_json_section(
@@ -2814,24 +2825,35 @@ fn parse_push<T: for<'de> Deserialize<'de>>(line: &str, output: &mut Vec<T>) {
 }
 
 /// Older records fill the remaining budget newest first; the newest task's
-/// record is never evicted by the section budget.
+/// record is never evicted by the section budget. Records past the budget leave
+/// out the answers, and the requests go on up to `request_room`.
 fn push_task_section(
     output: &mut String,
     older: &[TaskFact],
     newest: Option<String>,
     max_chars: usize,
+    request_room: usize,
 ) {
-    let reserved = newest
-        .as_ref()
-        .map_or(0, |line| line.chars().count().saturating_add(1));
-    let mut lines = select_bounded_lines(
-        older
-            .iter()
-            .rev()
-            .filter_map(|task| serde_json::to_string(&bounded_task_record(task, false)).ok()),
-        max_chars.saturating_sub(reserved),
-        false,
-    );
+    let line_chars = |line: &String| line.chars().count().saturating_add(1);
+    let mut used = newest.as_ref().map_or(0, line_chars);
+    let mut lines = Vec::new();
+    for task in older.iter().rev() {
+        let mut task = bounded_task_record(task, false);
+        let line = |task: &TaskFact| serde_json::to_string(task).unwrap_or_default();
+        let mut record = line(&task);
+        if used.saturating_add(line_chars(&record)) > max_chars {
+            task.outcome = None;
+            for follow_up in &mut task.follow_ups {
+                follow_up.response = None;
+            }
+            record = line(&task);
+        }
+        let needed = used.saturating_add(line_chars(&record));
+        if needed <= request_room {
+            used = needed;
+            lines.push(record);
+        }
+    }
     lines.reverse();
     lines.extend(newest);
     if lines.is_empty() {
@@ -5920,6 +5942,41 @@ mod tests {
         assert!(!finalization_context.contains("<real_time_follow_up>"));
         assert!(finalization_context.contains("\"follow_ups\""));
     }
+
+    #[test]
+    fn a_long_chat_in_a_small_window_keeps_what_the_user_said_first() {
+        let turn = |index: usize| TaskFact {
+            request: if index == 0 {
+                "The deadline is 10 May.".to_string()
+            } else {
+                format!("Request {index}: {}", "read the report. ".repeat(10))
+            },
+            follow_ups: Vec::new(),
+            outcome: Some(format!("Answer {index}: {}", "it says so. ".repeat(10))),
+        };
+        for window in [8_192, 16_384, 32_768] {
+            let mut facts = CheckpointFacts {
+                tasks: (0..20).map(turn).collect(),
+                budget_divisor: checkpoint_budget_divisor(window),
+                ..CheckpointFacts::default()
+            };
+            // Each checkpoint starts from the text of the one before it.
+            for _ in 0..3 {
+                facts =
+                    CheckpointFacts {
+                        budget_divisor: facts.budget_divisor,
+                        ..CheckpointFacts::recover(&facts.render_for(
+                            SessionCompactionTrigger::Automatic,
+                            CheckpointKind::Active,
+                        ))
+                    };
+            }
+            assert_eq!(facts.tasks.len(), 20, "{window}");
+            assert_eq!(facts.tasks[0].request, "The deadline is 10 May.");
+            assert!(facts.tasks[18].outcome.is_some(), "{window}");
+        }
+    }
+
     #[tokio::test]
     async fn active_checkpoint_keeps_latest_follow_up_verbatim() {
         let follow_up = Message::user(format!(
