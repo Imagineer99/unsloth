@@ -16,7 +16,7 @@ use serde_json::json;
 
 use super::{
     process::{CTRL_C, ENTER, ProcessSandbox, PtyProcess},
-    provider::{ProviderServer, text_completion},
+    provider::{ProviderRequest, ProviderServer, text_completion},
 };
 
 const ESC: &[u8] = b"\x1b";
@@ -169,6 +169,80 @@ fn help_and_new_say_what_they_did() {
     tui.send(CTRL_C);
     tui.send(CTRL_C);
     tui.finish();
+}
+
+const COMPRESSING: &str = "Compressing older messages to make room";
+
+/// A session whose second answer nearly fills the window, so that its first
+/// answer is folded before the third question. Returns with the request for
+/// the summary still open.
+fn full_window(
+    first_answer: usize,
+) -> (ProviderServer, ProcessSandbox, PtyProcess, ProviderRequest) {
+    let provider = ProviderServer::start();
+    let sandbox = ProcessSandbox::offline(provider.base_url());
+    let models = sandbox.agent_dir().join("models.json");
+    let text = std::fs::read_to_string(&models).unwrap();
+    assert!(text.contains("128000"), "{text}");
+    std::fs::write(&models, text.replace("128000", "65536")).unwrap();
+    let mut tui = PtyProcess::spawn(&sandbox, &["--no-approve"], 34, 110);
+    tui.wait_for_screen("offline");
+    for (size, end) in [(first_answer, "END_OF_FIRST"), (190_000, "END_OF_SECOND")] {
+        tui.type_text("Tell more");
+        tui.send(ENTER);
+        let words = "lorem ipsum ".repeat(size / 12);
+        provider.request().text(&format!("{words}\n\n{end}"));
+        tui.wait_until(
+            |screen| screen.contains(end) && !screen.contains("Esc: interrupt"),
+            "the end of the turn",
+        );
+    }
+    let summary = provider.request();
+    assert!(summary.body.get("tools").is_none(), "{}", summary.body);
+    tui.type_text("Go on");
+    tui.send(ENTER);
+    // Long before the program gives up on the summary.
+    tui.wait_until_for(
+        Duration::from_secs(10),
+        |screen| screen.contains(COMPRESSING),
+        "the compression in the status line",
+    );
+    (provider, sandbox, tui, summary)
+}
+
+#[test]
+fn a_slow_compression_is_shown_while_it_is_prepared() {
+    let (provider, _sandbox, tui, summary) = full_window(60_000);
+    summary.text("Summary: stories were told.");
+    let next = provider.request();
+    let screen = tui.wait_until(|screen| !screen.contains(COMPRESSING), "the model's turn");
+    assert!(screen.contains("context has been compressed"), "{screen}");
+    next.text("WENT_ON");
+    tui.wait_for_screen("WENT_ON");
+}
+
+#[test]
+fn a_slow_compression_can_be_stopped() {
+    let (_provider, _sandbox, mut tui, _summary) = full_window(60_000);
+    tui.send(ESC);
+    let screen = tui.wait_until_for(
+        Duration::from_secs(5),
+        |screen| !screen.contains(COMPRESSING) && !screen.contains("Esc: interrupt"),
+        "the end of the turn",
+    );
+    assert!(!screen.contains("compression running"), "{screen}");
+}
+
+#[test]
+fn a_compression_that_saves_too_little_leaves_no_trace_in_the_status() {
+    // Just above what a compression has to save, before its own text counts.
+    let (provider, _sandbox, tui, summary) = full_window(30_100);
+    summary.text(&format!("Summary: {}", "a story was told. ".repeat(40)));
+    let next = provider.request();
+    let screen = tui.wait_until(|screen| !screen.contains(COMPRESSING), "the model's turn");
+    assert!(screen.contains("compression skipped"), "{screen}");
+    next.text("WENT_ON");
+    tui.wait_for_screen("WENT_ON");
 }
 
 /// Refuses like a server that loads its model until it was asked `refusals`
