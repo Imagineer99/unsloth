@@ -1,0 +1,7 @@
+tests/test_pin_opt_ins.py
+tests/test_launch_plan_guard.py
+tests/test_kv_lend_opt_in.py
+tests/test_inkling_hip_prompts.py
+tests/test_inkling_hip_w1.py
+tests/test_hip_prompt_kernels.py
+tests/test_pin_opt_ins_launch.py
