@@ -249,7 +249,7 @@ impl Tool for UnattendedShellTool {
         let mut schema = ShellTool.input_schema();
         schema["properties"][KEEP_RUNNING] = serde_json::json!({
             "type": "boolean",
-            "description": "Leave the process running after this run ends, for a server that must stay up. timeout_seconds does not apply."
+            "description": "Keep this process after the run ends, for a server that must stay up. All others are stopped."
         });
         schema
     }
@@ -258,9 +258,6 @@ impl Tool for UnattendedShellTool {
         let mut contract = ShellTool.contract();
         contract.schema["properties"][KEEP_RUNNING] =
             self.input_schema()["properties"][KEEP_RUNNING].take();
-        contract.usage.push_str(
-            " Every command is stopped when this run ends unless it was started with keep_running.",
-        );
         contract
     }
 
@@ -2735,7 +2732,14 @@ mod tests {
         let unattended = UnattendedShellTool.contract();
         assert_eq!(unattended.name, plain.name);
         assert!(unattended.schema["properties"][KEEP_RUNNING].is_object());
-        assert!(unattended.usage.starts_with(&plain.usage));
+        assert_eq!(unattended.usage, plain.usage);
+        // Every request carries it.
+        assert!(
+            unattended.schema["properties"][KEEP_RUNNING]
+                .to_string()
+                .len()
+                < 140
+        );
     }
 
     #[cfg(unix)]
