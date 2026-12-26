@@ -451,6 +451,7 @@ async def load_video_model_gated(
     from core.inference.video import (
         assert_video_precision_available,
         get_video_backend,
+        h3_gguf_engine,
         h3_gguf_host_shortfall,
         refuse_without_guardrail_access,
         resolve_video_model_kind,
@@ -647,6 +648,11 @@ async def load_video_model_gated(
             and device == "mps"
             and await asyncio.to_thread(forces_cpu_backend, device)
         )
+        # sd.cpp may render the GGUF on a Vulkan card beside CPU-only torch, so the load claims that card.
+        if device == "cpu" and is_h3_native(fam, kind):
+            device, _engine = await asyncio.to_thread(
+                h3_gguf_engine, request.model_path, request.gguf_filename, new_load = True
+            )
         if forced_cpu:
             status_dict = await asyncio.to_thread(begin)
         elif device != "cpu":
