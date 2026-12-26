@@ -1,0 +1,7 @@
+tests/test_h3_windows_commit.py
+tests/test_h3_te_file_stream.py
+tests/test_h3_te_windows_mapped.py
+tests/test_h3_prequant_mapped_read.py
+tests/test_prequant_safetensors.py
+tests/test_video_h3_te_quant.py
+tests/test_video_offline_load.py
