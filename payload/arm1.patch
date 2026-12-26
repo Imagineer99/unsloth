@@ -1,0 +1,1527 @@
+diff --git a/tests/_ep_layout_runs.py b/tests/_ep_layout_runs.py
+index 52cb5654aeb4cc5425f4cc8c0b130b3362ca609c..152865ad10f3ca7dc38f2a9fc22167e95d9e34cf 100644
+--- a/tests/_ep_layout_runs.py
++++ b/tests/_ep_layout_runs.py
+@@ -130,9 +130,11 @@ stage = trainer.__dict__.get("_unsloth_pipeline_parallel")
+     layers = sorted({n.split(".layers.")[1].split(".")[0] for n in seen}),
+ )))
+ if torch.distributed.is_initialized():
+-    # Else a gloo thread may still run while Python exits: "terminate called without an active exception", code -6.
+     torch.distributed.barrier()
+     torch.distributed.destroy_process_group()
++sys.stdout.flush()
++sys.stderr.flush()
++os._exit(0)  # a gloo thread that outlives its group aborts a normal exit: "terminate called without an active exception"
+ """
+ 
+ 
+@@ -322,14 +324,25 @@ def _launch(out, name, world, layout, args):
+     return [p.returncode for p in procs], text
+ 
+ 
+-def _same_adapter(out, a, b, tolerance):
++def _same_adapter(
++    out,
++    a,
++    b,
++    limit = 1e-3,
++    file = "adapter_model.safetensors",
++):
++    """`limit`: the difference of the whole adapter relative to its norm. One element says little: where a gradient is
++    zero up to rounding, Adam still takes a step of the full learning rate, so two CPUs differ there too."""
+     from safetensors.torch import load_file
+ 
+-    x, y = (load_file(out / f"{n}_adapter" / "adapter_model.safetensors") for n in (a, b))
++    x, y = (load_file(out / f"{n}_adapter" / file) for n in (a, b))
+     assert x.keys() == y.keys() and x
++    off = norm = 0.0
+     for key in x:
+         assert x[key].shape == y[key].shape, key
+-        assert float((x[key] - y[key]).abs().max()) < tolerance, key
++        off += float((x[key] - y[key]).double().square().sum())
++        norm += float(x[key].double().square().sum())
++    assert off**0.5 < limit * norm**0.5, (a, b, (off / norm) ** 0.5)
+ 
+ 
+ def _close_adapter(out, a, b):
+diff --git a/tests/test_ep_composition_guards.py b/tests/test_ep_composition_guards.py
+index bf51b7ec9b5775b98ba6fdf82c9af581115201eb..9c2afb195888fd1332294887b53455622d0a63ef 100644
+--- a/tests/test_ep_composition_guards.py
++++ b/tests/test_ep_composition_guards.py
+@@ -66,9 +66,10 @@ def test_launch_refuses_ep_with_a_third_axis(axis, form):
+     assert environ == before
+ 
+ 
+-def test_launch_composes_ep_with_tp():
++@pytest.mark.parametrize("axis", ["TP", "PP"])
++def test_launch_composes_ep_with_one_more_axis(axis):
+     (pe,) = _package_modules("parallel_env")
+-    var, key = "UNSLOTH_TP_SIZE", "tp=2"
++    var, key = f"UNSLOTH_{axis}_SIZE", f"{axis.lower()}=2"
+     for environ in (
+         {"WORLD_SIZE": "4", "UNSLOTH_EP_SIZE": "2", var: "2"},
+         {"WORLD_SIZE": "4", "UNSLOTH_PARALLEL": key, "UNSLOTH_EP_SIZE": "2"},
+@@ -81,6 +82,17 @@ def test_launch_composes_ep_with_tp():
+         pe.apply_parallel_env({"WORLD_SIZE": "4", "UNSLOTH_PARALLEL": "ep=2", var: "2"})
+ 
+ 
++def test_launch_refuses_ep_with_tp_and_pp():
++    (pe,) = _package_modules("parallel_env")
++    for environ in (
++        {"UNSLOTH_PARALLEL": "ep=2,tp=2,pp=2"},
++        {"UNSLOTH_EP_SIZE": "2", "UNSLOTH_TP_SIZE": "2", "UNSLOTH_PP_SIZE": "2"},
++        {"UNSLOTH_PARALLEL": "tp=2,pp=2", "UNSLOTH_EP_SIZE": "2"},
++    ):
++        with pytest.raises(ValueError, match = "cannot be combined with both"):
++            pe.apply_parallel_env({"WORLD_SIZE": "8", **environ})
++
++
+ def test_launch_composes_ep_with_cp():
+     (pe,) = _package_modules("parallel_env")
+     for environ in (
+diff --git a/tests/test_ep_inherited_env.py b/tests/test_ep_inherited_env.py
+index 2ed38dd05458555f98315a6be727dbcc4323c94f..a7f86b47bb17717518d6694802ed5134364b34bc 100644
+--- a/tests/test_ep_inherited_env.py
++++ b/tests/test_ep_inherited_env.py
+@@ -9,13 +9,7 @@ from unsloth import parallel_env as pe
+ from unsloth.models import fsdp2_native as fn
+ 
+ 
+-def test_ep_refuses_an_inherited_pipeline():
+-    env = {"WORLD_SIZE": "2", "UNSLOTH_PP_SIZE": "2"}
+-    with pytest.raises(ValueError, match = "expert parallel"):
+-        pe.translate(pe.parse_parallel_spec("ep=2"), env)
+-
+-
+-@pytest.mark.parametrize("name", ["UNSLOTH_CP_SIZE", "UNSLOTH_TP_SIZE"])
++@pytest.mark.parametrize("name", ["UNSLOTH_CP_SIZE", "UNSLOTH_TP_SIZE", "UNSLOTH_PP_SIZE"])
+ def test_ep_refuses_an_inherited_axis_the_flag_does_not_give(name):
+     with pytest.raises(ValueError, match = f"{name}=2 asks for something else"):
+         pe.translate(pe.parse_parallel_spec("ep=2"), {"WORLD_SIZE": "2", name: "2"})
+diff --git a/tests/test_ep_x_cp_gloo.py b/tests/test_ep_x_cp_gloo.py
+index 2a0e5961c385fe1500db7e64ab7f28fde7728e55..cd4dc945af0fdbfc82d18ea67a6068a9d681feac 100644
+--- a/tests/test_ep_x_cp_gloo.py
++++ b/tests/test_ep_x_cp_gloo.py
+@@ -104,6 +104,6 @@ def test_unsloth_parallel_ep_with_cp_translates():
+     assert out["UNSLOTH_EP_SIZE"] == "2" and out["UNSLOTH_CP_SIZE"] == "2", out
+     with pytest.raises(ValueError, match = "must divide the number of ranks"):
+         translate(parse_parallel_spec("ep=4,cp=2"), {"WORLD_SIZE": "2"})
+-    for flag in ("ep=2,pp=2", "ep=2,cp=2,fsdp=1", "ep=2,cp=2,tp=2"):
++    for flag in ("ep=2,cp=2,pp=2", "ep=2,cp=2,fsdp=1", "ep=2,cp=2,tp=2"):
+         with pytest.raises(ValueError, match = "cannot be combined"):
+             translate(parse_parallel_spec(flag), {"WORLD_SIZE": "4"})
+diff --git a/tests/test_ep_x_fsdp2_gloo.py b/tests/test_ep_x_fsdp2_gloo.py
+index 1fa6065677802cf4d75477269a4145465635e1e7..3b63b918f029fed9644ff22876b267caac4daa93 100644
+--- a/tests/test_ep_x_fsdp2_gloo.py
++++ b/tests/test_ep_x_fsdp2_gloo.py
+@@ -12,7 +12,10 @@ from pathlib import Path
+ import pytest
+ import transformers
+ 
+-from tests._rendezvous_port import free_port
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++
++from _ep_layout_runs import _same_adapter  # noqa: E402
++from _rendezvous_port import free_port  # noqa: E402
+ 
+ _ROOT = Path(__file__).resolve().parents[1]
+ 
+@@ -81,6 +84,11 @@ if rank == 0:
+         kinds = {k: sorted(v) for k, v in kinds.items()}, shapes = seen, kept = ep_native.EP_KEPT_STATS,
+         optim = type(getattr(trainer.optimizer, "optimizer", trainer.optimizer)).__name__.lower(),
+     )))
++if dist.is_initialized():
++    dist.destroy_process_group()
++sys.stdout.flush()
++sys.stderr.flush()
++os._exit(0)  # a gloo thread that outlives its group aborts a normal exit: "terminate called without an active exception"
+ """
+ 
+ 
+@@ -202,22 +210,6 @@ def _run(
+     return json.loads((out / f"{name}.json").read_text())
+ 
+ 
+-def _same_adapter(
+-    out,
+-    a,
+-    b,
+-    tolerance = 1e-4,
+-    file = "adapter_model.safetensors",
+-):
+-    from safetensors.torch import load_file
+-
+-    x, y = (load_file(out / f"{n}_adapter" / file) for n in (a, b))
+-    assert x.keys() == y.keys() and x
+-    for key in x:
+-        assert x[key].shape == y[key].shape, key
+-        assert float((x[key] - y[key]).abs().max()) < tolerance, key
+-
+-
+ @pytest.fixture(scope = "module")
+ def one(work):
+     return _run(work, "one2", 1, accumulate = 2)
+@@ -342,7 +334,7 @@ def test_resume_with_other_embedding_bits(work, before, after):
+         resume = work / name / "checkpoint-2",
+     )
+     assert resumed["loss"][-2:] == pytest.approx(saved["loss"][-2:], abs = 1e-3)
+-    _same_adapter(work, name, f"{name}_to_{after}", 5e-4, "model.safetensors")
++    _same_adapter(work, name, f"{name}_to_{after}", file = "model.safetensors")
+ 
+ 
+ def test_own_quantized_experts_keep_their_scales():
+@@ -374,7 +366,9 @@ def test_own_experts_do_not_decide_the_dtype_of_the_fsdp2_shards(monkeypatch):
+     assert model["base"].weight.dtype == torch.float32
+ 
+ 
+-def test_pipeline_parallel_stays_refused():
++def test_a_third_axis_stays_refused():
+     from unsloth import parallel_env
+     with pytest.raises((ValueError, NotImplementedError), match = "ep"):
+-        parallel_env.translate(parallel_env.parse_parallel_spec("ep=2,pp=2"), {"WORLD_SIZE": "4"})
++        parallel_env.translate(
++            parallel_env.parse_parallel_spec("ep=2,fsdp=1,pp=2"), {"WORLD_SIZE": "4"}
++        )
+diff --git a/tests/test_ep_x_pp_gloo.py b/tests/test_ep_x_pp_gloo.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..abc0827e30c643bf5a3dcec99c91d66c2fe7ba4d
+--- /dev/null
++++ b/tests/test_ep_x_pp_gloo.py
+@@ -0,0 +1,456 @@
++# SPDX-License-Identifier: AGPL-3.0-only
++# Copyright 2026-present the Unsloth AI Inc. team. All rights reserved.
++"""UNSLOTH_PARALLEL="ep=N,pp=2" (gloo, 4 and 8 CPU ranks): the ranks of a pipeline stage split the routed experts of its
++layers. Losses, the router auxiliary loss, gradients and the saved adapter match one process, with gradient
++checkpointing and in 4-bit too; the checkpoint resumes on the same layout, without expert parallel and on one process.
++dp=2,pp=2 is the same run with every rank holding all experts of its stage."""
++
++from __future__ import annotations
++
++import json
++import os
++import subprocess
++import sys
++import time
++from pathlib import Path
++
++import pytest
++
++sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++
++from _ep_layout_runs import _same_adapter  # noqa: E402
++from _rendezvous_port import free_port  # noqa: E402
++
++_ROOT = Path(__file__).resolve().parents[1]
++pytestmark = pytest.mark.skipif(
++    sys.platform == "win32", reason = "gloo over torchrun variables, Linux / macOS"
++)
++
++_PROBE = r"""
++import json, os, sys
++from pathlib import Path
++
++out, root, name, accumulate, resume, mode = Path(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5], sys.argv[6]
++fixture = sys.argv[7]
++import unsloth
++from unsloth import FastModel
++assert os.path.realpath(unsloth.__file__).startswith(os.path.realpath(root)), unsloth.__file__
++import torch
++import trl
++from datasets import Dataset
++from transformers import TrainerCallback
++
++rank = int(os.environ.get("RANK", "0"))
++model, tok = FastModel.from_pretrained(
++    str(out / fixture), max_seq_length = 64, dtype = torch.float32, load_in_4bit = "qlora" in mode,
++    use_gradient_checkpointing = "gc" in mode, local_files_only = True,
++)
++model = FastModel.get_peft_model(
++    model, r = 4, lora_alpha = 8, lora_dropout = 0, random_state = 0, use_gradient_checkpointing = "gc" in mode,
++    target_modules = ["q_proj", "v_proj"] + ([] if "attention" in mode else ["gate_proj", "up_proj", "down_proj"]),
++)
++if "tower" in mode and resume == "-":  # as after a run on images; a resumed run may only read it from the checkpoint
++    with torch.no_grad():
++        for n, p in model.named_parameters():
++            if "vision" in n and "lora_B" in n:
++                p.fill_(0.25)
++seen, frozen = {}, {}
++
++
++class Look(TrainerCallback):
++    def on_pre_optimizer_step(self, args, state, control, **kwargs):
++        if state.global_step == args.max_steps - 1:
++            for n, p in model.named_parameters():
++                if hasattr(p, "_unsloth_ep"):
++                    (seen if p.requires_grad else frozen)[n] = list(p.shape)
++
++
++rows = [dict(input_ids = [1] + [(7 * i + (3 + i % 5) * j) % 120 + 4 for j in range(11)]) for i in range(48)]
++trainer = trl.SFTTrainer(
++    model = model, processing_class = tok, train_dataset = Dataset.from_list(rows), callbacks = [Look()],
++    args = trl.SFTConfig(
++        output_dir = str(out / name), use_cpu = True, bf16 = False, fp16 = False, optim = "adamw_torch", max_steps = 4,
++        per_device_train_batch_size = 2, gradient_accumulation_steps = accumulate, max_length = 64,
++        dataset_num_proc = 1, learning_rate = 1e-2 if fixture == "qwen3_moe" else 1e-3, report_to = "none", logging_steps = 1, disable_tqdm = True,
++        save_strategy = "no" if resume != "-" else "steps", save_steps = 2, seed = 425,
++        **(dict(router_aux_loss_coef = None if fixture == "gemma4" else 0.05) if hasattr(trl.SFTConfig, "router_aux_loss_coef") else {}),
++    ),
++)
++if "f32" in mode:  # 4-bit weights, float32 arithmetic: bfloat16 rounds each layout's order of the experts differently
++    uses = [m for m in list(sys.modules.values()) if callable(getattr(m, "moe_compute_dtype", None))]
++    assert uses
++    for m in uses:
++        m.moe_compute_dtype = lambda *a, **k: torch.float32
++trainer.train(resume_from_checkpoint = None if resume == "-" else resume)
++trainer.save_model(str(out / f"{name}_adapter"))
++from unsloth.models import ep_native
++stage = trainer.__dict__.get("_unsloth_pipeline_parallel")
++(out / f"{name}.{rank}.json").write_text(json.dumps(dict(
++    loss = [float(h["loss"]) for h in trainer.state.log_history if "loss" in h],
++    norm = [float(h["grad_norm"]) for h in trainer.state.log_history if "loss" in h],
++    kept = ep_native.EP_KEPT_STATS, experts = seen, frozen = frozen, stages = getattr(stage, "num_stages", 1), aux = bool(getattr(trainer, "aux_loss_enabled", False)),
++    layers = sorted({n.split(".layers.")[1].split(".")[0] for n in seen}),
++)))
++if torch.distributed.is_initialized():
++    torch.distributed.destroy_process_group()
++sys.stdout.flush()
++sys.stderr.flush()
++os._exit(0)  # a gloo thread that outlives its group aborts a normal exit: "terminate called without an active exception"
++"""
++
++
++def _qwen3_moe(path):
++    import torch
++    import transformers
++
++    torch.manual_seed(190)
++    config = transformers.Qwen3MoeConfig(
++        vocab_size = 128,
++        hidden_size = 64,
++        intermediate_size = 64,
++        moe_intermediate_size = 256,  # whole 4-bit blocks per expert
++        num_hidden_layers = 4,
++        num_attention_heads = 2,
++        num_key_value_heads = 1,
++        head_dim = 32,
++        num_experts = 4,
++        num_experts_per_tok = 2,
++        decoder_sparse_step = 1,
++        mlp_only_layers = [],
++        pad_token_id = 0,
++        bos_token_id = 1,
++        eos_token_id = 2,
++        tie_word_embeddings = False,
++    )
++    transformers.Qwen3MoeForCausalLM(config).save_pretrained(path)
++
++
++@pytest.fixture(scope = "module")
++def work(tmp_path_factory):
++    pytest.importorskip("torch")
++    pytest.importorskip("trl")
++    pytest.importorskip("tokenizers")
++    out = tmp_path_factory.mktemp("ep_x_pp")
++    _qwen3_moe(out / "qwen3_moe")
++    _tokenizer(out / "qwen3_moe", 128)
++    (out / "probe.py").write_text(_PROBE)
++    return out
++
++
++def _needs_fused_experts():
++    import transformers
++    if int(transformers.__version__.split(".")[0]) < 5:
++        pytest.skip("fused expert stacks (transformers >= 5)")
++
++
++def _router_loss():
++    """Whether TRL can switch the router loss on; an older one trains without it."""
++    import trl
++    return hasattr(trl.SFTConfig, "router_aux_loss_coef")
++
++
++def _wrapper_fixture(out, family):
++    """A small random checkpoint of a published multimodal MoE class, trained on text."""
++    _needs_fused_experts()
++    if (out / family / "config.json").exists():
++        return
++    import torch
++    import transformers
++
++    torch.manual_seed(191)
++    if family == "gemma4":
++        if not hasattr(transformers, "Gemma4Config"):
++            pytest.skip("Gemma 4 needs a newer transformers")
++        text = transformers.Gemma4TextConfig(
++            vocab_size = 512,
++            hidden_size = 64,
++            intermediate_size = 96,
++            num_hidden_layers = 4,
++            num_attention_heads = 4,
++            num_key_value_heads = 2,
++            head_dim = 16,
++            enable_moe_block = True,
++            num_experts = 4,
++            top_k_experts = 2,
++            moe_intermediate_size = 256,
++            layer_types = ["sliding_attention", "full_attention"] * 2,
++            sliding_window = 16,
++            hidden_size_per_layer_input = 0,
++            num_kv_shared_layers = 0,
++            pad_token_id = 0,
++            bos_token_id = 1,
++            eos_token_id = 2,
++        )
++        vision = dict(
++            hidden_size = 32,
++            intermediate_size = 48,
++            num_hidden_layers = 1,
++            num_attention_heads = 2,
++            num_key_value_heads = 2,
++            head_dim = 16,
++        )
++        config = transformers.Gemma4Config(
++            text_config = text.to_dict(),
++            vision_config = vision,
++            audio_config = None,
++            image_token_id = 508,
++            video_token_id = 509,
++            boi_token_id = 510,
++            eoi_token_id = 511,
++        )
++        model = transformers.Gemma4ForConditionalGeneration(config)
++    else:
++        import test_pp_mm_moe_aux_gloo as wrappers
++        text = wrappers.TEXT
++        try:
++            wrappers.TEXT = dict(text, vocab_size = 512, moe_intermediate_size = 256)
++            model = wrappers.build(family, aux = False, coef = 0.05)
++        finally:
++            wrappers.TEXT = text
++    with torch.no_grad():
++        for name, p in model.named_parameters():
++            if name.endswith(("gate.weight", "router.weight", "router.proj.weight")):
++                p.normal_(0.0, 0.5)  # routes to every expert
++    model.save_pretrained(out / family)
++    _tokenizer(out / family, 512)
++
++
++def _tokenizer(path, size):
++    import tokenizers
++    import transformers
++
++    words = {f"t{i}": i for i in range(size)}
++    tokenizer = tokenizers.Tokenizer(tokenizers.models.WordLevel(words, unk_token = "t3"))
++    tokenizer.pre_tokenizer = tokenizers.pre_tokenizers.Whitespace()
++    transformers.PreTrainedTokenizerFast(
++        tokenizer_object = tokenizer,
++        unk_token = "t3",
++        pad_token = "t0",
++        eos_token = "t2",
++        bos_token = "t1",
++        model_input_names = ["input_ids", "attention_mask"],
++    ).save_pretrained(path)
++
++
++def _run(
++    out,
++    name,
++    world,
++    layout = None,
++    accumulate = 1,
++    resume = "-",
++    mode = "plain",
++    family = "qwen3_moe",
++):
++    """Every rank's record, rank 0 first; a run of this name is reused."""
++    if not (out / f"{name}.0.json").exists():
++        args = [name, str(accumulate), str(resume), mode, family]
++        codes, text = _launch(out, name, world, layout, args)
++        if any(codes) and "EADDRINUSE" in text:  # another process took the free port first
++            codes, text = _launch(out, name, world, layout, args)
++        assert not any(codes), text
++    return [json.loads((out / f"{name}.{rank}.json").read_text()) for rank in range(world)]
++
++
++def _launch(out, name, world, layout, args):
++    """(exit codes, end of the logs) of one process per rank; the first failure ends the others."""
++    port = free_port()
++    env = {k: v for k, v in os.environ.items() if not k.startswith("UNSLOTH_")}
++    env.update(
++        CUDA_VISIBLE_DEVICES = "",
++        PYTHONPATH = os.pathsep.join([str(_ROOT), env.get("PYTHONPATH", "")]),
++        UNSLOTH_DISABLE_STATISTICS = "1",
++        UNSLOTH_CPU_LOAD_IN_4BIT = "1",
++        HF_HUB_OFFLINE = "1",
++        OMP_NUM_THREADS = "1",
++        UNSLOTH_CPU_THREADS = "1",
++        UNSLOTH_COMPILE_LOCATION = str(out / f"cc_{name}"),
++    )
++    if "keep" in args[3]:
++        env["UNSLOTH_EP_KEEP_ROWS"] = "1"
++    if layout:
++        env["UNSLOTH_PARALLEL"] = layout
++    if world > 1:
++        env.update(
++            WORLD_SIZE = str(world),
++            LOCAL_WORLD_SIZE = str(world),
++            MASTER_ADDR = "127.0.0.1",
++            MASTER_PORT = str(port),
++        )
++    logs = [open(out / f"{name}.{rank}.log", "w+") for rank in range(world)]
++    procs = [
++        subprocess.Popen(
++            [sys.executable, "probe.py", str(out), str(_ROOT), *args],
++            env = dict(env, RANK = str(rank), LOCAL_RANK = str(rank)) if world > 1 else env,
++            stdout = logs[rank],
++            stderr = subprocess.STDOUT,
++            cwd = out,
++        )
++        for rank in range(world)
++    ]
++    deadline = time.monotonic() + 900
++    try:
++        while time.monotonic() < deadline:
++            codes = [p.poll() for p in procs]
++            if None not in codes or any(codes):
++                break
++            time.sleep(0.2)
++    finally:
++        for p in procs:
++            if p.poll() is None:
++                p.kill()
++                p.wait()
++        text = ""
++        for log in logs:
++            log.seek(0)
++            text += log.read()[-3000:]
++            log.close()
++    return [p.returncode for p in procs], text
++
++
++@pytest.mark.parametrize(
++    "mode, layout, world",
++    [
++        ("plain", "ep=2,pp=2", 4),
++        ("gc", "ep=2,pp=2", 4),
++        ("attention", "ep=2,pp=2", 4),
++        ("qlora", "ep=2,pp=2", 4),
++        ("plain", "dp=2,pp=2", 4),
++        ("qlora", "dp=2,pp=2", 4),
++        ("attention", "dp=2,pp=2", 4),
++        ("plain", "ep=2,dp=4,pp=2", 8),
++    ],
++    ids = [
++        "ep2_pp2",
++        "ep2_pp2-checkpointing",
++        "ep2_pp2-attention",
++        "ep2_pp2-4bit",
++        "dp2_pp2",
++        "dp2_pp2-4bit",
++        "dp2_pp2-attention",
++        "ep2_dp4_pp2",
++    ],
++)
++def test_matches_one_process(work, mode, layout, world):
++    if mode == "qlora":
++        pytest.importorskip("bitsandbytes")
++    dp = world // 2
++    one = _run(work, f"one{dp}-{mode}", 1, accumulate = dp, mode = mode)[0]
++    ranks = _run(work, f"{layout}-{mode}", world, layout, mode = mode)
++    assert one["aux"] == _router_loss()
++    assert all(r["stages"] == 2 and r["aux"] == one["aux"] for r in ranks)
++    if "ep=" in layout and mode == "attention":
++        assert all(any(".experts." in n for n in r["frozen"]) for r in ranks)
++    elif "ep=" in layout:
++        # Pipeline stages are the outer axis: ranks 0 .. dp - 1 hold the first two layers, two of four experts each.
++        assert [r["layers"] for r in ranks] == [["0", "1"]] * dp + [["2", "3"]] * dp
++    else:
++        assert not any(r["experts"] for r in ranks)
++    # The 4-bit experts of one process and of a rank's half dequantize the same codes in another order.
++    tolerance = 2e-3 if mode == "qlora" else 2e-4
++    for r in ranks:
++        assert r["loss"] == pytest.approx(one["loss"], abs = tolerance)
++        assert r["norm"] == pytest.approx(
++            one["norm"], rel = 20 * tolerance if mode == "qlora" else 1e-3
++        )
++    if mode != "qlora":
++        _same_adapter(work, f"one{dp}-{mode}", f"{layout}-{mode}")
++
++
++@pytest.mark.parametrize("layout", ["ep=2,pp=2", "dp=2,pp=2"], ids = ["ep2_pp2", "dp2_pp2"])
++@pytest.mark.parametrize(
++    "mode", ["gc", "qlora-gc-f32", "attention-gc"], ids = ["experts", "4bit", "attention"]
++)
++@pytest.mark.parametrize("family", ["gemma4", "qwen4_exp", "qwen4_moe"])
++def test_multimodal_families_match_one_process(work, family, mode, layout):
++    if "qlora" in mode:
++        pytest.importorskip("bitsandbytes")
++    _wrapper_fixture(work, family)
++    kwargs = dict(mode = mode, family = family)
++    if "qlora" in mode:
++        # One CPU process keeps stacked experts in 16-bit: compare with expert parallel alone, which quantizes them.
++        reference = f"{family}-ep-{mode}"
++        one = _run(work, reference, 2, "ep=2", **kwargs)[0]
++    else:
++        reference = f"{family}-one-{mode}"
++        one = _run(work, reference, 1, accumulate = 2, **kwargs)[0]
++    ranks = _run(work, f"{family}-{layout}-{mode}", 4, layout, **kwargs)
++    assert all(
++        r["stages"] == 2 and bool(r["experts"] or r["frozen"]) == ("ep=" in layout) for r in ranks
++    )
++    for r in ranks:
++        assert r["loss"] == pytest.approx(one["loss"], abs = 1e-4)
++        assert r["norm"] == pytest.approx(one["norm"], rel = 1e-2)
++    _same_adapter(work, reference, f"{family}-{layout}-{mode}")
++
++
++@pytest.mark.parametrize(
++    "name, world, layout, accumulate",
++    [
++        ("same", 4, "ep=2,pp=2", 1),
++        ("replicas", 4, "dp=2,pp=2", 1),
++        ("ep_only", 2, "ep=2", 1),
++        ("one", 1, None, 2),
++    ],
++    ids = ["same", "dp2_pp2", "ep2", "one_process"],
++)
++def test_checkpoint_resumes_on_other_layouts(work, name, world, layout, accumulate):
++    one = _run(work, "one2-plain", 1, accumulate = 2)[0]
++    _run(work, "ep=2,pp=2-plain", 4, "ep=2,pp=2")
++    saved = work / "ep=2,pp=2-plain" / "checkpoint-2"
++    resumed = _run(work, f"resumed-{name}", world, layout, accumulate, resume = saved)[0]
++    assert resumed["loss"][-2:] == pytest.approx(one["loss"][-2:], abs = 2e-4)
++    _same_adapter(work, "one2-plain", f"resumed-{name}")
++
++
++def test_rows_kept_for_the_recompute_change_nothing(work):
++    kept_rows_change_nothing(work, "ep=2,pp=2", "qwen3_moe")
++
++
++def kept_rows_change_nothing(work, layout, family):
++    """UNSLOTH_EP_KEEP_ROWS with checkpointing: every kept row is used, losses and adapter as without it."""
++    _needs_fused_experts()
++    sent = _run(work, f"{layout}-gc", 4, layout, mode = "gc", family = family)
++    kept = _run(work, f"{layout}-gc-keep", 4, layout, mode = "gc-keep", family = family)
++    for a, b in zip(kept, sent):
++        assert b["kept"] == {"kept": 0, "reused": 0}
++        assert a["kept"]["kept"] == a["kept"]["reused"] > 0, a["kept"]
++        assert a["loss"] == b["loss"] and a["norm"] == b["norm"]
++    _same_adapter(work, f"{layout}-gc", f"{layout}-gc-keep", 1e-7)
++
++
++def test_vision_tower_adapter_survives_resume_both_ways(work):
++    """Text-only training: the tower's LoRA is in the checkpoint of either layout and in the adapter saved after it."""
++    from safetensors.torch import load_file
++
++    _wrapper_fixture(work, "gemma4")
++    kwargs = dict(mode = "tower", family = "gemma4")
++    layouts = {"one": (1, None, 2), "both": (4, "ep=2,pp=2", 1)}
++    runs = [("one", None), ("both", None), ("one", "both"), ("both", "one"), ("both", "both")]
++    for here, source in runs:
++        world, layout, accumulate = layouts[here]
++        name = f"tower-{here}" + (f"-from-{source}" if source else "")
++        saved = work / f"tower-{source}" / "checkpoint-2" if source else "-"
++        ranks = _run(work, name, world, layout, accumulate, resume = saved, **kwargs)
++        one = _run(work, "tower-one", 1, None, 2, **kwargs)[0]
++        assert all(r["loss"][-2:] == pytest.approx(one["loss"][-2:], abs = 2e-4) for r in ranks), name
++        _same_adapter(work, "tower-one", name)
++        adapter = load_file(work / f"{name}_adapter" / "adapter_model.safetensors")
++        tower = [v for k, v in adapter.items() if "vision" in k and "lora_B" in k]
++        assert tower and all(bool((v == 0.25).all()) for v in tower), name
++
++
++@pytest.mark.parametrize(
++    "spec, world, match",
++    [
++        ("ep=2,pp=2,cp=2", "8", "both pp=2 and cp=2"),
++        ("ep=2,pp=2,fsdp=1", "4", "both pp=2 and fsdp=1"),
++        ("ep=2,pp=2,tp=2", "8", "both tp=2 and pp=2"),
++        ("ep=4,pp=2", "4", "must divide the number of ranks"),
++        ("ep=2,pp=3", "4", "must divide the number of ranks"),
++    ],
++)
++def test_refused_at_launch(spec, world, match):
++    from unsloth import parallel_env as pe
++    with pytest.raises(ValueError, match = match):
++        pe.translate(pe.parse_parallel_spec(spec), {"WORLD_SIZE": world})
+diff --git a/tests/test_ep_x_pp_rl_gloo.py b/tests/test_ep_x_pp_rl_gloo.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..27efff759669104181786dd90bf7c43c88816b0a
+--- /dev/null
++++ b/tests/test_ep_x_pp_rl_gloo.py
+@@ -0,0 +1,152 @@
++# SPDX-License-Identifier: AGPL-3.0-only
++# Copyright 2026-present the Unsloth AI Inc. team. All rights reserved.
++"""GRPO and DPO with UNSLOTH_PARALLEL="ep=2,pp=2" (gloo, 4 CPU ranks): the two ranks of each pipeline stage split its
++routed experts. Completions, losses, gradient norms and the saved adapter equal one process that accumulates the two
++replicas' batches. The replicas differ on purpose: one finishes a rollout first, and they would cut their batches into
++different numbers of micro-batches, which hangs unless they agree."""
++
++import pathlib
++
++import pytest
++import torch
++from tests import pp_gloo_train
++from tests.pp_gloo_train import train
++
++pytest.importorskip("trl")
++
++GRPO = dict(
++    num_generations = 4, max_completion_length = 12, max_prompt_length = 64, temperature = 1.0, learning_rate = 1e-3,
++    beta = 0.0, loss_type = "bnpo", router_aux_loss_coef = 0.0, steps_per_generation = 1,
++)  # fmt: skip
++
++# Every arm samples by the prompt, not by its rank's seed. The batch with the widest prompts ends after 3 tokens.
++_ROLLOUTS = """
++from unsloth.models import pp_driver
++pp_driver.PipelineDriver._parts = lambda self, tokens: 2 if tokens % 8 else 4
++if four:  # 4-bit experts compute in bf16, which rounds each rank's part of a sum: float32 shows the layout alone
++    for name, module in list(sys.modules.items()):
++        if "moe_utils" in name and hasattr(module, "moe_compute_dtype"):
++            module.moe_compute_dtype = lambda hidden_states: torch.float32
++rollouts = []
++if kind == "grpo":
++    sample = model.generate
++    def generate(*args, **kwargs):
++        ids = kwargs.get("input_ids", args[0] if args else None)
++        torch.manual_seed(int((ids * torch.arange(1, ids.shape[1] + 1)).sum()))
++        stop = ids.shape[1] + (3 if ids.shape[1] >= 8 else 9)
++        def end(seen, scores):
++            if seen.shape[1] >= stop:
++                scores = torch.full_like(scores, -float("inf"))
++                scores[:, 2] = 0
++            return scores
++        kwargs["logits_processor"] = [end]
++        out = sample(*args, **kwargs)
++        rollouts.append(getattr(out, "sequences", out)[:, ids.shape[1]:].tolist())
++        return out
++    model.__dict__["generate"] = generate
++trainer.train()
++"""
++
++
++def _model(family, tmp_path):
++    from test_ep_x_pp_gloo import _qwen3_moe, _tokenizer, _wrapper_fixture
++
++    path = tmp_path / "model"
++    if family == "qwen3_moe":
++        _qwen3_moe(path)
++        _tokenizer(path, 128)
++    else:
++        _wrapper_fixture(tmp_path, family)
++        (tmp_path / family).rename(path)
++        (path / "words").touch()
++    return str(path)
++
++
++def _adapter(tmp_path, name):
++    from safetensors.torch import load_file
++    return load_file(str(tmp_path / f"{name}_saved" / "adapter_model.safetensors"))
++
++
++def _compare(
++    tmp_path,
++    monkeypatch,
++    family,
++    trainer,
++    limit,
++    args = None,
++    **kw,
++):
++    monkeypatch.setattr(
++        pp_gloo_train,
++        "RUN",
++        pp_gloo_train.RUN.replace("trainer.train()\n", _ROLLOUTS, 1).replace(
++            "times = times,", "times = times, rollouts = rollouts,", 1
++        ),
++    )
++    path = _model(family, tmp_path)
++    kw = dict(trainer = trainer, save = True, rows = 24, **kw)
++    args = args or {}
++    [one] = train(str(tmp_path), "one", path, args = dict(args, gradient_accumulation_steps = 2), **kw)
++    four = train(str(tmp_path), "four", path, "ep=2,pp=2", 4, args = args, **kw)
++    drivers = [r for r in four if "stage 1 / 2" in r["stage"]]
++    assert len(drivers) == 2 and drivers[0]["driver"]["backwards"] > 0
++    for got in drivers:
++        assert got["loss"] == pytest.approx(one["loss"], abs = 10 * limit)
++        norms = [[x["grad_norm"] for x in r["log"]] for r in (got, one)]
++        assert norms[0] == pytest.approx(norms[1], rel = 10 * limit)
++    want, have = _adapter(tmp_path, "one"), _adapter(tmp_path, "four")
++    assert set(want) == set(have) and any("experts" in k for k in want)
++    size = sum(float(v.double().square().sum()) for v in want.values()) ** 0.5
++    apart = sum(float((have[k].double() - v.double()).square().sum()) for k, v in want.items())
++    assert apart**0.5 <= limit * size, apart**0.5 / size
++    return one, drivers
++
++
++@pytest.mark.parametrize("bits", ["float32", "4bit"])
++@pytest.mark.parametrize("family", ["qwen3_moe", "qwen4_moe", "gemma4"])
++def test_grpo_matches_one_process(family, bits, tmp_path, monkeypatch):
++    four = bits == "4bit"
++    if four:
++        pytest.importorskip("bitsandbytes")
++    limit = 5e-4 if family == "gemma4" else 5e-6  # the small random Gemma 4 amplifies rounding
++    one, drivers = _compare(tmp_path, monkeypatch, family, "grpo", limit, GRPO, four = four, gc = four)
++    # Accumulation runs the replicas' batches in turn: the same completions, in this order.
++    merged = [r for pair in zip(*(d["rollouts"] for d in drivers)) for r in pair]
++    assert [[t[:3] for t in r] for r in merged] == [[t[:3] for t in r] for r in one["rollouts"]]
++    widths = [[len(r[0]) for r in d["rollouts"]] for d in drivers]
++    assert widths[0] != widths[1], widths  # one replica finished first
++
++
++@pytest.mark.parametrize("coef", [0.5, 0.0], ids = ["router-loss", "no-router-loss"])
++def test_dpo_matches_one_process(coef, tmp_path, monkeypatch):
++    _compare(tmp_path, monkeypatch, "qwen3_moe", "dpo", 2e-6, dict(router_aux_loss_coef = coef))
++
++
++def test_replicas_agree_on_the_micro_batches(monkeypatch):
++    """The smallest count wins, and a batch that cannot be cut that way lowers it for all."""
++    from types import SimpleNamespace
++
++    from unsloth.models import pp_driver
++
++    batches = [dict(input_ids = torch.zeros(4, 8)), dict(input_ids = torch.zeros(6, 8))]
++    cuts = [pp_driver.plan_cuts(b, b["input_ids"].shape[0], 8, 4) for b in batches]
++    assert [len(c[1]) for c in cuts] == [4, 3]
++    rounds = []
++
++    def reduce(
++        tensor,
++        op = None,
++        group = None,
++    ):
++        rounds.append(tensor.tolist())
++        other = [3, 2, 2][min(len(rounds), 3) - 1]  # what the other replica can do, round by round
++        tensor.copy_(torch.minimum(tensor, torch.tensor([other, -other])))
++
++    monkeypatch.setattr(
++        pp_driver,
++        "_dist",
++        lambda: SimpleNamespace(all_reduce = reduce, ReduceOp = SimpleNamespace(MIN = 0)),
++    )
++    driver = SimpleNamespace(stage = SimpleNamespace(device = "cpu"), drivers = None)
++    agreed = pp_driver.PipelineDriver._agree_on_cuts(driver, cuts[0], batches[0], 4, 8)
++    assert len(agreed[1]) == 2 and sum(agreed[1]) == 4 and len(rounds) >= 2
+diff --git a/tests/test_ep_x_tp_gloo.py b/tests/test_ep_x_tp_gloo.py
+index dbd92de5df18abbb66ee5aa668a43e55b25fc9e1..808f66249aedd51fd73a9713f1a1994c6932bb36 100644
+--- a/tests/test_ep_x_tp_gloo.py
++++ b/tests/test_ep_x_tp_gloo.py
+@@ -113,7 +113,7 @@ def test_matches_one_process(work, mode, layout, world, dp):
+     if "qlora" in mode:
+         _close_adapter(work, "whole-qlora", f"{layout}-{mode}")
+     else:
+-        _same_adapter(work, f"one{dp}-{whole}", f"{layout}-{mode}", 5e-4)
++        _same_adapter(work, f"one{dp}-{whole}", f"{layout}-{mode}")
+ 
+ 
+ def test_a_head_split_by_vocabulary_is_saved_whole(work):
+@@ -168,9 +168,7 @@ def test_multimodal_families_match_one_process(work, family, mode):
+         assert r["loss"] == pytest.approx(one["loss"], abs = 1e-2 if rounding else 2e-4)
+     if "qlora" not in mode:
+         assert all(r["norm"][0] == pytest.approx(one["norm"][0], rel = 1e-3) for r in ranks)
+-        _same_adapter(
+-            work, f"{family}-one-{mode}", f"{family}-{mode}", 2e-3
+-        )  # AdamW scales up rounding noise
++        _same_adapter(work, f"{family}-one-{mode}", f"{family}-{mode}")
+ 
+ 
+ @pytest.mark.parametrize(
+@@ -190,7 +188,7 @@ def test_checkpoint_resumes_on_other_layouts(work, name, world, layout, accumula
+     saved = work / "ep=2,tp=2-plain" / "checkpoint-2"
+     resumed = _run(work, f"resumed-{name}", world, layout, accumulate, resume = saved, **kwargs)[0]
+     assert resumed["loss"][-2:] == pytest.approx(one["loss"][-2:], abs = 2e-4)
+-    _same_adapter(work, "one2-plain", f"resumed-{name}", 5e-4)
++    _same_adapter(work, "one2-plain", f"resumed-{name}")
+ 
+ 
+ @pytest.mark.parametrize(
+@@ -198,7 +196,7 @@ def test_checkpoint_resumes_on_other_layouts(work, name, world, layout, accumula
+     [
+         ("ep=2,tp=2,cp=2", "8", "both tp=2 and cp=2"),
+         ("ep=2,tp=2,fsdp=1", "4", "both tp=2 and fsdp=1"),
+-        ("ep=2,pp=2,tp=2", "8", "cannot be combined with pp=2"),
++        ("ep=2,pp=2,tp=2", "8", "both tp=2 and pp=2"),
+         ("ep=4,tp=2", "4", "must divide the number of ranks"),
+         ("ep=2,tp=3", "4", "must divide the number of ranks"),
+     ],
+diff --git a/tests/test_layouts_gpu_loaders_gloo.py b/tests/test_layouts_gpu_loaders_gloo.py
+index a3099e22f960d17a275cb29b70667ff8aad60399..400a623c1f228d1723494a7196d3281172ee1af2 100644
+--- a/tests/test_layouts_gpu_loaders_gloo.py
++++ b/tests/test_layouts_gpu_loaders_gloo.py
+@@ -34,6 +34,7 @@ _LAYOUTS = {  # layout: (processes, rows of data parallel ranks)
+     "ep=2,dp=4": (4, 4),
+     "ep=2,tp=2": (4, 2),
+     "ep=2,cp=2": (4, 2),
++    "ep=2,pp=2": (4, 2),
+     "ep=2,fsdp=1": (2, 2),
+     "pp=2,tp=2": (4, 1),
+     "tp=2,cp=2": (4, 1),
+@@ -41,7 +42,7 @@ _LAYOUTS = {  # layout: (processes, rows of data parallel ranks)
+     "dp=2,cp=2,fsdp=1": (4, 2),
+     "dp=2,pp=2,fsdp=1": (4, 2),
+ }
+-_REFUSED = {"ep=2,pp=2": 4, "pp=2,cp=2": 4}
++_REFUSED = {"pp=2,cp=2": 4}
+ 
+ 
+ @pytest.fixture(scope = "module")
+@@ -91,14 +92,15 @@ def test_matches_one_process(work, layout):
+     ranks = _run(work, layout, world, layout, mode = "loaded-noaux", family = family)
+     size = {k: int(v) for k, v in (part.split("=") for part in layout.split(","))}
+     for r in ranks:
+-        assert r["wrapped"] == ["tp" in size and "pp" not in size, "ep" in size]
++        assert r["wrapped"] == [key in size and "pp" not in size for key in ("tp", "ep")]
+         assert r["stages"] == size.get("pp", 1) and r["fsdp"] == ("fsdp" in size)
+         if "pp" not in size:  # a later stage does not hold the first layer
+             assert r["tokens"] == [12 // size.get("cp", 1)]
+         assert r["loss"] == pytest.approx(one["loss"], abs = 2e-4)
+         assert r["norm"] == pytest.approx(one["norm"], rel = 1e-3)
+-        assert not ("ep=" in layout and "dp=4" not in layout) or r["cut"], "every expert was read"
+-    _same_adapter(work, f"{family}-{rows}", layout, 5e-4)
++        # Only this rank's experts are read; a pipeline stage reads all of its own and splits them in the trainer.
++        assert "ep" not in size or "dp" in size or "pp" in size or r["cut"], "every expert was read"
++    _same_adapter(work, f"{family}-{rows}", layout)
+ 
+ 
+ @pytest.mark.parametrize("layout", _REFUSED)
+diff --git a/tests/test_parallel_capabilities_ep.py b/tests/test_parallel_capabilities_ep.py
+index 45b54a32671e565429e87a48e71a41e3c5457343..a89d161e133f06ed6b552d98f4aae4046a78871a 100644
+--- a/tests/test_parallel_capabilities_ep.py
++++ b/tests/test_parallel_capabilities_ep.py
+@@ -93,14 +93,18 @@ def test_ep_with_its_expert_parallel_vllm_engine_passes():
+     "axis",
+     [
+         dict(tp = 2, fsdp2 = True),
+-        dict(pp = 2),
++        dict(pp = 2, fsdp2 = True),
+         dict(cp = 2, cp_backend = "ulysses", fsdp2 = True),
+     ],
+-    ids = ["tp_fsdp2", "pp", "cp_fsdp2"],
++    ids = ["tp_fsdp2", "pp_fsdp2", "cp_fsdp2"],
+ )
+ def test_ep_with_another_model_axis_is_refused(axis):
+     message = _refusal(_ep_query(**axis))
+-    names = {"tp": "ep x tp x cp / fsdp2", "pp": "ep x pp", "cp": "ep x cp x fsdp2"}
++    names = {
++        "tp": "ep x tp x cp / fsdp2",
++        "pp": "ep x pp x tp / cp / fsdp2",
++        "cp": "ep x cp x fsdp2",
++    }
+     axis_name = names[next(iter(axis))]
+     assert message.startswith(f"Unsloth: {axis_name}: "), message
+     assert "ep 2" in message, message
+diff --git a/tests/test_parallel_env.py b/tests/test_parallel_env.py
+index f56af101ec99171d6d994a36875cc57c40420347..43827c01530f853ea4e94627e77f86db91f9034d 100644
+--- a/tests/test_parallel_env.py
++++ b/tests/test_parallel_env.py
+@@ -1222,8 +1222,9 @@ def test_moe_rows_cover_family_precision_aux_and_mode():
+         caps.check(_q(pp = 3, pp_schedule = "gpipe", memory = "gc", **moe_q))
+     for stages in (2, 4):
+         caps.check(_q(pp = stages, pp_schedule = "gpipe", memory = "gc", **moe_q))
++    caps.check(_q(pp = 2, dp = 2, pp_schedule = "gpipe", memory = "gc", **moe_q))  # test_ep_x_pp_gloo.py
+     with pytest.raises(NotImplementedError, match = r"no numeric parity"):
+-        caps.check(_q(pp = 2, dp = 2, pp_schedule = "gpipe", **moe_q))
++        caps.check(_q(pp = 4, dp = 2, pp_schedule = "gpipe", **moe_q))
+     assert caps.cell_status(_q(tp = 2, **moe_q))[0] == "unverified"
+     caps.check(_q(tp = 2, **moe_q))
+     assert caps.cell_status(_q(dp = 2, fsdp2 = True, router_aux_loss = True, **moe_q))[0] == "supported"
+diff --git a/unsloth/models/_utils.py b/unsloth/models/_utils.py
+index 600b1dd557f4903e1b976d9d6f84d534943f6b89..4717d5b3dea7d374ac418f0c6381cc4c8ca61b2d 100644
+--- a/unsloth/models/_utils.py
++++ b/unsloth/models/_utils.py
+@@ -8793,6 +8793,14 @@ def _parallel_capabilities_pre(trainer, init, args, kwargs, model):
+             cp_backend = env_cp_backend(),
+             ep = ep,
+         )
++    else:
++        from .ep_native import ep_env_size
++        if (
++            ep_env_size() > 1
++        ):  # a stage's experts split over its ranks; read_layout knows pp and dp only
++            import copy
++            layout = copy.copy(layout)
++            layout.ep = ep_env_size()
+     backend = getattr(training_args, "context_parallel_backend", None) or layout.cp_backend
+     # The Trainer's optimizer_cls_and_kwargs overrides optim and optim_args.
+     optimizer_cls = None
+diff --git a/unsloth/models/ep_native.py b/unsloth/models/ep_native.py
+index 96aa38096a98f971fdac49de413ae67f49b45653..7ea22cd30d15f452e7d6ed31e6bd704cc3d0ab8b 100644
+--- a/unsloth/models/ep_native.py
++++ b/unsloth/models/ep_native.py
+@@ -10,6 +10,7 @@ import functools
+ import inspect
+ import itertools
+ import os
++import sys
+ import threading
+ import weakref
+ 
+@@ -98,14 +99,20 @@ def ep_env_mesh():
+             from ..nccl_env import init_default_process_group
+             init_default_process_group("nccl" if cuda else "gloo")
+         ep, world = ep_env_size(), dist.get_world_size()
+-        tp = _env_size("UNSLOTH_TP_SIZE")
+-        if world % (ep * tp):
++        tp, pp = _env_size("UNSLOTH_TP_SIZE"), _env_size("UNSLOTH_PP_SIZE")
++        if world % (ep * tp * pp):
+             axes = f" x UNSLOTH_TP_SIZE={tp}" if tp > 1 else ""
++            axes += f" x UNSLOTH_PP_SIZE={pp}" if pp > 1 else ""
+             raise ValueError(f"Unsloth: {_EP_ENV}={ep}{axes} must divide WORLD_SIZE = {world}.")
+         # tp (innermost in parallel_env's root mesh): ep data parallel rows of tp ranks share the experts.
+         ep *= tp
+         device = "cuda" if cuda else "cpu"
+-        if world == ep:
++        if pp > 1:
++            # The ranks of one pipeline stage (pp outermost, as parallel_env's root mesh).
++            shape, names = (pp, world // (pp * ep), ep), ("ep_pp", "ep_rep", "ep")
++            mesh = init_device_mesh(device, shape, mesh_dim_names = names)
++            mesh = mesh["ep"] if shape[1] == 1 else mesh["ep_rep", "ep"]
++        elif world == ep:
+             mesh = init_device_mesh(device, (ep,), mesh_dim_names = ("ep",))["ep"]
+         else:
+             mesh = init_device_mesh(device, (world // ep, ep), mesh_dim_names = ("ep_rep", "ep"))
+@@ -158,10 +165,20 @@ def _tp_share(model):
+     return mesh.get_group(), mesh.get_local_rank(), mesh.size()
+ 
+ 
++def _stage_group(model):
++    """The process group of a pipeline stage's DDP-style replicas (UNSLOTH_PP_SIZE), which share its experts; None
++    for a whole model, whose experts are shared by the world."""
++    pp_native = sys.modules.get(f"{__package__}.pp_native")
++    stage = None if pp_native is None else pp_native.pipeline_stage_of(model)
++    if stage is None or stage.ddp_mesh is None:
++        return None
++    return stage.ddp_mesh.get_group()
++
++
+ def ep_refuse_composition(model):
+     """Refuse a pipeline stage, tensor parallel model or live vLLM engine before apply_expert_parallel changes anything."""
+     levels = _levels(model)
+-    if any(
++    if _stage_group(model) is None and any(
+         m.__dict__.get("_unsloth_pp") is not None or m.__dict__.get("_unsloth_pp_stage")
+         for m in levels
+     ):
+@@ -1290,7 +1307,12 @@ def _plan_difference(mine, other):
+     return "unknown difference"
+ 
+ 
+-def _ep_world_vote(already, error, plan):
++def _ep_world_vote(
++    already,
++    error,
++    plan,
++    group = None,
++):
+     """Collective over the world: True if all ranks are already expert parallel, False to shard, else all raise."""
+     import torch.distributed as dist
+ 
+@@ -1300,9 +1322,9 @@ def _ep_world_vote(already, error, plan):
+         mine = ("ep", None)
+     else:
+         mine = ("plan", plan)
+-    votes = [None] * dist.get_world_size()
++    votes = [None] * dist.get_world_size(group)
+     try:
+-        dist.all_gather_object(votes, mine)
++        dist.all_gather_object(votes, mine, group = group)
+     except Exception as exc:
+         raise RuntimeError(
+             f"Unsloth: apply_expert_parallel's expert plan vote did not complete on every rank ({type(exc).__name__}: "
+@@ -1310,7 +1332,7 @@ def _ep_world_vote(already, error, plan):
+             "run on every rank of the world, re-applying to an already expert parallel model included: a rank that "
+             "skips the call, or raises before it, leaves its peers waiting here until the process group timeout."
+         ) from exc
+-    me = dist.get_rank()
++    me = dist.get_rank(group)
+     if error is not None:
+         raise error
+     failed = next(((r, v[1]) for r, v in enumerate(votes) if v[0] == "error"), None)
+@@ -1349,8 +1371,11 @@ def _apply_expert_parallel(model, mesh, preflight):
+     tpn = _tpn()
+     if mesh is None:
+         mesh = tpn._world_mesh()
+-    world = dist.get_world_size() if dist.is_initialized() else 1
++    stage = _stage_group(model) if dist.is_initialized() else None
++    world = dist.get_world_size(stage) if dist.is_initialized() else 1
+     already = is_expert_parallel(model)
++    if stage is not None and not already and not tpn.moe_blocks_with_experts(model):
++        return model  # a stage of dense layers only (DeepSeek's first ones)
+     if already and world == 1:
+         return model
+     plan, error = None, None
+@@ -1368,7 +1393,7 @@ def _apply_expert_parallel(model, mesh, preflight):
+         except Exception as exc:
+             error = exc
+     # Vote before any module changes: a rank that differs would strand its peers or misroute tokens.
+-    if world > 1 and _ep_world_vote(already, error, plan):
++    if world > 1 and _ep_world_vote(already, error, plan, stage):
+         return model
+     if error is not None:
+         raise error
+@@ -1432,10 +1457,11 @@ def _apply_expert_parallel(model, mesh, preflight):
+     for level in _levels(model):
+         level.__dict__[_EP] = ep_mesh
+         level.__dict__[_EP_REP] = rep_mesh
+-        if callable(level.__dict__.get("generate")) or hasattr(type(level), "generate"):
+-            _sync_generate(level)
+-        _ep_save_entrypoints(level)
+-        _ep_refuse_exports(level)  # a custom training loop never reaches ep_trainer_setup
++        if stage is None:  # pp_env gathers a stage's saves, and refuses generate and the exports
++            if callable(level.__dict__.get("generate")) or hasattr(type(level), "generate"):
++                _sync_generate(level)
++            _ep_save_entrypoints(level)
++            _ep_refuse_exports(level)  # a custom training loop never reaches ep_trainer_setup
+         names = [n for n, _ in _ep_params(level)]
+         # Expert buffers are rank-local; DDP's broadcast from rank 0 would overwrite them.
+         modules = {id(m): n for n, m in level.named_modules()}
+@@ -2641,6 +2667,8 @@ def ep_trainer_setup(trainer):
+         return False
+     if _tpn().is_tensor_parallel(model):
+         return False  # tp_native.tp_trainer_setup clips, saves and loads the experts too
++    if _stage_group(model) is not None:
++        return False  # pp_env.pp_trainer_setup clips, saves and loads a stage's experts too
+     if getattr(trainer, "model_init", None) is not None:
+         raise NotImplementedError(_MODEL_INIT_REFUSAL)
+     _undo_reentrant_pin(trainer, model)
+diff --git a/unsloth/models/pp_driver.py b/unsloth/models/pp_driver.py
+index c50a1ae285400ca485bea9d664abf8399e3dd83a..eb495426cee1406e1b95dc1c4722b199ef319ec1 100644
+--- a/unsloth/models/pp_driver.py
++++ b/unsloth/models/pp_driver.py
+@@ -696,6 +696,8 @@ class PipelineDriver:
+             cuts = cache.cuts
+         else:
+             cuts = plan_cuts(kwargs, rows, seq, parts)
++            if self.stage.expert_parallel > 1 and self.replicas > 1 and not use_cache:
++                cuts = self._agree_on_cuts(cuts, kwargs, rows, seq)
+             if cache is not None:
+                 cache.cuts = cuts = cuts if cuts is None or cuts[0] == "rows" else None
+         decoder = self.parts.decoder
+@@ -749,6 +751,20 @@ class PipelineDriver:
+             tuple(joined[1:]) if routers else None,
+         )
+ 
++    def _agree_on_cuts(self, cuts, kwargs, rows, seq):
++        """`cuts` with one count of micro-batches on every replica: the ranks of a stage share its experts, so each
++        pass of one of them needs the others. The smallest count wins; a batch that cannot be cut that way lowers
++        it again."""
++        dist = _dist()
++        while True:
++            count = 1 if cuts is None else len(cuts[1])
++            both = torch.tensor([count, -count], dtype = torch.int64, device = self.stage.device)
++            dist.all_reduce(both, op = dist.ReduceOp.MIN, group = self.drivers)
++            least, most = int(both[0]), -int(both[1])
++            if least == most:
++                return cuts
++            cuts = plan_cuts(kwargs, rows, seq, least)
++
+     def _parts(self, tokens):
+         """The best micro-batch count grows with the square root of the work in one layer."""
+         most = self.stage.n_microbatches
+@@ -1231,6 +1247,9 @@ class PipelineDriver:
+         inner, model = self.parts.inner, self.model
+         fast = self.fast_decoder
+         plan_len = self._graph_plan(args, kwargs) if fast else None
++        if self.stage.expert_parallel > 1 and self.replicas > 1:
++            # A replica that finished first keeps running: the other ranks of its stages need its passes.
++            kwargs["synced_gpus"] = True
+         self._tell_generation(fast, plan_len)
+         if self.tp_group is not None:
+             from .tp_replica import sync_generation_rng
+diff --git a/unsloth/models/pp_env.py b/unsloth/models/pp_env.py
+index 3ee95b95761dc3b7b08581d510c50989ad76e18e..8df00d53c08f8c51712af624f8a3acc53c36d69c 100644
+--- a/unsloth/models/pp_env.py
++++ b/unsloth/models/pp_env.py
+@@ -134,6 +134,7 @@ def pipeline_parallel_env_apply(model, layout):
+                     keep_replica = keep,
+                     text_only = text_only,
+                     stages_per_rank = getattr(layout, "stages_per_rank", None),
++                    replicas = layout.tp == 1 and not layout.fsdp2,
+                 ),
+             )
+     except (ValueError, RuntimeError, NotImplementedError) as exc:
+@@ -147,6 +148,10 @@ def pipeline_parallel_env_apply(model, layout):
+         dp_mesh = layout.dp_mesh
+         _broadcast_trainable(model, dp_mesh)  # DDP's start: dp rank 0's adapter on every replica
+         stage.ddp_mesh = dp_mesh
++        from .ep_native import ep_env_apply, ep_env_size
++
++        if ep_env_size() > 1:  # the experts of this stage's blocks, over the stage's ranks
++            ep_env_apply(model)
+     return stage
+ 
+ 
+@@ -353,10 +358,12 @@ def replica_refusal(stage, what):
+             "UNSLOTH_PP_KEEP_REPLICA=0). Save the adapter (model.save_pretrained / PipelineParallel.save_adapter) "
+             f"and run `{what}` on one GPU.{hint}"
+         )
+-    if stage.tp_mesh is not None or stage.dp_mesh is not None:
++    if stage.tp_mesh is not None or stage.dp_mesh is not None or stage.expert_parallel > 1:
+         dim = (
+             "tensor parallel (UNSLOTH_TP_SIZE)"
+             if stage.tp_mesh is not None
++            else "expert parallel (UNSLOTH_EP_SIZE)"
++            if stage.dp_mesh is None
+             else "native FSDP2 data parallel"
+         )
+         return (
+@@ -2313,7 +2320,9 @@ def _unwrap_optimizer(opt):
+ 
+ 
+ def _pp_clip(accelerator, stage):
++    from .ep_native import ep_sync_expert_grads
+     from .tp_native import _DP_SYNC, _dp_average
++
+     def clip_grad_norm_(
+         parameters,
+         max_norm,
+@@ -2327,6 +2336,7 @@ def _pp_clip(accelerator, stage):
+         sync = accelerator.__dict__.get(_DP_SYNC)
+         if sync is not None:
+             _dp_average(params, sync["mesh"])
++            ep_sync_expert_grads(stage.model)
+             sync["synced"] = True
+         scaler = getattr(accelerator, "scaler", None)
+         if scaler is not None and scaler.is_enabled():
+@@ -2417,6 +2427,13 @@ def pp_trainer_setup(trainer):
+     accelerator.__dict__["clip_grad_norm_"] = _pp_clip(accelerator, stage)
+     if stage.ddp_mesh is not None and accelerator.__dict__.get(_DP_SYNC) is None:
+         accelerator.__dict__[_DP_SYNC] = {"mesh": stage.ddp_mesh, "synced": False}
++        if stage.expert_parallel > 1:
++            from .ep_native import _reset_keep_state
++
++            # Its experts' gradients are summed over the stages' replicas.
++            accelerator.__dict__[_DP_SYNC].update(
++                model = stage.model, keep_state = _reset_keep_state(stage.model)
++            )
+     sync = accelerator.__dict__.get(_DP_SYNC)
+     # The generated TRL trainers skip their post-init for_inference() (it would gather the whole model).
+     trainer.__dict__["_unsloth_tensor_parallel"] = True
+diff --git a/unsloth/models/pp_native.py b/unsloth/models/pp_native.py
+index 77fd7415b44d40c7e65208dcbc9a0e1e223ca801..a6f2a433c517068faefd87bf08a8762e3ae85c2e 100644
+--- a/unsloth/models/pp_native.py
++++ b/unsloth/models/pp_native.py
+@@ -169,6 +169,8 @@ class PPConfig:
+     stages_per_rank: Optional[int] = None
+     # Keep other stages' modules on the CPU so each rank can rebuild the whole model after training.
+     keep_replica: bool = False
++    # Other ranks of a stage are DDP-style replicas, each with its own batch's router aux loss; False: they shard it.
++    replicas: bool = False
+     # Frozen table rows kept for checkpoint recomputes; None = in-flight micro-batches (at least 2).
+     frozen_table_memo_slots: Optional[int] = None
+     # Train a multimodal checkpoint on text, without its towers; None refuses such a checkpoint.
+@@ -2043,6 +2045,8 @@ class _StageContext:
+         self.trainer_aux = None  # (coef, divisor): pp_env._trainer_router_aux
+         # Real rows of the step's batch when the aux loss must cover the whole batch; None: per micro-batch.
+         self.aux_batch_rows = None
++        # DDP-style replicas of the running training step: each adds its own batch's aux loss, averaged over them.
++        self.aux_replicas = 1
+         self.carried_aux = None  # _CarriedRouterAux of the running step (more than one micro-batch)
+         # Per-step request (None: config decides); pp_env._router_aux_request.
+         self.output_router_logits = None
+@@ -2488,13 +2492,15 @@ class _PPStageModule(nn.Module):
+         if ctx.trainer_aux is not None:
+             # TRL's compute_loss adds coef x aux / divisor once per batch.
+             coef, divisor = ctx.trainer_aux
+-            weight, additive = coef / divisor, False
++            weight, additive = coef / divisor / ctx.aux_replicas, False
+         else:
+             # The token share is linear in tokens, so micro-batch weights add up; without a share the coefficient counts once.
+             one = torch.ones((), device = loss.device, dtype = torch.float32)
+             share = _forward_aux_weighting(moe.owner, one, kwargs, ctx.num_items_in_batch)
+             additive = share is not one
+-            weight = _router_aux_coef(moe) * (share.detach().float() if additive else 1.0)
++            weight = _router_aux_coef(moe) * (
++                share.detach().float() if additive else 1.0 / ctx.aux_replicas
++            )
+         carried.additive = additive
+         carried.stats.append(stats.detach())
+         carried.weights.append(weight)
+@@ -2608,12 +2614,14 @@ class _PPStageModule(nn.Module):
+                 ctx.aux_losses.append(aux.detach())
+                 if ctx.trainer_aux is not None:
+                     coef, divisor = ctx.trainer_aux
+-                    loss = loss + coef * aux.to(loss.device) / divisor
++                    loss = loss + coef * aux.to(loss.device) / divisor / ctx.aux_replicas
+                 else:
+                     term = _router_aux_coef(moe) * aux.to(loss.device)
+-                    loss = loss + _forward_aux_weighting(
++                    weighted = _forward_aux_weighting(
+                         moe.owner, term, kwargs, ctx.num_items_in_batch
+                     )
++                    # A token share already counts the replicas' tokens; the plain coefficient does not.
++                    loss = loss + (weighted / ctx.aux_replicas if weighted is term else weighted)
+             elif carry:
+                 # Auxiliary loss off: a zero term keeps the received carry in the graph.
+                 loss = loss + 0 * carry[0].sum().to(loss.device)
+@@ -2869,6 +2877,14 @@ class PipelineParallel:
+                 return mesh
+         return None
+ 
++    @property
++    def expert_parallel(self):
++        """How many of the stage's ranks its experts are split over (1: every rank holds them all)."""
++        ep_native = sys.modules.get(f"{__package__}.ep_native")
++        if ep_native is None or not ep_native.is_expert_parallel(self.model):
++            return 1
++        return ep_native._mesh(self.model).size()
++
+     @property
+     def composed(self):
+         """True when the stage spans more ranks than its pp group (dp and / or tp)."""
+@@ -3113,7 +3129,9 @@ class PipelineParallel:
+         self._check_composed()
+         _refuse_media_inputs(kwargs, "step")
+         if self.ctx.moe is not None and (
+-            self.composed or self.dp_mesh is not None or self.tp_mesh is not None
++            (self.composed and self.ddp_mesh is None)
++            or self.dp_mesh is not None
++            or self.tp_mesh is not None
+         ):
+             raise ValueError(_PP_MOE_COMPOSED)
+         if self.parts.adapter is not None and (
+@@ -3178,6 +3196,7 @@ class PipelineParallel:
+         if self._needs_stage_ids():
+             step_kwargs[_STAGE_IDS] = input_ids.to(device)
+         self.ctx.num_items_in_batch = num_items_in_batch
++        self.ctx.aux_replicas = self.ddp_mesh.size() if self.ddp_mesh is not None else 1
+         if scaler is not None and scaler.is_enabled():
+             scaler.scale(
+                 torch.zeros((), device = device)
+@@ -3220,6 +3239,7 @@ class PipelineParallel:
+             total = self._batch_loss(m, device, dp_group)
+         finally:
+             self.ctx.carried_aux = None
++            self.ctx.aux_replicas = 1
+         return total * float(loss_scale) if loss_scale != 1 else total
+ 
+     def _take_fsdp_grads(self):
+@@ -3532,6 +3552,10 @@ class PipelineParallel:
+         grads = []
+         for p in params:
+             full, local, copies = self._grad_copies(p.grad)
++            if (
++                getattr(p, "_unsloth_ep", None) is not None
++            ):  # one expert parallel rank's own experts
++                copies = max(copies // self.expert_parallel, 1)
+             if full is not p.grad:
+                 p.grad = full
+             grads.append(local)
+@@ -3654,6 +3678,9 @@ class PipelineParallel:
+ 
+             full = self.model.state_dict(keep_vars = True)
+             # PEFT >= 0.22 gathers DTensors and drops the tp layout; map each selection back.
++            if self.expert_parallel > 1:
++                from .ep_native import ep_full_adapter_state_dict
++                full.update(ep_full_adapter_state_dict(self.model, adapter = True))
+             raw = {k: v.to_local() if _is_dtensor(v) else v for k, v in full.items()}
+             back = {id(raw[k]): v for k, v in full.items()}
+             layouts = _param_layouts(self.model)
+@@ -3950,7 +3977,7 @@ def apply_pipeline_parallel(
+     moe = _refuse_unsupported(model, parts, text_only = config.text_only)
+     aux_off_route = False
+     # The aux loss is carried on a pp-only mesh only.
+-    composed = dist.is_initialized() and pp != dist.get_world_size()
++    composed = dist.is_initialized() and pp != dist.get_world_size() and not config.replicas
+     if (
+         moe is not None
+         and (schedule not in _PP_MOE_AUX_SCHEDULES or stages_per_rank != 1 or composed)
+diff --git a/unsloth/parallel_capabilities.py b/unsloth/parallel_capabilities.py
+index 95218a8118836aa5653f8eb39de38561ca0fdb33..cb18769a169fbca393aa07be92fa6c1f2e64156a 100644
+--- a/unsloth/parallel_capabilities.py
++++ b/unsloth/parallel_capabilities.py
+@@ -387,12 +387,11 @@ RULES = (
+     ),
+     # Repeats parallel_env.parse_parallel_spec and ep_native.apply_expert_parallel, for the variables set alone.
+     Rule(
+-        "ep x pp",
+-        "expert parallel with pipeline parallel",
+-        lambda q: q.ep > 1 and q.pp > 1,
+-        "expert parallel shards the experts over ranks that each run every layer (models/ep_native.py refuses the "
+-        "composition)",
+-        "ep alone, with tp, with cp or with UNSLOTH_FSDP2=1 (fsdp=1), or drop ep (pp)",
++        "ep x pp x tp / cp / fsdp2",
++        "expert parallel and pipeline parallel with a third axis",
++        lambda q: q.ep > 1 and q.pp > 1 and (q.tp > 1 or q.cp > 1 or q.fsdp2),
++        "a stage's ranks share its experts and are otherwise whole replicas; no run splits the rest of a stage too",
++        "ep with pp, ep with tp, ep with cp, or ep with fsdp=1",
+     ),
+     Rule(
+         "ep x tp x cp / fsdp2",
+@@ -1205,6 +1204,35 @@ def _ep_tp_proof(family, precision):
+     return f"{_EP_TP_WRAPPER}[{family}-{_EP_TP_WRAPPER_CASES[precision]}]"
+ 
+ 
++# Replicas of two stages: dp x pp, and expert parallel inside a stage (ep, replica case ids).
++_EP_PP = "tests/test_ep_x_pp_gloo.py::test_matches_one_process"
++_EP_PP_CASES = {
++    "lora": ("ep2_pp2-attention", "dp2_pp2-attention"),
++    "lora+experts": ("ep2_pp2|ep2_pp2-checkpointing|ep2_dp4_pp2", "dp2_pp2"),
++    "qlora": ("ep2_pp2-4bit", "dp2_pp2-4bit"),
++}
++# Multimodal checkpoints trained on text, with checkpointing.
++_EP_PP_WRAPPER = "tests/test_ep_x_pp_gloo.py::test_multimodal_families_match_one_process"
++_EP_PP_WRAPPER_CASES = {"lora": "attention", "lora+experts": "experts", "qlora": "4bit"}
++_EP_PP_FAMILIES = ("qwen3_moe", "gemma4", "qwen4_exp", "qwen4_moe")
++
++
++_EP_PP_RL_TEST = "tests/test_ep_x_pp_rl_gloo.py::test_grpo_matches_one_process"
++_EP_PP_DPO_TEST = "tests/test_ep_x_pp_rl_gloo.py::test_dpo_matches_one_process"
++_EP_PP_RL = {
++    "lora+experts": {f: f"{f}-float32" for f in ("qwen3_moe", "qwen4_moe", "gemma4")},
++    "qlora": {f: f"{f}-4bit" for f in ("qwen3_moe", "qwen4_moe", "gemma4")},
++}
++
++
++def _ep_pp_proof(family, precision, split):
++    """The run of `family` over two replicas of two stages; split: each stage's ranks share its experts."""
++    if family == "qwen3_moe":
++        return f"{_EP_PP}[{_EP_PP_CASES[precision][0 if split else 1]}]"
++    layout = "ep2_pp2" if split else "dp2_pp2"
++    return f"{_EP_PP_WRAPPER}[{family}-{_EP_PP_WRAPPER_CASES[precision]}-{layout}]"
++
++
+ _PP_DRIVER_MOE = (
+     "tests/test_pp_driver_gloo.py::"
+     "test_pp2_moe_router_loss_of_preference_trainers_matches_one_process"
+@@ -1557,6 +1585,36 @@ def _moe_note(family, precision, aux, mode):
+     return "not run yet"
+ 
+ 
++def _ep_pp_rl_cell(name, two, trainer, proof):
++    match = {**two, "ep": (2,), "dp": (2,), "trainer": (trainer,)}
++    return Cell(name, match, proof, proof, "eager: no compiled region")
++
++
++def _ep_pp_cells(name, match, family, precision, aux):
++    """DDP-style replicas of two stages, their experts whole (ep 1) or split over each stage's ranks."""
++    if precision not in _EP_PP_CASES or family not in _EP_PP_FAMILIES:
++        return []
++    two = {
++        **match,
++        "pp": (2,),
++        "dp": (2, 4),
++        "memory": (*_WITH_UNSLOTH_GC, "unsloth_gc"),
++        "block_swap": (False,),
++    }
++    out = []
++    for ep in (_ONE, (2, 4)):
++        proof = _ep_pp_proof(family, precision, ep != _ONE)
++        where = ", two stages" + (", replicas" if ep == _ONE else ", ep")
++        out.append(Cell(name + where, {**two, "ep": ep}, proof, proof, "eager: no compiled region"))
++    if family in _EP_PP_RL.get(precision, {}) and not aux:  # GRPO forms no router loss
++        proof = f"{_EP_PP_RL_TEST}[{_EP_PP_RL[precision][family]}]"
++        out.append(_ep_pp_rl_cell(name + ", two stages, ep, GRPO", two, "grpo", proof))
++    if family == "qwen3_moe" and precision == "lora+experts":  # DPO adds it by default
++        proof = f"{_EP_PP_DPO_TEST}[{'router-loss' if aux else 'no-router-loss'}]"
++        out.append(_ep_pp_rl_cell(name + ", two stages, ep, DPO", two, "dpo", proof))
++    return out
++
++
+ def _moe_cells():
+     cells = []
+     for family in MOE_FAMILIES:
+@@ -1658,6 +1716,8 @@ def _moe_cells():
+                                         min_torch = BLOCK_COMPILE_TORCH,
+                                     )
+                                 )
++                    if mode == "pp":
++                        cells += _ep_pp_cells(name, match, family, precision, aux)
+                     if (
+                         mode == "cp"
+                         and precision != "full"
+diff --git a/unsloth/parallel_env.py b/unsloth/parallel_env.py
+index 2ff70432c73b9b22cd240d24ee30563c6ab4d2b5..dc9843f11238a67efaac9504de76262a7ff0096e 100644
+--- a/unsloth/parallel_env.py
++++ b/unsloth/parallel_env.py
+@@ -237,15 +237,16 @@ def translate(spec, environ = None):
+         )
+     ep = spec.get("ep", 1)
+     if ep > 1:
+-        # Experts are token-local, so cp shards dispatch like dp rows; with tp every rank keeps E / (ep x tp).
+-        others = [f"{k}={v}" for k, v in sizes.items() if v > 1 and k not in ("cp", "tp")]
+-        if sizes["tp"] > 1:
+-            others += [f"both tp={sizes['tp']} and {o}" for o in _ep_tp_extra(spec, sizes, environ)]
++        # Experts shard over every rank; experts are token-local, so cp shards dispatch like dp rows.
++        # tp: they shard over ep data parallel rows x tp, so every rank keeps E / (ep x tp).
++        # pp: they shard over the ranks of one stage (its data parallel replicas).
++        others = [f"{k}={v}" for k, v in sizes.items() if v > 1 and k not in ("cp", "tp", "pp")]
++        for key in ("tp", "pp"):
++            if sizes[key] > 1:
++                extra = _ep_pair_extra(key, spec, sizes, environ)
++                others += [f"both {key}={sizes[key]} and {o}" for o in extra]
+         if sizes["cp"] > 1 and (spec.get("fsdp") or _legacy_value("fsdp", environ)):
+             others.append(f"both cp={sizes['cp']} and fsdp=1")
+-        current = None if "pp" in spec else _legacy_value("pp", environ)
+-        if current is not None and current != 1:
+-            others.append(f"{_LEGACY['pp']}={environ.get(_LEGACY['pp'])}")
+         if others:
+             raise ValueError(
+                 f'Unsloth: {FLAG}="{given}": expert parallel (ep) cannot be combined with {", ".join(others)} yet.'
+@@ -253,15 +254,18 @@ def translate(spec, environ = None):
+             )
+         # ep ranks share one copy of the experts (replica groups when ep < world).
+         cp = sizes["cp"]  # an exported UNSLOTH_CP_SIZE that disagrees is refused below
+-        tp = sizes["tp"]
+-        dp = spec.get("dp", None if world is None else world // (cp * tp))
++        inner = sizes["tp"] * sizes["pp"]  # not both: refused above
++        dp = spec.get("dp", None if world is None else world // (cp * inner))
+         ranks = None if dp is None else dp * cp
+-        if tp > 1 and world is not None:
+-            if world % tp:
++        for key in ("tp", "pp"):
++            if world is None or sizes[key] == 1:
++                continue
++            if world % sizes[key]:
+                 raise ValueError(
+-                    f'Unsloth: {FLAG}="{given}": tp={tp} must divide the number of ranks (WORLD_SIZE={world}).'
++                    f'Unsloth: {FLAG}="{given}": {key}={sizes[key]} must divide the number of ranks (WORLD_SIZE={world}).'
+                 )
+-            world //= tp  # ep counts data parallel rows of tp ranks
++            # ep counts data parallel rows of tp ranks, or the ranks of one stage.
++            world //= sizes[key]
+         if (world is not None and (world % ep or (ranks is not None and ranks != world))) or (
+             ranks is not None and ranks % ep
+         ):
+@@ -315,29 +319,35 @@ def apply_parallel_env(environ = None):
+     return spec
+ 
+ 
+-def _ep_tp_extra(spec, sizes, environ):
++def _ep_pair_extra(key, spec, sizes, environ):
++    """What a launch with ep and tp, or ep and pp, asks for besides the two."""
+     out = [f"cp={sizes['cp']}"] if sizes["cp"] > 1 else []
++    other = "pp" if key == "tp" else "tp"
++    value = max(sizes[other], _legacy_value(other, environ) or 1)
++    if value > 1:
++        out.append(f"{other}={value}")
+     if spec.get("fsdp") or _legacy_value("fsdp", environ):
+         out.append("fsdp=1")
+     return out
+ 
+ 
+ def refuse_ep_composition(environ = None, source = None):
+-    """ValueError when UNSLOTH_EP_SIZE meets a refused layout, before any model loads; pp does not compose with ep."""
++    """ValueError when UNSLOTH_EP_SIZE meets a refused layout, before any model loads."""
+     environ = os.environ if environ is None else environ
+     ep = _legacy_value("ep", environ)
+     if not isinstance(ep, int) or ep <= 1:
+         return  # ep_native.ep_env_size refuses a non-integer value
+     others = []
+-    if (_legacy_value("pp", environ) or 1) != 1:
+-        others.append(f"{_LEGACY['pp']}={environ.get(_LEGACY['pp'])}")
+-    if (_legacy_value("tp", environ) or 1) != 1:
++    for key in ("tp", "pp"):
++        if (_legacy_value(key, environ) or 1) == 1:
++            continue
+         both = [
+             ("cp", (_legacy_value("cp", environ) or 1) != 1),
+             ("fsdp", _legacy_value("fsdp", environ)),
++            ("pp", key == "tp" and (_legacy_value("pp", environ) or 1) != 1),
+         ]
+         others += [
+-            f"both {_LEGACY['tp']}={environ.get(_LEGACY['tp'])} and {_LEGACY[k]}={environ.get(_LEGACY[k])}"
++            f"both {_LEGACY[key]}={environ.get(_LEGACY[key])} and {_LEGACY[k]}={environ.get(_LEGACY[k])}"
+             for k, on in both
+             if on
+         ]
