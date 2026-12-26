@@ -6036,13 +6036,14 @@ _AS_AUTO_ENV = "UNSLOTH_OWN_VALUES_AS_AUTO"
 
 
 class _LaunchFacts(NamedTuple):
-    """What a launch gives the user, best first, read from the final command line."""
+    """What a launch gives the user, the most important first, read from the final command line."""
 
-    resident: bool
     drafter: bool
+    resident: bool
     expert_cache: bool
     ctx: int
     slots: int
+    draft_depth: int
     kv_bytes: float
     kv_types: tuple[str, str] = ("f16", "f16")
 
@@ -6050,20 +6051,21 @@ class _LaunchFacts(NamedTuple):
     def read(cls, argv: list[str], env: Mapping[str, str], resident: bool) -> "_LaunchFacts":
         cache = _last_flag_value(argv, frozenset({"--moe-cache-mib"}))
         types = _effective_main_cache_types(argv, env)
+        drafter = "draft-" in str(_last_flag_value(argv, frozenset({"--spec-type"})) or "")
+        depth = _last_flag_value(argv, frozenset({"--spec-draft-n-max"})) if drafter else 0
         return cls(
+            drafter = drafter,
             resident = resident,
-            drafter = "draft-" in str(_last_flag_value(argv, frozenset({"--spec-type"})) or ""),
             expert_cache = resident or str(cache or "0") != "0",
             ctx = parse_ctx_override(argv) or 0,
             slots = _extra_args_n_parallel(argv, env) or 1,
+            draft_depth = int(depth or 0),
             kv_bytes = min(_kv_bytes_per_elem(t) for t in types),
             kv_types = types,
         )
 
     def beats(self, other: "_LaunchFacts") -> bool:
-        """At least as good in everything and better in something."""
-        mine, theirs = self[:6], other[:6]
-        return mine != theirs and all(a >= b for a, b in zip(mine, theirs))
+        return self[:7] > other[:7]
 
 
 class _AsAutoPlan(Exception):
@@ -6083,7 +6085,7 @@ class _AsAutoPlan(Exception):
         if (
             (ctx > 0 and auto.ctx != ctx)
             or (kv_type and auto.kv_types != (kv_type, kv_type))
-            or self.own.beats(auto)
+            or (self.own is not None and self.own.beats(auto))
         ):
             raise _AsAutoPlan(self.own, auto = False)
 
@@ -42122,6 +42124,7 @@ class LlamaCppBackend:
         _as_auto_open = _as_auto is None and _own_values_as_auto(intent)
         if _as_auto_trial:
             n_ctx, cache_type_kv = 0, None
+        _kv_named = cache_type_kv
         speculative_type = intent.speculative_type
         spec_draft_n_max = intent.spec_draft_n_max
         tensor_parallel = intent.tensor_parallel
@@ -48036,7 +48039,7 @@ class LlamaCppBackend:
                                                 and not extra_args
                                                 and not _user_named_batch
                                                 and not intent.spec_draft_n_max
-                                                and not intent.cache_type_kv
+                                                and not _kv_named
                                                 and self._is_qwen4_model(model_path)
                                                 and self._n_layers == 41
                                                 and self._n_kv_heads == 2
@@ -49252,6 +49255,7 @@ class LlamaCppBackend:
                                     and self._moe_cache_on_any_spill(model_path)
                                 ),
                                 _pooled_auto_cap or max_available_ctx,
+                                (_as_auto_trial and _as_auto.ctx_cap) or max_available_ctx,
                             )
                         elif _apple_ctx_unmeasured:
                             # Never publish a ceiling below the launched context.
@@ -54014,6 +54018,9 @@ class LlamaCppBackend:
                     )
                 # The Metal context refusal is raised here so the handler above cannot turn it back into the refused launch.
                 if _metal_ctx_refusal:
+                    if _as_auto_open:
+                        # Auto starts some models at this context, the experts partly in the mapped file.
+                        raise _AsAutoPlan()
                     raise RuntimeError(_metal_ctx_refusal)
                 if _metal_too_large_notice:
                     self._prelaunch_load_notice = _metal_too_large_notice
@@ -56838,7 +56845,7 @@ class LlamaCppBackend:
                     and not extra_args
                     and not _user_named_batch
                     and _argv_loads_pinned(cmd, _fit_load_mode_env_view)
-                    and not intent.cache_type_kv
+                    and not _kv_named
                     and not intent.spec_draft_n_max
                     and not launch_mmproj_path
                     and not gguf_lora_path
