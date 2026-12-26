@@ -276,14 +276,22 @@ impl CompressionCancellation {
     }
 }
 
-async fn prepare_checkpoint(
+/// Whether a checkpoint the user did not ask for sends summary requests. In a
+/// small window it comes every few steps, its requests took longer than the
+/// work, and a summary next to the quoted lines did not help.
+fn asks_for_summaries(agent: &Agent) -> bool {
+    !agent.window().is_small()
+}
+
+async fn prepare_checkpoint<'a>(
     snapshot: Arc<SessionProjectionSnapshot>,
     load: Duration,
     terminal_run: TerminalRun,
-    summary: &SummaryRuntime,
+    summary: impl Into<Option<&'a SummaryRuntime>>,
     cancellation: &CompressionCancellation,
     context_window: u64,
 ) -> Result<PreparedCheckpoint> {
+    let summary = summary.into();
     let started = Instant::now();
     let (mut facts, usage, mut timing) =
         CheckpointFacts::from_snapshot(&snapshot, summary, cancellation).await?;
@@ -357,14 +365,15 @@ fn terminal_candidate(
     PreparedCandidate::Ready(Box::new(prepared))
 }
 
-async fn prepare_active_checkpoint(
+async fn prepare_active_checkpoint<'a>(
     snapshot: Arc<SessionProjectionSnapshot>,
-    summary: &SummaryRuntime,
+    summary: impl Into<Option<&'a SummaryRuntime>>,
     cancellation: &CompressionCancellation,
     represented_observation_sequence: Option<u64>,
     cut: ActiveCut,
     context_window: u64,
 ) -> Result<Option<PreparedCheckpoint>> {
+    let summary = summary.into();
     let (mut facts, raw_entries) = recover_checkpoint(&snapshot.projected_entries);
     facts.budget_divisor = checkpoint_budget_divisor(context_window);
     let raw_start = snapshot
@@ -946,7 +955,7 @@ impl HistoryProcessor {
         if preparation.is_some() {
             return Ok(());
         }
-        let summary = Arc::clone(&agent.runtime.summary);
+        let summary = asks_for_summaries(agent).then(|| Arc::clone(&agent.runtime.summary));
         let shutdown = agent.runtime.cancel_token.clone();
         let context_window =
             agent.model_context_window(agent.model.model.as_deref().unwrap_or_default());
@@ -961,7 +970,7 @@ impl HistoryProcessor {
                     snapshot,
                     load,
                     terminal_run,
-                    &summary,
+                    summary.as_deref(),
                     &cancellation,
                     context_window,
                 )
@@ -1168,7 +1177,7 @@ impl HistoryProcessor {
             }
             prepare_active_checkpoint(
                 snapshot,
-                &agent.runtime.summary,
+                asks_for_summaries(agent).then_some(&*agent.runtime.summary),
                 &cancellation,
                 represented_observation_sequence,
                 context.cut,
@@ -1530,7 +1539,8 @@ impl HistoryProcessor {
             snapshot,
             load,
             terminal_run,
-            &agent.runtime.summary,
+            (trigger == SessionCompactionTrigger::Manual || asks_for_summaries(agent))
+                .then_some(&*agent.runtime.summary),
             cancellation,
             context_window,
         )
@@ -2039,11 +2049,12 @@ impl CheckpointFacts {
         )
     }
 
-    async fn from_snapshot(
+    async fn from_snapshot<'a>(
         snapshot: &SessionProjectionSnapshot,
-        summary: &SummaryRuntime,
+        summary: impl Into<Option<&'a SummaryRuntime>>,
         cancellation: &CompressionCancellation,
     ) -> Result<(Self, Usage, CheckpointTiming)> {
+        let summary = summary.into();
         let (mut facts, raw_entries) = recover_checkpoint(&snapshot.projected_entries);
         let (mut usage, summary_jobs) = facts
             .ingest_messages(raw_entries, summary, cancellation)
@@ -2069,21 +2080,22 @@ impl CheckpointFacts {
     /// timeout, or invalid answer the previous narrative remains historical;
     /// deterministic facts and newer user decisions take precedence.
     /// Also returns how long the summary call took, when one was made.
-    async fn roll_conversation_summary(
+    async fn roll_conversation_summary<'a>(
         &mut self,
         dropped: &[ProjectedSessionEntry],
-        summary: &SummaryRuntime,
+        summary: impl Into<Option<&'a SummaryRuntime>>,
         cancellation: &CompressionCancellation,
     ) -> Result<(Usage, Option<Duration>)> {
+        let summary = summary.into();
         let turns: Vec<String> = dropped.iter().filter_map(dropped_turn_text).collect();
         // Trivially small deltas are already captured verbatim by the
         // deterministic task facts; an LLM call would be pure waste, the
         // same character bound short_response applies to tool outputs.
-        if short_turn_delta(&turns) {
+        let Some(summary) = summary.filter(|_| !short_turn_delta(&turns)) else {
             self.narrative_carried_forward |=
                 self.conversation_summary.is_some() && !turns.is_empty();
             return Ok((Usage::default(), None));
-        }
+        };
         cancellation.check()?;
         let prior = format!(
             "{}\nPrevious discoveries:\n{}\nObserved deterministic facts (newer facts take precedence):\n{}",
@@ -2175,12 +2187,13 @@ impl CheckpointFacts {
         Ok((usage, Some(call)))
     }
 
-    async fn ingest_messages(
+    async fn ingest_messages<'a>(
         &mut self,
         entries: &[ProjectedSessionEntry],
-        summary: &SummaryRuntime,
+        summary: impl Into<Option<&'a SummaryRuntime>>,
         cancellation: &CompressionCancellation,
     ) -> Result<(Usage, SummaryJobTiming)> {
+        let summary = summary.into();
         let events = entries
             .iter()
             .filter_map(CheckpointFactEvent::from_entry)
@@ -3123,19 +3136,20 @@ fn summary_eligible(retention: &crate::ToolRetentionFacts) -> bool {
 }
 
 /// Summarizes eligible jobs in order; also returns the slowest job's duration.
-async fn summarize_jobs<T: AsRef<str> + Send>(
-    summary: &SummaryRuntime,
+async fn summarize_jobs<'a, T: AsRef<str> + Send>(
+    summary: impl Into<Option<&'a SummaryRuntime>>,
     jobs: Vec<(T, bool)>,
     timeout: Duration,
     cancellation: &CompressionCancellation,
 ) -> Result<(Vec<(Option<String>, Usage)>, Duration)> {
+    let summary = summary.into();
     let mut pending = Vec::with_capacity(jobs.len());
     for (text, eligible) in jobs {
         let cancellation = cancellation.clone();
         pending.push(async move {
             let started = Instant::now();
             let result = if eligible {
-                summarize_tool_response(Some(summary), text.as_ref(), timeout, &cancellation)
+                summarize_tool_response(summary, text.as_ref(), timeout, &cancellation)
                     .await
                     .map(|(text, usage)| (Some(text), usage))
             } else {
