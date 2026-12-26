@@ -1,0 +1,11 @@
+tests/saving/test_llm_compressor_release_for_transformers.py
+tests/saving/test_llm_compressor_install_pin.py
+tests/saving/test_llm_compressor_install_consent.py
+tests/saving/test_llm_compressor_reinstall_guard.py
+tests/studio/test_llm_compressor_export_consent.py
+tests/test_compressed_export_keeps_lora.py
+tests/saving/test_compressed_export_schemes.py
+tests/test_compressed_export_full_card.py
+tests/test_compressed_export_gpu_release.py
+tests/test_compressed_export_without_card.py
+tests/saving/test_export_dispatch.py
