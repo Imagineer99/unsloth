@@ -33,8 +33,8 @@ pub(crate) use conversation::ThinkingPart;
 #[cfg(test)]
 pub(crate) use conversation::turns_from_messages;
 pub(crate) use conversation::{
-    DirectShellMessageDetails, SubagentAnimationOwner, SubagentToolInput, ToolStartedUpdate,
-    split_plan_blocks,
+    DirectShellMessageDetails, SHOWN_MAX_CHARS, SHOWN_MAX_LINES, SubagentAnimationOwner,
+    SubagentToolInput, ToolStartedUpdate, split_plan_blocks,
 };
 pub use conversation::{
     PlanCard, PluginNoticeRow, ShellTranscript, TextPart, ToolCall, ToolContextVisibility,

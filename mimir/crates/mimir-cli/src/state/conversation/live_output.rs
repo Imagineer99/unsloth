@@ -8,6 +8,40 @@ const MAX_BYTES: usize = 64 * 1024;
 const HEAD_BYTES: usize = MAX_BYTES / 2;
 const TAIL_BYTES: usize = MAX_BYTES - HEAD_BYTES;
 
+/// The most of one output that the expanded view shows.
+pub(crate) const SHOWN_MAX_CHARS: usize = 200_000;
+pub(crate) const SHOWN_MAX_LINES: usize = 2_000;
+/// The status line above the output, which the view takes off.
+const HEADER_LINES: usize = 2;
+const HEADER_CHARS: usize = 1_000;
+
+/// The part of a saved output that can ever be shown. The file holds the rest,
+/// which would stay in memory for the whole session. With terminal sequences the
+/// text is kept whole, as they are taken out before it is measured.
+pub(super) fn shown_part(text: String) -> String {
+    let mut chars = 0_usize;
+    let mut lines = 0_usize;
+    for (index, character) in text.char_indices() {
+        match character {
+            '\n' => lines += 1,
+            '\r' => {}
+            '\t' => chars += 1,
+            _ if character.is_control() => return text,
+            _ => chars += 1,
+        }
+        // One more than fits, so that the view still says it is clipped.
+        if lines > SHOWN_MAX_LINES + HEADER_LINES || chars > SHOWN_MAX_CHARS + HEADER_CHARS {
+            let end = index + character.len_utf8();
+            return if text[end..].contains(['\u{1b}', '\u{9b}']) {
+                text
+            } else {
+                text[..end].to_string()
+            };
+        }
+    }
+    text
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) enum OutputState {
     #[default]
@@ -203,4 +237,27 @@ fn ceil_char_boundary(text: &str, mut index: usize) -> usize {
 
 const fn is_utf8_continuation(byte: u8) -> bool {
     byte & 0b1100_0000 == 0b1000_0000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_can_be_shown_of_a_saved_output_stays_in_memory() {
+        let lines = "Process completed, exit code 0\n".to_string() + &"a fox\n".repeat(30_000);
+        let kept = shown_part(lines.clone());
+        assert!(lines.starts_with(&kept));
+        // The status line, all that is shown, and one more.
+        assert!(kept.lines().count() > SHOWN_MAX_LINES + 1);
+        assert!(kept.len() < lines.len() / 10);
+
+        let long_line = "é".repeat(SHOWN_MAX_CHARS * 3);
+        let kept = shown_part(long_line);
+        assert!((SHOWN_MAX_CHARS + 1..SHOWN_MAX_CHARS * 2).contains(&kept.chars().count()));
+
+        for whole in ["short\n".to_string(), lines + "\u{1b}[0m"] {
+            assert_eq!(shown_part(whole.clone()), whole);
+        }
+    }
 }

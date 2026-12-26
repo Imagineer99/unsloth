@@ -14,8 +14,8 @@ pub(super) const PREVIEW_MAX_CHARS: usize = 600;
 const PREVIEW_MAX_LINES: usize = 40;
 const READ_PREVIEW_MAX_CHARS: usize = 2_000;
 const READ_PREVIEW_MAX_LINES: usize = 12;
-pub(super) const FULL_MAX_CHARS: usize = 200_000;
-pub(super) const FULL_MAX_LINES: usize = 2_000;
+pub(super) const FULL_MAX_CHARS: usize = crate::state::SHOWN_MAX_CHARS;
+pub(super) const FULL_MAX_LINES: usize = crate::state::SHOWN_MAX_LINES;
 
 pub(super) struct DisplayText {
     pub(super) content: String,

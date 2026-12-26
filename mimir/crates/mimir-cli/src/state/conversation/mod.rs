@@ -29,7 +29,8 @@ pub use plan_card::PlanCard;
 pub(crate) use plan_card::split_plan_blocks;
 mod tool_input;
 
-use live_output::OutputState;
+use live_output::{OutputState, shown_part};
+pub(crate) use live_output::{SHOWN_MAX_CHARS, SHOWN_MAX_LINES};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Turn {
@@ -667,7 +668,17 @@ impl ToolCall {
             ToolStatus::Error
         };
         self.provisional_completion = false;
-        self.output.finish(restoration.output);
+        // The other kinds count or show all of it.
+        let saved = restoration.restored_display_source == RestoredToolDisplaySource::RawArtifact
+            && !matches!(
+                tool.presentation.display_kind,
+                ToolDisplayKind::Agent | ToolDisplayKind::FileChange | ToolDisplayKind::Web
+            );
+        self.output.finish(if saved {
+            shown_part(restoration.output)
+        } else {
+            restoration.output
+        });
 
         self.shell_execution = ShellExecutionMetadata::from_details(&tool.details);
         if let Some(shell) = &self.shell_execution
