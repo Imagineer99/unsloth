@@ -406,6 +406,23 @@ def test_trl_normalize_then_sum_anchor_matches_installed_trl():
     assert text.count("reward_k = (grouped - mean_k) / (std_k + 1e-4)\n") == 1
 
 
+@pytest.mark.parametrize("aggregation", ["", "prompt"])
+def test_sum_then_normalize_excludes_flat_decimal_rewards(monkeypatch, aggregation):
+    monkeypatch.setenv("UNSLOTH_GRPO_ZERO_VARIANCE_EXCLUDE", "1")
+    monkeypatch.setenv("UNSLOTH_GRPO_LOSS_AGGREGATION", aggregation)
+    rpf = torch.full((16, 1), 0.3, dtype = torch.float32)
+    rpf[8::2] = 0.3000001
+    mask = torch.ones(16, 3, dtype = torch.long)
+    trainer = _trainer("dapo", mask.sum(1).float())
+    trainer.num_generations = 8
+    trainer.reward_weights = torch.ones(1)
+    trainer.multi_objective_aggregation = "sum_then_normalize"
+    w = sample_weight(trainer, "train", rpf, mask, None, slice(None))
+    assert torch.equal(w[:8], torch.zeros(8))
+    assert torch.equal(w[8:], torch.full((8,), 1 / 24))
+    assert trainer._metrics["train"]["frac_reward_zero_std_excluded"] == [0.5]
+
+
 def test_constant_objective_with_a_missing_reward_is_excluded(monkeypatch):
     # float32 residues of the 6-value and 7-value means must not keep this signal-free group.
     monkeypatch.setenv("UNSLOTH_GRPO_ZERO_VARIANCE_EXCLUDE", "1")
