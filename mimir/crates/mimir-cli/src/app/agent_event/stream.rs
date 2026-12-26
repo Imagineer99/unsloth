@@ -152,5 +152,7 @@ impl App {
                 .append_work_duration_to_latest_assistant(work_duration);
         }
         self.handle_assistant_completion();
+        // A turn streams, stores and folds on several threads, each with an arena of its own.
+        crate::app::release_freed_heap();
     }
 }
