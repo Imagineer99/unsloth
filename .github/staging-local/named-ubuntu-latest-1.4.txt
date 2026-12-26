@@ -1,0 +1,16 @@
+tests/test_safetensors_tool_loop.py
+tests/test_same_content_ends_a_run.py
+tests/test_sandbox_files_and_storage_roots.py
+tests/test_scheduled_task_tools.py
+tests/test_scheduled_tasks.py
+tests/test_search_images.py
+tests/test_skill_mention_semantics.py
+tests/test_studio_tool_loop.py
+tests/test_tool_approval_context_release.py
+tests/test_tool_approval_park_context_usage.py
+tests/test_tool_approvals.py
+tests/test_tool_call_arg_compaction.py
+tests/test_tool_call_budget_default.py
+tests/test_tool_loop_controller.py
+tests/test_tool_loop_exception_contracts.py
+tests/test_turn_record.py

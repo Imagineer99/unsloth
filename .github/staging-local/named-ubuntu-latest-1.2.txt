@@ -1,0 +1,16 @@
+tests/test_claw_studio.py
+tests/test_claw_telegram_client.py
+tests/test_claw_telegram_format.py
+tests/test_compaction_boundary_gate.py
+tests/test_compaction_handoff.py
+tests/test_compaction_transcript.py
+tests/test_conversation_archive.py
+tests/test_conversation_archive_seat_match.py
+tests/test_conversation_recall_injection.py
+tests/test_conversation_recall_session.py
+tests/test_device_sync_settings.py
+tests/test_external_auto_compaction.py
+tests/test_external_conversation_archive.py
+tests/test_external_tool_loop_compaction.py
+tests/test_learned_memory.py
+tests/test_library_routes.py
