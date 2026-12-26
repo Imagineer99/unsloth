@@ -1,0 +1,5 @@
+tests/
+--ignore-glob=tests/*/*
+--ignore-glob=tests/*_test.py
+--ignore-glob=tests/test_[!a-d]*.py
+--ignore-glob=tests/test_diffusion*.py

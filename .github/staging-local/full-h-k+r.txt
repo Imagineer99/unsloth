@@ -1,0 +1,4 @@
+tests/
+--ignore-glob=tests/*/*
+--ignore-glob=tests/*_test.py
+--ignore-glob=tests/test_[!h-kr]*.py

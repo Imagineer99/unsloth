@@ -1,0 +1,12 @@
+tests/
+--ignore-glob=tests/*/*
+--ignore-glob=tests/*_test.py
+--ignore-glob=tests/test_[!de-g]*.py
+--ignore-glob=tests/test_d[!i]*.py
+--ignore-glob=tests/test_di[!f]*.py
+--ignore-glob=tests/test_dif[!f]*.py
+--ignore-glob=tests/test_diff[!u]*.py
+--ignore-glob=tests/test_diffu[!s]*.py
+--ignore-glob=tests/test_diffus[!i]*.py
+--ignore-glob=tests/test_diffusi[!o]*.py
+--ignore-glob=tests/test_diffusio[!n]*.py
