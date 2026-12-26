@@ -6032,6 +6032,126 @@ def _plan_again_on_one_card(load: Callable):
     return wrapped
 
 
+_AS_AUTO_ENV = "UNSLOTH_OWN_VALUES_AS_AUTO"
+
+
+class _LaunchFacts(NamedTuple):
+    """What a launch gives the user, best first, read from the final command line."""
+
+    resident: bool
+    drafter: bool
+    expert_cache: bool
+    ctx: int
+    slots: int
+    kv_bytes: float
+    kv_types: tuple[str, str] = ("f16", "f16")
+
+    @classmethod
+    def read(cls, argv: list[str], env: Mapping[str, str], resident: bool) -> "_LaunchFacts":
+        cache = _last_flag_value(argv, frozenset({"--moe-cache-mib"}))
+        types = _effective_main_cache_types(argv, env)
+        return cls(
+            resident = resident,
+            drafter = "draft-" in str(_last_flag_value(argv, frozenset({"--spec-type"})) or ""),
+            expert_cache = resident or str(cache or "0") != "0",
+            ctx = parse_ctx_override(argv) or 0,
+            slots = _extra_args_n_parallel(argv, env) or 1,
+            kv_bytes = min(_kv_bytes_per_elem(t) for t in types),
+            kv_types = types,
+        )
+
+    def beats(self, other: "_LaunchFacts") -> bool:
+        """At least as good in everything and better in something."""
+        mine, theirs = self[:6], other[:6]
+        return mine != theirs and all(a >= b for a, b in zip(mine, theirs))
+
+
+class _AsAutoPlan(Exception):
+    """Plan again with the context and K/V type the user set left to Auto, whose launch is used only if it has exactly
+    these values. ``ctx_cap``: Auto may not go above it. ``auto`` False: plan with the user's values, for good."""
+
+    def __init__(self, own: Optional[_LaunchFacts] = None, auto: bool = True, ctx_cap: int = 0):
+        super().__init__(auto, ctx_cap)
+        self.own = own
+        self.auto = auto
+        self.ctx_cap = ctx_cap
+
+    def settle(self, auto: _LaunchFacts, ctx: int, kv_type: Optional[str]) -> None:
+        """Returns if ``auto`` is to be started."""
+        if ctx > 0 and auto.ctx > ctx and not self.ctx_cap:
+            raise _AsAutoPlan(self.own, ctx_cap = ctx)
+        if (
+            (ctx > 0 and auto.ctx != ctx)
+            or (kv_type and auto.kv_types != (kv_type, kv_type))
+            or self.own.beats(auto)
+        ):
+            raise _AsAutoPlan(self.own, auto = False)
+
+
+_AS_AUTO_PLAN = threading.local()
+
+
+def _own_values_as_auto(intent: GgufLoadIntent, env: Optional[Mapping[str, str]] = None) -> bool:
+    """Whether the user set a context or K/V type that Auto could have chosen itself."""
+    value = (os.environ if env is None else env).get(_AS_AUTO_ENV)
+    if str(value or "").strip().lower() in ("0", "off", "false", "no"):
+        return False
+    return bool(
+        (int(intent.n_ctx or 0) > 0 or _requested_kv_type(intent.cache_type_kv))
+        and intent.gpu_memory_mode == "auto"
+        and not intent.cpu_fallback
+        and not getattr(_AUTO_RECOVERY_LOAD, "active", False)
+        # Extra arguments come last and win over any plan.
+        and not _extra_args_set_any_flag(
+            intent.extra_args, _CTX_OVERRIDE_FLAGS | _CACHE_TYPE_K_FLAGS | _CACHE_TYPE_V_FLAGS
+        )
+    )
+
+
+def _plan_again_as_auto(load: Callable):
+    """A context or K/V type equal to Auto's own must not start a worse launch than Auto."""
+
+    @functools.wraps(load)
+    def wrapped(
+        self,
+        intent: GgufLoadIntent,
+        load_cancel_event: Optional[threading.Event] = None,
+    ):
+        if not _own_values_as_auto(intent):
+            return load(self, intent, load_cancel_event = load_cancel_event)
+
+        def _cancelled() -> bool:
+            return self._cancel_event.is_set() or bool(
+                load_cancel_event is not None and load_cancel_event.is_set()
+            )
+
+        with self._serial_load_lock:
+            try:
+                while True:
+                    plan = getattr(_AS_AUTO_PLAN, "plan", None)
+                    trial = plan is not None and plan.auto
+                    try:
+                        loaded = load(self, intent, load_cancel_event = load_cancel_event)
+                        if loaded or not trial or _cancelled():
+                            return loaded
+                        again = _AsAutoPlan(plan.own, auto = False)
+                    except _AsAutoPlan as exc:
+                        again = exc
+                    except Exception as exc:
+                        if not trial or _cancelled():
+                            raise
+                        logger.info("Auto's launch for these values did not start: %s", exc)
+                        again = _AsAutoPlan(plan.own, auto = False)
+                    if _cancelled():
+                        logger.info("Load cancelled while Studio compared the plan with Auto's")
+                        return False
+                    _AS_AUTO_PLAN.plan = again
+            finally:
+                _AS_AUTO_PLAN.plan = None
+
+    return wrapped
+
+
 class _InklingMaskPlan(Exception):
     """Plan again without _inkling2_one_slot_causal: only an expert cache on pinned experts pays for it."""
 
@@ -41924,6 +42044,7 @@ class LlamaCppBackend:
     @_with_gguf_load_marker
     @holds_inference
     @_retry_failed_auto_tensor_split
+    @_plan_again_as_auto
     @_plan_again_with_inkling_mask
     @_plan_again_with_table_in_ram
     @_plan_again_without_unused_head
@@ -41995,6 +42116,12 @@ class LlamaCppBackend:
         _replan_for_cpu = False
         chat_template_override = intent.chat_template_override
         cache_type_kv = intent.cache_type_kv
+        _as_auto = getattr(_AS_AUTO_PLAN, "plan", None)
+        _as_auto_trial = _as_auto is not None and _as_auto.auto
+        # The user's own plan is known only at the start; Auto's is worth a look if it lacks something.
+        _as_auto_open = _as_auto is None and _own_values_as_auto(intent)
+        if _as_auto_trial:
+            n_ctx, cache_type_kv = 0, None
         speculative_type = intent.speculative_type
         spec_draft_n_max = intent.spec_draft_n_max
         tensor_parallel = intent.tensor_parallel
@@ -42788,6 +42915,8 @@ class LlamaCppBackend:
                     replace(intent, hf_token = None, force_reload = False, verified_gguf = None),
                     _vram_frac,
                     _model_memory_settings_or_none(),
+                    # A failed try of Auto's launch says nothing about the user's own.
+                    *(("as_auto",) if _as_auto_trial else ()),
                 )
             )
             if intent.force_reload:
@@ -44409,6 +44538,8 @@ class LlamaCppBackend:
                         _oom_ctx_cap = (
                             min(_oom_ctx_cap, _apu_ctx_cap) if _oom_ctx_cap else _apu_ctx_cap
                         )
+                    if _as_auto_trial and _as_auto.ctx_cap:
+                        _oom_ctx_cap = min(_oom_ctx_cap or _as_auto.ctx_cap, _as_auto.ctx_cap)
                     if _oom_ctx_cap:
                         effective_ctx = (
                             min(effective_ctx, _oom_ctx_cap) if effective_ctx > 0 else _oom_ctx_cap
@@ -54823,11 +54954,10 @@ class LlamaCppBackend:
                     if not _extra_args_set_any_flag(extra_args, _CACHE_TYPE_V_FLAGS):
                         cmd.extend(["--cache-type-v", cache_type_kv])
                     # Store the requested type, not a stepped or extras one: a client saving that back would pin Auto.
-                    self._cache_type_kv = (
-                        _requested_kv if _requested_kv in _valid_cache_types else None
-                    )
+                    _kv_asked = _requested_kv_type(intent.cache_type_kv)
+                    self._cache_type_kv = _kv_asked if _kv_asked in _valid_cache_types else None
                     self._effective_cache_type_kv = cache_type_kv
-                    self._cache_type_kv_auto_stepped = _kv_step_chosen is not None
+                    self._cache_type_kv_auto_stepped = _kv_step_chosen is not None and not _kv_asked
                     if _kv_step_chosen is not None and explicit_ctx:
                         _kv_step_note = (
                             f"The {requested_ctx:,}-token context does not fit with an f16 KV "
@@ -57791,7 +57921,7 @@ class LlamaCppBackend:
 
                 # Studio's own context (Auto, or filled in by the UI from the model), never a typed one.
                 _studio_chose_ctx = ctx_override is None and (
-                    requested_ctx <= 0
+                    (requested_ctx <= 0 and int(intent.n_ctx or 0) <= 0)
                     or bool(getattr(intent, "max_seq_length_auto_derived", False))
                 )
 
@@ -57931,6 +58061,9 @@ class LlamaCppBackend:
                         + bool(_cuda_fit_raise_mib)
                         + int(_plain_window or bool(_long_ctx))
                     ):
+                        if _as_auto_trial and (label or _spawn_attempt):
+                            # Retries of an Auto launch may change the context, which here is the user's.
+                            raise _AsAutoPlan(_as_auto.own, auto = False)
                         if _spawn_attempt:
                             run_cmd = self._drop_managed_lazy_mode(run_cmd, "startup")
                         # Drops an orphan Popen a concurrent load may have stored before we overwrite it (#5161).
@@ -59048,6 +59181,33 @@ class LlamaCppBackend:
                         _attempt_env = (
                             _kv_lend_logits_env(_spawn_argv, _attempt_env) or _attempt_env
                         )
+                        if (_as_auto_trial or _as_auto_open) and not label and not _spawn_attempt:
+                            _facts = _LaunchFacts.read(_spawn_argv, _attempt_env, not use_fit)
+                            try:
+                                if _as_auto_trial:
+                                    _as_auto.settle(
+                                        _facts,
+                                        int(intent.n_ctx or 0),
+                                        _requested_kv_type(intent.cache_type_kv),
+                                    )
+                                    logger.info(
+                                        "The context and K/V type you set are what Auto plans here: using "
+                                        "Auto's launch (%s=0 plans them on their own).",
+                                        _AS_AUTO_ENV,
+                                    )
+                                elif (
+                                    use_fit
+                                    or not int(intent.n_ctx or 0)
+                                    or self._spec_fallback_reason
+                                    or _facts.slots < int(intent.n_parallel or 1)
+                                ):
+                                    raise _AsAutoPlan(_facts)
+                            except _AsAutoPlan:
+                                self._close_attempt_log()
+                                if self._llama_log_path is not None:
+                                    with contextlib.suppress(OSError):
+                                        os.unlink(self._llama_log_path)
+                                raise
                         logger.info(
                             f"Starting llama-server: {' '.join(self._redacted_cmd_for_log(_spawn_argv))}"
                         )
@@ -61395,8 +61555,12 @@ class LlamaCppBackend:
                         and self._effective_cache_type_kv is not None
                     )
                 # Launch rewrites can reset quantized V to f16; the matcher needs the requested pair or rejects repeat loads.
-                self._requested_cache_types = _planned_cache_pair
-                self._requested_cache_type_kv = _requested_kv
+                self._requested_cache_types = (
+                    _planned_main_cache_types(intent.cache_type_kv, extra_args)
+                    if _as_auto_trial
+                    else _planned_cache_pair
+                )
+                self._requested_cache_type_kv = _requested_kv_type(intent.cache_type_kv)
                 self._slot_ctx_checkpoints = effective_ctx_checkpoints_for_caps(
                     server_caps, _last_spawn_cmd, None, env = env
                 )
@@ -61463,7 +61627,7 @@ class LlamaCppBackend:
                     )
                     self._extra_args_source = (model_identifier, hf_variant)
                 # A re-fit replay records what launched, which is what the client replays next.
-                self._requested_n_ctx = int(effective_ctx if _replayed_ctx_refit else n_ctx)
+                self._requested_n_ctx = int(effective_ctx if _replayed_ctx_refit else intent.n_ctx)
                 # Local n_parallel may have been reduced above; the snapshot has the ask.
                 self._requested_n_parallel = max(1, int(intent.n_parallel))
                 self._slots_cut_for_drafter = (
