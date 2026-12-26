@@ -57,6 +57,8 @@ const TOOL_SUMMARY_TIMEOUT: Duration = Duration::from_secs(30);
 const PREPARATION_NOTICE_DELAY: Duration = Duration::from_millis(300);
 const TOOL_SUMMARY_MAX_CHARS: usize = 2_000;
 const TASK_SECTION_CHARS: usize = 40_000;
+/// What is left of an older request that does not fit any more.
+const SHORT_REQUEST_CHARS: usize = 200;
 
 // Keeps one verbose task record from crowding out more recent actionable tasks.
 const TASK_RECORD_CHARS: usize = 4_000;
@@ -2909,11 +2911,18 @@ fn push_task_section(
             }
             record = line(&task);
         }
-        let needed = used.saturating_add(line_chars(&record));
-        if needed <= request_room {
-            used = needed;
-            lines.push(record);
+        if used.saturating_add(line_chars(&record)) > request_room {
+            task.follow_ups.clear();
+            task.request = bounded(&task.request, SHORT_REQUEST_CHARS);
+            record = line(&task);
         }
+        used = used.saturating_add(line_chars(&record));
+        if used > request_room {
+            // An older request must not stand where a newer one, which may
+            // correct it, is gone.
+            break;
+        }
+        lines.push(record);
     }
     lines.reverse();
     lines.extend(newest);
@@ -5695,7 +5704,7 @@ mod tests {
     #[test]
     fn previous_tasks_keep_newest_records_in_chronological_order_under_pressure() {
         let facts = CheckpointFacts {
-            tasks: (0..20)
+            tasks: (0..400)
                 .map(|index| TaskFact {
                     request: format!("task-{index}-{}", "x".repeat(TASK_RECORD_CHARS)),
                     follow_ups: Vec::new(),
@@ -5706,18 +5715,18 @@ mod tests {
         };
         let recovered =
             CheckpointFacts::recover(&facts.render(SessionCompactionTrigger::Automatic));
-        assert!(recovered.tasks.len() < 20);
+        assert!(recovered.tasks.len() < 400);
         assert!(
             !recovered
                 .tasks
                 .iter()
-                .any(|task| task.request.starts_with("task-0"))
+                .any(|task| task.request.starts_with("task-0-"))
         );
         assert!(
             recovered
                 .tasks
                 .last()
-                .is_some_and(|task| task.request.starts_with("task-19"))
+                .is_some_and(|task| task.request.starts_with("task-399-"))
         );
         let indexes = recovered
             .tasks
@@ -6036,6 +6045,34 @@ mod tests {
             assert_eq!(facts.tasks[0].request, "The deadline is 10 May.");
             assert!(facts.tasks[18].outcome.is_some(), "{window}");
         }
+    }
+
+    #[test]
+    fn a_long_request_is_shortened_and_no_older_one_stands_without_the_newer() {
+        let tasks = |sizes: &[usize]| {
+            let task = |(index, size): (usize, &usize)| TaskFact {
+                request: format!("Request {index} {}", "x".repeat(*size)),
+                follow_ups: Vec::new(),
+                outcome: None,
+            };
+            let facts = CheckpointFacts {
+                tasks: sizes.iter().enumerate().map(task).collect(),
+                budget_divisor: checkpoint_budget_divisor(8_192),
+                ..CheckpointFacts::default()
+            };
+            CheckpointFacts::recover(
+                &facts.render_for(SessionCompactionTrigger::Automatic, CheckpointKind::Active),
+            )
+            .tasks
+        };
+        let kept = tasks(&[10, 3_500, 3_500, 10]);
+        assert_eq!(kept.len(), 4);
+        assert!(kept[1].request.starts_with("Request 1 x"));
+        assert!(kept[1].request.len() < 300);
+
+        let kept = tasks(&[[10].as_slice(), &[300; 40]].concat());
+        assert!((10..40).contains(&kept.len()));
+        assert!(!kept[0].request.starts_with("Request 0"));
     }
 
     /// Three questions wait behind a checkpoint made while the third runs. The
