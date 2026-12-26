@@ -1,0 +1,12 @@
+tests/version_compat/test_grpo_importance_sampling_level_at_the_floor.py
+tests/version_compat/test_grpo_left_pad_probe_at_the_floor.py
+tests/version_compat/test_grpo_protected_tokens_guard.py
+tests/version_compat/test_orpo_cpo_long_rows.py
+tests/version_compat/test_sft_end_of_turn_eos_trainer.py
+tests/version_compat/test_trl_experimental_trainers_patched.py
+tests/version_compat/test_trl_fake_train_cpu.py
+tests/version_compat/test_trl_grpo_fake_run.py
+tests/version_compat/test_trl_grpo_pinned_symbols.py
+tests/version_compat/test_trl_padding_free_max_length.py
+tests/version_compat/test_trl_vllm_colocate_weight_sync.py
+tests/version_compat/test_trl_vllm_generation_lora_patch.py
