@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+
+import assert from "node:assert/strict";
+import { stripTypeScriptTypes } from "node:module";
+import test from "node:test";
+
+import {
+  changeSplit,
+  focusPane,
+  mainThreadId,
+  retainSavedDraft,
+  useChatSplitStore,
+} from "../src/features/chat/stores/chat-split-store.ts";
+import {
+  isRunStarting,
+  releasePreStreamRunReservation,
+  reservePreStreamRun,
+} from "../src/features/chat/utils/pre-stream-run-reservation.ts";
+import { readSrc } from "./helpers/kit.ts";
+
+const chat = (threadId: string) => ({
+  threadId,
+  projectId: null,
+  title: threadId,
+});
+
+function runtime(active: string | null) {
+  useChatSplitStore.setState(useChatSplitStore.getInitialState());
+  return {
+    activeThreadId: active,
+    runningByThreadId: {} as Record<string, boolean>,
+    setActiveThreadId(id: string | null) {
+      this.activeThreadId = id;
+    },
+  };
+}
+
+test("focus changes the settings owner but not the route or a materialized draft", () => {
+  for (const id of [null, "A", "__LOCALID_saved"]) {
+    const store = runtime(id);
+    if (id) assert.equal(changeSplit(store, chat(id)), false);
+    assert.ok(changeSplit(store, chat("B")));
+    focusPane(store, true);
+    focusPane(store, true);
+    assert.equal(store.activeThreadId, "B");
+    assert.equal(
+      mainThreadId(store.activeThreadId, useChatSplitStore.getState()),
+      id,
+    );
+    if (id) assert.equal(changeSplit(store, chat(id)), false);
+    assert.ok(changeSplit(store, chat("C")));
+    assert.equal(store.activeThreadId, id);
+    focusPane(store, true);
+    assert.ok(changeSplit(store, null));
+    assert.equal(store.activeThreadId, id);
+  }
+});
+
+test("saving a draft while the split owns focus updates only the return address", () => {
+  const store = runtime(null);
+  changeSplit(store, chat("B"));
+  focusPane(store, true);
+  retainSavedDraft(store.activeThreadId, "A");
+  retainSavedDraft(store.activeThreadId, "late");
+  assert.equal(store.activeThreadId, "B");
+  assert.equal(mainThreadId("B", useChatSplitStore.getState()), "A");
+  focusPane(store, false);
+  assert.equal(store.activeThreadId, "A");
+});
+
+test("leaving the split does not undo a newer navigation", () => {
+  const store = runtime("A");
+  changeSplit(store, chat("B"));
+  focusPane(store, true);
+  store.setActiveThreadId("C");
+  focusPane(store, false);
+  assert.equal(store.activeThreadId, "C");
+  assert.equal(useChatSplitStore.getState().returnTo, undefined);
+});
+
+test("the first send owns its settings until the draft gets a saved ID", () => {
+  const token = reservePreStreamRun(["local"], { usesLocalModel: false });
+  assert.ok(token);
+  try {
+    assert.ok(isRunStarting(null));
+    assert.ok(isRunStarting("local"));
+    assert.ok(!isRunStarting("other"));
+  } finally {
+    releasePreStreamRunReservation(token);
+  }
+  assert.ok(!isRunStarting(null));
+});
+
+test("a pending send or live reply blocks both close and replacement", () => {
+  const store = runtime("A");
+  changeSplit(store, chat("B"));
+  const token = reservePreStreamRun(["B"]);
+  assert.ok(token);
+  try {
+    for (const next of [null, chat("C")])
+      assert.equal(changeSplit(store, next), false);
+  } finally {
+    releasePreStreamRunReservation(token);
+  }
+  useChatSplitStore.setState({ runtimeRunning: true });
+  for (const next of [null, chat("C")])
+    assert.equal(changeSplit(store, next), false);
+  useChatSplitStore.setState({ runtimeRunning: false });
+  store.runningByThreadId.B = true;
+  for (const next of [null, chat("C")])
+    assert.equal(changeSplit(store, next), false);
+  assert.equal(useChatSplitStore.getState().split?.threadId, "B");
+  store.runningByThreadId.B = false;
+  assert.ok(changeSplit(store, null));
+});
+
+test("the split uses its own thread and leaves global syncs to the main runtime", () => {
+  const provider = readSrc("features/chat/runtime-provider.tsx");
+  assert.match(
+    provider,
+    /!splitPane && \(\s*<>[\s\S]*?<ThreadScopedSettingsSync[\s\S]*?<ThreadContextUsageRecount[\s\S]*?<\/>/,
+  );
+  const pane = readSrc("features/chat/split-chat-pane.tsx");
+  assert.doesNotMatch(pane, /useNativeFileDrop/);
+  assert.match(pane, /NativeAttachmentTargetContext\.Provider value=\{\{ key: chatKeyOfThread\(threadId\), threadId \}\}/);
+  assert.match(
+    provider,
+    /splitPane \? backgroundRuns : splitThreads[\s\S]*?registerRecoveredRunStop\(id, \(\) => source\.cancelRun\(\)\)[\s\S]*?local\.import\(source\.export\(\)\)[\s\S]*?source\.subscribe\(mirror\)/,
+  );
+  const thread = readSrc("components/assistant-ui/thread.tsx");
+  assert.match(thread, /overlayRef\.current\?\.closest\("\.aui-thread-root"\)/);
+  assert.match(pane, /splitPane=\{true\}/);
+  assert.match(pane, /targetThreadId=\{split.threadId\}/);
+  assert.match(pane, /syncActiveThreadId=\{false\}/);
+  assert.match(provider, /backgroundedRef.current = passive;/);
+  assert.match(provider, /backgrounded=\{passive\}/);
+});
+
+test("the focused provider owns the browser context and the only open picker", () => {
+  const page = readSrc("features/chat/chat-page.tsx");
+  assert.match(page, /!splitFocused && contextMeter/);
+  assert.match(page, /<SplitChatPane [^>]+>[^]*?\{splitFocused && contextMeter\}/);
+  assert.match(page, /!splitFocused && <WorkspaceBridges \/>/);
+  assert.match(page, /function SplitBrowserHost\(\)[^]*?return active \? <><ChatFilesBridge \/><WorkspaceBridges \/>/);
+  assert.match(page, /composerPickerSource = splitFocused \? passivePicker : focusedPicker/);
+  assert.match(page, /value=\{splitFocused \? focusedPicker : passivePicker\}/);
+});
+
+test("bulk history updates close an archived pane but stale reads cannot replace a newer row", async () => {
+  const store = runtime("A");
+  const split = chat("B");
+  changeSplit(store, split);
+  const pane = readSrc("features/chat/split-chat-pane.tsx");
+  const body = pane.slice(pane.indexOf("const close ="), pane.indexOf("const unwatch ="));
+  let reads = 0;
+  const update = new Function(
+    "split", "useChatSplitStore", "useChatRuntimeStore", "changeSplit", "getStoredChatThreadReadResult",
+    `const setPendingClose = () => {}; const {threadId, title} = split; const subscribeChatHistoryUpdated = fn => fn; ${body} return stop;`,
+  )(split, useChatSplitStore, { getState: () => store }, changeSplit, async () => {
+    reads++;
+    return { thread: { id: "B", archived: true } };
+  });
+  await update({ coalesce: true });
+  assert.equal(reads, 0);
+  const stale = update({});
+  await update({ thread: { id: "B", title: "Renamed" } });
+  await stale;
+  assert.equal(useChatSplitStore.getState().split?.title, "Renamed");
+  await update({});
+  assert.equal(useChatSplitStore.getState().split, null);
+});
+
+test("opening the second pane never replaces the base wrapper", () => {
+  const page = readSrc("features/chat/chat-page.tsx");
+  assert.match(page, /data-chat-split-root=""[\s\S]{0,200}: "contents"/);
+  assert.doesNotMatch(
+    page,
+    /\{splitShown \? \(\s*<div[^>]*data-chat-split-root/,
+  );
+});
+
+test("only the owning pane watches the project panel's pending attachment", () => {
+  const thread = readSrc("components/assistant-ui/thread.tsx");
+  const body = thread.slice(thread.indexOf("function useFileLoadKey"), thread.indexOf("export const Thread:"));
+  const store = runtime("A");
+  changeSplit(store, chat("B"));
+  focusPane(store, true);
+  const key = new Function(
+    "useChatSplitStore", "useBrowserStore", "chatKeyOfThread",
+    stripTypeScriptTypes(body) + ";return useFileLoadKey;",
+  )((select: Function) => select(useChatSplitStore.getState()),
+    (select: Function) => select({ chat: "single:B" }), (id: string) => "single:" + id);
+  assert.deepEqual([key("A"), key("B")], ["single:A", "single:B"]);
+});
+
+test("a pane waiting for focus cannot send with the outgoing settings", () => {
+  const thread = readSrc("components/assistant-ui/thread.tsx");
+  assert.match(thread, /onResumeClick=\{settingsBlocked \? undefined : resumeQueue\}/);
+  assert.match(thread, /<PromptQueueStack [^>]*blocked=\{settingsBlocked\}/);
+  assert.match(thread, /const inactivePane = splitOpen && !chatActive/);
+  assert.match(thread, /const settingsBlocked = inactivePane \|\| \(splitOpen && threadScopedSettingsPending\)/);
+  assert.match(thread, /const handleSubmit = useCallback\([^]*?if \(inactivePane\) \{\s*event\.preventDefault\(\);[^}]*return;/);
+  assert.match(thread, /if \(inactivePane \|\| hasPendingAttachments\) return;/);
+});
+
+test("split project picks and research panels stay with the visible thread", () => {
+  const thread = readSrc("components/assistant-ui/thread.tsx");
+  assert.match(thread, /const projectId = useChatProjectScope\(\);[\s\S]*usePlusProjectFiles\(search, projectId\)[\s\S]*pickProjectFile\(projectId, fileLoadKey, path,/);
+  const page = readSrc("features/chat/chat-page.tsx");
+  assert.match(page, /openRun\.threadId !== splitThreadId/);
+  assert.match(page, /s\.sessions\[s\.openRunId\]\?\.run\.threadId === splitThreadId[\s\S]*?<ResearchActivitySheet\s+runId=\{splitResearchRun\}/);
+});
+
+test("a tool answer cannot submit the other thread's visible form", () => {
+  const source = readSrc("components/assistant-ui/tool-ui-ask-user.tsx");
+  const fn = source.slice(source.indexOf("function visibleComposerForm"), source.indexOf("const AskUserToolUIImpl"));
+  const form = () => ({ offsetParent: {}, closest: () => null });
+  const main = form();
+  const split = form();
+  const lookup = new Function("document", stripTypeScriptTypes(fn) + "; return visibleComposerForm;")({
+    querySelectorAll: () => [main, split],
+  });
+  assert.equal(lookup({ closest: () => ({ querySelectorAll: () => [split] }) }), split);
+  assert.equal(lookup({ closest: () => ({ querySelectorAll: () => [] }) }), undefined);
+});
