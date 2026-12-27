@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 from storage.studio_db import get_connection, is_sqlite_busy_error
+from storage.token_usage_ledger import commit_usage, insert_session, queue_usage
 from utils.account_context import AccountContext, current_account, run_as
 
 
@@ -48,6 +49,7 @@ class ApiUsageReceipt:
     created_at: int
     kind: str = "request"
     via_api_key: bool = True
+    metered: bool = False
 
 
 def _valid_token_count(value: object) -> bool:
@@ -107,6 +109,8 @@ def _insert_api_usage(receipt: ApiUsageReceipt) -> bool:
 
     conn = get_connection(busy_timeout_seconds = _WRITE_BUSY_TIMEOUT_SECONDS)
     try:
+        if not receipt.via_api_key:
+            return insert_session(conn, receipt)
         cursor = conn.execute(
             """
             INSERT OR IGNORE INTO api_usage_events
@@ -126,14 +130,13 @@ def _insert_api_usage(receipt: ApiUsageReceipt) -> bool:
                 receipt.created_at,
             ),
         )
-        conn.commit()
-        return cursor.rowcount == 1
+        return commit_usage(conn, receipt, cursor)
     finally:
         conn.close()
 
 
 def record_api_usage(receipt: ApiUsageReceipt) -> bool:
-    if receipt.kind != "request" or receipt.via_api_key is not True:
+    if receipt.kind != "request" or not (receipt.via_api_key or receipt.metered):
         return False
     counts = (receipt.prompt_tokens, receipt.completion_tokens, receipt.total_tokens)
     if not all(_valid_token_count(value) for value in counts) or not any(counts):
@@ -155,7 +158,7 @@ def record_api_usage(receipt: ApiUsageReceipt) -> bool:
                 raise
             _sleep_after_busy(min(0.01 * (2**attempt), _WORKER_BUSY_RETRY_SECONDS))
 
-    if inserted:
+    if inserted and receipt.via_api_key:
         # Lazy import keeps profile aggregation out of schema startup.
         from storage.profile_stats_db import invalidate_profile_stats_cache
         invalidate_profile_stats_cache()
@@ -188,6 +191,8 @@ class ApiUsageWriter:
         with self._state_lock:
             if self._stopped:
                 return False
+            if (receipt.metered or receipt.via_api_key) and receipt.total_tokens:
+                queue_usage(receipt)
             self._queue.put_nowait(_QueuedReceipt(current_account(), receipt))
             return True
 
