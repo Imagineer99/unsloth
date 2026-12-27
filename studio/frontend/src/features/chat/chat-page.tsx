@@ -109,6 +109,7 @@ import {
   useNativeModelDrop,
   useNativePathLeasesSupported,
 } from "@/features/native-intents";
+import { nativeDropElementAt } from "@/features/native-intents/native-drop-targets";
 import { useMarkChatCompare } from "@/features/chat-background";
 import { isNpuModelId } from "@/features/npu";
 import { GuidedTour, useGuidedTourController } from "@/features/tour";
@@ -351,6 +352,7 @@ import {
   resolvePreserveThinkingOnLoad,
   takeEffortDisplacedByPin,
   useChatRuntimeStore,
+  deferWhileThreadSettingsLoad,
 } from "./stores/chat-runtime-store";
 import {
   cancelContextBreakdownRefresh,
@@ -396,7 +398,7 @@ import {
 } from "./utils/chat-history-storage";
 import { isCoalescedHistoryEvent } from "./utils/chat-history-revision";
 import { isQueryDraftId, returnDraftFromMemory, takeDraftIntoMemory } from "./utils/composer-draft";
-import { hasPreStreamRunReservation } from "./utils/pre-stream-run-reservation";
+import { hasPreStreamRunReservation, isRunStarting, subscribePreStreamRunReservations } from "./utils/pre-stream-run-reservation";
 import { persistChatModelSelection } from "./utils/chat-model-selection-persistence";
 import { carryDraftToNewChat, settleCarriedDraft } from "./utils/draft-project-pick";
 import {
@@ -438,6 +440,9 @@ import {
 import { ExportFormatItems } from "./components/export-format-items";
 import { useModelDisplayNamesVersion } from "./model-display-names";
 import { syncThreadScroll, trackThreadScroll } from "./thread-scroll-flag";
+import { SplitChatPane, SplitDropZone } from "./split-chat-pane";
+import { useMainThreadId, useSplitPaneStatus } from "./split-pane-status";
+import { focusPane, changeSplit, useChatSplitStore } from "./stores/chat-split-store";
 import { lazyWithoutSuspense, preloadWhenIdle } from "@/lib/lazy-without-suspense";
 
 // Not lazy(): a Suspense reveal can be held up to 300 ms, delaying the pane's first open.
@@ -466,6 +471,13 @@ function focusableIn(container: HTMLElement): HTMLElement[] {
   );
 }
 
+function SplitBrowserHost() {
+  const active = useChatActive();
+  useBrowserChatHost(active);
+  useStagedFixPrompt(useChatArtifactsStore((s) => s.pendingFixPrompt), active);
+  return active ? <><ChatFilesBridge /><WorkspaceBridges /></> : null;
+}
+
 function useStagedFixPrompt(pendingFixPrompt: string | null, active: boolean): void {
   const aui = useAui();
   useEffect(() => {
@@ -478,9 +490,9 @@ function useStagedFixPrompt(pendingFixPrompt: string | null, active: boolean): v
         ? `${current}\n\n${pendingFixPrompt}`
         : pendingFixPrompt,
     );
-    // Focus only after the overlay has returned focus to its opener.
+    const scope = browserComposerScope();
     window.setTimeout(() => {
-      document
+      scope
         .querySelector<HTMLTextAreaElement>(COMPOSER_INPUT_SELECTOR)
         ?.focus();
     }, 0);
@@ -499,7 +511,8 @@ function useBrowserChatHost(active: boolean, overlay = false): void {
     if (!active || isMobile) return;
     setBrowserPanelAvailable(true);
     setInAppLinkHandler(openUrlInBrowser);
-    const focusComposer = () => document.querySelector<HTMLTextAreaElement>(COMPOSER_INPUT_SELECTOR)?.focus();
+    const scope = browserComposerScope();
+    const focusComposer = () => scope.querySelector<HTMLTextAreaElement>(COMPOSER_INPUT_SELECTOR)?.focus();
     useBrowserStore.setState({
       requestEdits: (prompt, file) => {
         const composer = aui.composer();
@@ -535,6 +548,10 @@ function useBrowserChatHost(active: boolean, overlay = false): void {
       useBrowserStore.setState({ requestEdits: null, sendAnnotations: null, attachToChat: null });
     };
   }, [active, overlay, isMobile, aui]);
+}
+
+function browserComposerScope() {
+  return document.querySelector<HTMLElement>("[data-split-chat-pane][data-focused]") ?? document;
 }
 
 // Compare keeps the base view mounted but hidden; the overlay owns the browser then, so it runs once.
@@ -681,6 +698,7 @@ function sendDocumentAnnotations(
   files: File[] = [],
   place?: ProjectPlace,
 ): Promise<boolean> {
+  const scope = browserComposerScope();
   const composer = aui.composer();
   const drafted = () => {
     const state = composer.getState();
@@ -705,14 +723,14 @@ function sendDocumentAnnotations(
     .then(() => composer.addAttachment(withProjectPlace(createAnnotationsFile(annotations), place)))
     .then(() => {
       const form = [
-        ...document.querySelectorAll<HTMLFormElement>("form.aui-composer-root"),
+        ...scope.querySelectorAll<HTMLFormElement>("form.aui-composer-root"),
       ].find(
         (element) =>
           element.offsetParent !== null &&
           !element.closest('[aria-hidden="true"], [inert]'),
       );
       if (hasDraft || !form) {
-        document
+        scope
           .querySelector<HTMLTextAreaElement>(COMPOSER_INPUT_SELECTOR)
           ?.focus();
         return true;
@@ -792,11 +810,13 @@ function markInstantLayout(surface: HTMLElement | null): void {
 
 const SingleContent = memo(function SingleContent({
   threadId,
+  splitThreadId,
 }: {
   threadId?: string;
+  splitThreadId?: string;
 }): ReactElement {
   const t = useT();
-  const activeThreadId = useChatRuntimeStore((state) => state.activeThreadId);
+  const activeThreadId = useMainThreadId();
   const isMobile = useIsMobile();
   const chatActive = useChatActive();
   // The hidden Compare base view must leave the fix prompt to SharedComposer.
@@ -807,16 +827,19 @@ const SingleContent = memo(function SingleContent({
   const browserOpenSequence = useBrowserStore((state) => state.openSequence);
   const closeBrowser = useBrowserStore((state) => state.closePanel);
   useEffect(() => preloadWhenIdle(BrowserPanel.preload), []);
-  useBrowserChatHost(chatActive);
-  useStagedFixPrompt(pendingFixPrompt, chatActive);
+  const mainHost = useChatSplitStore((s) => chatActive && s.returnTo === undefined);
+  useBrowserChatHost(mainHost);
+  useStagedFixPrompt(pendingFixPrompt, mainHost);
   const openResearchRunId = useResearchRunStore((state) => state.openRunId);
   const closeResearchPanel = useResearchRunStore((state) => state.closePanel);
   useEffect(() => {
     if (!activeThreadId || !openResearchRunId) return;
     const openRun =
       useResearchRunStore.getState().sessions[openResearchRunId]?.run;
-    if (openRun && openRun.threadId !== activeThreadId) closeResearchPanel();
-  }, [activeThreadId, openResearchRunId, closeResearchPanel]);
+    if (openRun && openRun.threadId !== activeThreadId && openRun.threadId !== splitThreadId) {
+      closeResearchPanel();
+    }
+  }, [activeThreadId, splitThreadId, openResearchRunId, closeResearchPanel]);
   // A string, not the run: report deltas replace the run ~12x/s, and this owns the thread pane.
   const openResearchThreadId = useResearchRunStore((state) =>
     openResearchRunId
@@ -2321,7 +2344,7 @@ function ProjectLanding({
   const navigate = useNavigate();
   const active = useChatActive();
   const wasActiveRef = useRef(active);
-  const activeThreadId = useChatRuntimeStore((s) => s.activeThreadId);
+  const activeThreadId = useMainThreadId();
   // Captured in render: an earlier sibling's mount effect blanks activeThreadId first.
   const [initialActiveThreadId] = useState(
     () => useChatRuntimeStore.getState().activeThreadId,
@@ -2337,7 +2360,8 @@ function ProjectLanding({
   const [pendingNewThreadId, setPendingNewThreadId] = useState<string | null>(
     null,
   );
-  const overviewActive = active && pendingNewThreadId === null;
+  const mainHost = useChatSplitStore((s) => s.returnTo === undefined);
+  const overviewActive = mainHost && active && pendingNewThreadId === null;
   useBrowserChatHost(overviewActive, true);
   useStagedFixPrompt(
     useChatArtifactsStore((state) => state.pendingFixPrompt),
@@ -3338,7 +3362,8 @@ export function ChatPage({
   const failedModelLoad = useChatRuntimeStore((state) => state.failedModelLoad);
   const modelLoading = useChatRuntimeStore((state) => state.modelLoading);
   const clearCheckpoint = useChatRuntimeStore((state) => state.clearCheckpoint);
-  const activeThreadId = useChatRuntimeStore((state) => state.activeThreadId);
+  const activeThreadId = useMainThreadId();
+  const contextThreadId = useChatRuntimeStore((s) => s.activeThreadId);
   const [compactionSnapshot, setCompactionSnapshot] = useState<{
     threadId: string;
     count: number;
@@ -3354,7 +3379,7 @@ export function ChatPage({
     [],
   );
   const compactionCount =
-    compactionSnapshot?.threadId === activeThreadId
+    compactionSnapshot?.threadId === contextThreadId
       ? compactionSnapshot.count
       : 0;
   const latestResearchRunId = useResearchRunStore((state) =>
@@ -4205,7 +4230,25 @@ export function ChatPage({
       nativeAttachmentTargetKey,
     );
   }
+  const { isMobile, pinned } = useSidebar();
+  const chatSplit = useChatSplitStore((state) => state.split);
+  const mainId = baseView?.mode === "single"
+    ? baseView.threadId ?? newChatShownId ?? activeThreadId
+    : projectChatShownId;
+  const sameChat = chatSplit !== null && chatSplit.threadId === mainId;
+  const splitShown = chatSplit !== null && active && !isMobile && !incognito &&
+    !baseBackgrounded && !sameChat;
+  const splitThreadId = splitShown ? chatSplit.threadId : undefined;
+  const splitResearchRun = useResearchRunStore((s) =>
+    splitThreadId && s.openRunId && s.sessions[s.openRunId]?.run.threadId === splitThreadId
+      ? s.openRunId
+      : null,
+  );
+  const splitStatus = useSplitPaneStatus(chatSplit?.threadId);
+  const splitOwnsFocus = useChatRuntimeStore((s) => s.activeThreadId === chatSplit?.threadId);
+  const splitFocused = splitShown && splitOwnsFocus;
   const shownChatKey =
+    splitFocused && splitThreadId ? chatKeyOfThread(splitThreadId) :
     view.mode === "single"
       ? `single:${view.threadId ?? newChatShownId ?? activeThreadId ?? view.newThreadNonce ?? "new"}`
       : view.mode === "project"
@@ -4539,34 +4582,34 @@ export function ChatPage({
     [hasActiveModel, loadNativeModelIntent],
   );
   const handleNativeImageDrop = useCallback(
-    (intents: NativeIntent[]) => {
+    (intents: NativeIntent[], targetKey = nativeAttachmentTargetKey) => {
       useNativeIntentStore
         .getState()
-        .addImageAttachments(nativeAttachmentTargetKey, intents);
+        .addImageAttachments(targetKey, intents);
     },
     [nativeAttachmentTargetKey],
   );
   const handleNativeDocumentDrop = useCallback(
-    (intents: NativeIntent[]) => {
+    (intents: NativeIntent[], targetKey = nativeAttachmentTargetKey) => {
       useNativeIntentStore
         .getState()
-        .addOpenDocumentAttachments(nativeAttachmentTargetKey, intents);
+        .addOpenDocumentAttachments(targetKey, intents);
     },
     [nativeAttachmentTargetKey],
   );
   const handleNativeAudioDrop = useCallback(
-    (intents: NativeIntent[]) => {
+    (intents: NativeIntent[], targetKey = nativeAttachmentTargetKey) => {
       useNativeIntentStore
         .getState()
-        .addAudioAttachments(nativeAttachmentTargetKey, intents);
+        .addAudioAttachments(targetKey, intents);
     },
     [nativeAttachmentTargetKey],
   );
   const handleNativeVideoDrop = useCallback(
-    (intents: NativeIntent[]) => {
+    (intents: NativeIntent[], targetKey = nativeAttachmentTargetKey) => {
       useNativeIntentStore
         .getState()
-        .addVideoAttachments(nativeAttachmentTargetKey, intents);
+        .addVideoAttachments(targetKey, intents);
     },
     [nativeAttachmentTargetKey],
   );
@@ -4579,6 +4622,10 @@ export function ChatPage({
         : undefined,
     attachmentScope,
     attachmentTargetKey: nativeAttachmentTargetKey,
+    attachmentTargetAt: (point) =>
+      splitThreadId && nativeDropElementAt(point)?.closest("[data-split-chat-pane]")
+        ? chatKeyOfThread(splitThreadId)
+        : undefined,
     nativePathLeasesSupported,
     hasActiveModel,
     isModelLoading: Boolean(loadingModel) || modelLoading,
@@ -4591,10 +4638,10 @@ export function ChatPage({
 
   // Counts every user pick, staged and no-op too, so earlier automatic switches can't land after it.
   const localPicksInFlightRef = useRef(0);
-  const noticeOpenKey =
-    active && view.mode === "single"
-      ? (view.threadId ?? newChatThreadId ?? null)
-      : null;
+  const noticeThreadId = splitFocused
+    ? splitThreadId
+    : view.mode === "single" ? view.threadId ?? newChatThreadId ?? undefined : undefined;
+  const noticeOpenKey = active ? noticeThreadId ?? null : null;
   const chatOwnsModel =
     active && (view.mode === "compare" || Boolean(noticeOpenKey ?? projectChatShownId));
   useLayoutEffect(() => {
@@ -4850,6 +4897,7 @@ export function ChatPage({
       const currentCheckpoint = store.params.checkpoint;
       const currentVariant = store.activeGgufVariant;
       const shownThreadId =
+        splitFocused ? splitThreadId :
         view.mode === "single"
           ? (view.threadId ??
             newChatShownId ??
@@ -4873,6 +4921,8 @@ export function ChatPage({
     },
     [
       activeThreadId,
+      splitFocused,
+      splitThreadId,
       handleCheckpointChange,
       newChatShownId,
       newChatThreadId,
@@ -5041,7 +5091,6 @@ export function ChatPage({
     { enabled: active, claims: chatUncovered },
   );
 
-  const { isMobile, pinned } = useSidebar();
   const researchShown = isMobile
     ? openResearchRunId === latestResearchRunId
     : researchTabShown;
@@ -5232,7 +5281,7 @@ export function ChatPage({
     return [...fromLoras, ...localModels];
   }, [lorasFromStore, localModels]);
 
-  const composerPickerSource = useMemo<ComposerModelPickerSource>(
+  const focusedPicker = useMemo<ComposerModelPickerSource>(
     () => ({
       models,
       loraModels,
@@ -5285,6 +5334,12 @@ export function ChatPage({
       residentCheckpoint,
     ],
   );
+
+  const passivePicker = useMemo(
+    () => ({ ...focusedPicker, open: false, configRequest: null }),
+    [focusedPicker],
+  );
+  const composerPickerSource = splitFocused ? passivePicker : focusedPicker;
 
   const selectableModelIds = useMemo(
     () =>
@@ -5637,6 +5692,114 @@ export function ChatPage({
       ? hubRepoIdFor(inferenceCheckpoint)
       : null;
 
+  const pendingFocus = useRef<(() => void) | undefined>(undefined);
+  useLayoutEffect(() => () => pendingFocus.current?.(), [splitShown, chatSplit?.threadId]);
+  const requestPane = (right: boolean) => {
+    pendingFocus.current?.();
+    let cancelled = false;
+    let stop: (() => void) | undefined;
+    pendingFocus.current = () => {
+      cancelled = true;
+      stop?.();
+    };
+    const apply = () => {
+      if (cancelled) return;
+      const runtime = useChatRuntimeStore.getState();
+      if (isRunStarting(runtime.activeThreadId)) {
+        stop ??= subscribePreStreamRunReservations(apply);
+        return;
+      }
+      stop?.();
+      if (!deferWhileThreadSettingsLoad(apply)) focusPane(runtime, right);
+    };
+    apply();
+  };
+  const focusMainPane = (event: { target: EventTarget }) => {
+    if (event.target instanceof Element && event.target.closest(".aui-thread-root")) requestPane(false);
+  };
+  const blockInactiveAction = (event: React.SyntheticEvent) => {
+    if (!(event.target instanceof Element) || !event.target.closest(".aui-thread-root")) return;
+    if (event.target.closest(COMPOSER_INPUT_SELECTOR)) return;
+    if (event.type === "keydown" && (event as ReactKeyboardEvent).key !== "Enter") return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const focusSplitPane = () => requestPane(true);
+  useLayoutEffect(() => {
+    if (chatSplit && (!splitFocused || (search.thread && search.thread !== activeThreadId))) {
+      requestPane(false);
+    }
+    if (sameChat && splitStatus === "idle") changeSplit(useChatRuntimeStore.getState(), null);
+  }, [chatSplit, sameChat, splitFocused, splitStatus, search.thread, activeThreadId]);
+
+  const contextMeter = contextMeterHost && active && !baseBackgrounded && createPortal(
+    <LiveContextUsageBar
+      liveThreadKey={contextThreadId ?? "__default"}
+      key={JSON.stringify([contextThreadId, inferenceCheckpoint])}
+      renderPanel={(renderUsage) => (
+        <Suspense fallback={renderUsage()}>
+          <ContextPanel
+            cloud={isExternalModel}
+            renderUsage={renderUsage}
+            memoryContextLength={isExternalModel ? cloudCompactionThreshold : (loadedContextLength ?? 4096)}
+            memoryConnection={isExternalModel ? memoryConnection : null}
+            compactAt={isExternalModel ? cloudCompactionThreshold : localCompactAt}
+            autoCompact={
+              isExternalModel
+                ? cloudCompactionThreshold !== null
+                  ? {
+                      window: cloudTriggerWindow,
+                      connectionPercent: connectionAutoCompactPercent,
+                      used: contextUsage?.recountedTokens ?? contextUsage?.contextTokens ?? contextUsage?.totalTokens ?? null,
+                    }
+                  : null
+                : localCompactAt !== null
+                  ? {
+                      window: loadedContextLength ?? null,
+                      used: contextUsage?.recountedTokens ?? contextUsage?.contextTokens ?? contextUsage?.totalTokens ?? null,
+                    }
+                  : null
+            }
+          />
+        </Suspense>
+      )}
+      compactUnknownAsIcon={view.mode === "single"}
+      used={contextUsage?.recountedTokens ?? contextUsage?.contextTokens ?? contextUsage?.totalTokens ?? null}
+      total={isExternalModel ? cloudContextWindow : loadedContextLength}
+      cloud={isExternalModel}
+      compactAt={isExternalModel ? cloudCompactionThreshold : localCompactAt}
+      cached={usageRows.cached}
+      cacheWrites={usageRows.cacheWrites}
+      promptTokens={usageRows.promptTokens}
+      completionTokens={usageRows.completionTokens}
+      compactionCount={compactionCount}
+      isMlx={isServedByMlx(
+        Boolean(loadedIsGguf),
+        platformDeviceType,
+        platformChatOnlyReason,
+        platformMlxInference,
+      )}
+      contextEnforced={loadedContextEnforced}
+      contextUnboundedWhenBatched={loadedContextUnboundedWhenBatched}
+      parallelSlots={loadedParallelSlots}
+      contextBudget={loadedContextBudget}
+      estimated={contextUsage?.estimated}
+      onOpen={refreshContextBreakdown}
+      onClose={cancelContextBreakdownRefresh}
+      breakdown={
+        contextBreakdown &&
+        breakdownInScope(contextBreakdownKey, breakdownScope) &&
+        contextBreakdown.used ===
+          (contextUsage?.recountedTokens ?? contextUsage?.contextTokens ?? contextUsage?.totalTokens ?? null) &&
+        contextBreakdown.window === (isExternalModel ? cloudContextWindow : loadedContextLength)
+          ? contextBreakdown
+          : null
+      }
+      className="h-[calc(30px*var(--ui-space-scale,1))]"
+    />,
+    contextMeterHost,
+  );
+
   return (
     <ChatActiveContext.Provider value={active}>
     <ChatComposerFocusableContext.Provider
@@ -5708,10 +5871,10 @@ export function ChatPage({
                 onToggle={toggleCastPanel}
               />
             ) : null}
-            {view.mode === "single" && (
+            {(view.mode === "single" || splitFocused) && (
               <ChatModelNotice
                 active={active}
-                threadId={view.threadId ?? newChatThreadId ?? undefined}
+                threadId={noticeThreadId}
                 checkpoint={inferenceCheckpoint}
                 activeGgufVariant={activeGgufVariant}
                 selectableModelIds={selectableModelIds}
@@ -5848,6 +6011,16 @@ export function ChatPage({
 
         {/* One provider shared by both views: never key it (remounting aborts generation, #8908); keep Compare a sibling, as nesting throws. */}
         <LibraryAttachmentTargetContext.Provider value={active ? shownChatKey : null}>
+        {/* Always rendered, only restyled: wrapping the base view on demand would remount its runtime. */}
+        <div
+          data-chat-split-root=""
+          data-split-open={splitShown ? "true" : undefined}
+          className={
+            splitShown
+              ? "flex min-h-0 min-w-0 flex-1 basis-0 flex-row overflow-hidden"
+              : "contents"
+          }
+        >
         {baseView ? (
           <div
             className={
@@ -5856,6 +6029,10 @@ export function ChatPage({
                 : "flex min-h-0 min-w-0 flex-1 basis-0 overflow-hidden"
             }
             inert={baseBackgrounded || undefined}
+            onFocusCapture={splitShown ? focusMainPane : undefined}
+            onPointerDownCapture={splitShown ? focusMainPane : undefined}
+            onClickCapture={splitFocused ? blockInactiveAction : undefined}
+            onKeyDownCapture={splitFocused ? blockInactiveAction : undefined}
           >
             <div className="relative flex min-h-0 min-w-0 flex-1 basis-0 flex-col overflow-hidden">
             {activityDocked ? (
@@ -5880,6 +6057,7 @@ export function ChatPage({
                 }
                 listThreads={false}
                 backgrounded={baseBackgrounded}
+                syncActiveThreadId={!splitOwnsFocus}
                 onInitialHistoryReady={
                   baseView.mode === "project"
                     ? markProjectRuntimeReady
@@ -5893,78 +6071,9 @@ export function ChatPage({
                   <NativeAttachmentTargetContext.Provider
                     value={baseAttachmentTarget}
                   >
-                      {contextMeterHost && active && !baseBackgrounded && createPortal(
-                        <LiveContextUsageBar
-                          // Keyed like the adapter's run (resolvedThreadId || "__default").
-                          liveThreadKey={activeThreadId ?? "__default"}
-                          key={JSON.stringify([activeThreadId, inferenceCheckpoint])}
-                          renderPanel={(renderUsage) => (
-                            <Suspense fallback={renderUsage()}>
-                              <ContextPanel
-                                cloud={isExternalModel}
-                                renderUsage={renderUsage}
-                                memoryContextLength={isExternalModel ? cloudCompactionThreshold : (loadedContextLength ?? 4096)}
-                                memoryConnection={isExternalModel ? memoryConnection : null}
-                                compactAt={isExternalModel ? cloudCompactionThreshold : localCompactAt}
-                                autoCompact={
-                                  isExternalModel
-                                    ? cloudCompactionThreshold !== null
-                                      ? {
-                                          window: cloudTriggerWindow,
-                                          connectionPercent: connectionAutoCompactPercent,
-                                          used: contextUsage?.recountedTokens ?? contextUsage?.contextTokens ?? contextUsage?.totalTokens ?? null,
-                                        }
-                                      : null
-                                    : localCompactAt !== null
-                                      ? {
-                                          window: loadedContextLength ?? null,
-                                          used: contextUsage?.recountedTokens ?? contextUsage?.contextTokens ?? contextUsage?.totalTokens ?? null,
-                                        }
-                                      : null
-                                }
-                              />
-                            </Suspense>
-                          )}
-                          compactUnknownAsIcon={view.mode === "single"}
-                          used={contextUsage?.recountedTokens ?? contextUsage?.contextTokens ?? contextUsage?.totalTokens ?? null}
-                          total={isExternalModel ? cloudContextWindow : loadedContextLength}
-                          cloud={isExternalModel}
-                          compactAt={isExternalModel ? cloudCompactionThreshold : localCompactAt}
-                          cached={usageRows.cached}
-                          cacheWrites={usageRows.cacheWrites}
-                          promptTokens={usageRows.promptTokens}
-                          // A tool turn's completionTokens sums every pass; the context holds only the last.
-                          completionTokens={usageRows.completionTokens}
-                          compactionCount={compactionCount}
-                          isMlx={isServedByMlx(
-                            Boolean(loadedIsGguf),
-                            platformDeviceType,
-                            platformChatOnlyReason,
-                            platformMlxInference,
-                          )}
-                          contextEnforced={loadedContextEnforced}
-                          contextUnboundedWhenBatched={loadedContextUnboundedWhenBatched}
-                          parallelSlots={loadedParallelSlots}
-                          contextBudget={loadedContextBudget}
-                          estimated={contextUsage?.estimated}
-                          onOpen={refreshContextBreakdown}
-                          onClose={cancelContextBreakdownRefresh}
-                          breakdown={
-                            contextBreakdown &&
-                            breakdownInScope(contextBreakdownKey, breakdownScope) &&
-                            contextBreakdown.used ===
-                              (contextUsage?.recountedTokens ?? contextUsage?.contextTokens ?? contextUsage?.totalTokens ?? null) &&
-                            contextBreakdown.window === (isExternalModel ? cloudContextWindow : loadedContextLength)
-                              ? contextBreakdown
-                              : null
-                          }
-                          // 30px like header buttons; 33px centres on a half pixel, which WebKit snaps low.
-                          className="h-[calc(30px*var(--ui-space-scale,1))]"
-                        />,
-                        contextMeterHost,
-                      )}
-                      <ChatFilesBridge />
-                      <WorkspaceBridges />
+                      {!splitFocused && contextMeter}
+                      {!splitFocused && <ChatFilesBridge />}
+                      {!splitFocused && <WorkspaceBridges />}
                       {baseView.mode === "project" ? (
                         <ProjectLanding
                           key={baseView.projectId}
@@ -5979,7 +6088,7 @@ export function ChatPage({
                       ) : (
                         <>
                           <TemporaryChatSaveBridge />
-                          <SingleContent threadId={baseView.threadId} />
+                          <SingleContent threadId={baseView.threadId} splitThreadId={splitThreadId} />
                         </>
                       )}
                   </NativeAttachmentTargetContext.Provider>
@@ -5991,6 +6100,44 @@ export function ChatPage({
             {activityDocked ? <ActivitySidebar /> : null}
           </div>
         ) : null}
+        {chatSplit ? (
+          // Hidden rather than unmounted: unmounting cancels its reply.
+          <div
+            key={chatSplit.threadId}
+            className={
+              splitShown
+                ? "flex min-h-0 min-w-0 flex-1 basis-0 flex-col overflow-hidden pt-[calc(var(--studio-content-top-inset,0px)+var(--studio-chat-header-height,48px))]"
+                : "hidden"
+            }
+            inert={!splitShown || undefined}
+            onFocusCapture={splitShown ? focusSplitPane : undefined}
+            onPointerDownCapture={splitShown ? focusSplitPane : undefined}
+            onClickCapture={!splitFocused ? blockInactiveAction : undefined}
+            onKeyDownCapture={!splitFocused ? blockInactiveAction : undefined}
+          >
+            <ChatActiveContext.Provider value={splitFocused}>
+              <ComposerModelPickerContext.Provider value={splitFocused ? focusedPicker : passivePicker}>
+                <SplitChatPane split={chatSplit} status={splitStatus} focused={splitFocused} onCompactionCountChange={handleCompactionCountChange}>
+                  <>
+                    {splitFocused && contextMeter}
+                    <SplitBrowserHost />
+                  </>
+                </SplitChatPane>
+              </ComposerModelPickerContext.Provider>
+              {splitResearchRun && (
+                <ResearchActivitySheet
+                  runId={splitResearchRun}
+                  open
+                  onOpenChange={(open) => {
+                    if (!open) closeResearchPanel();
+                  }}
+                />
+              )}
+            </ChatActiveContext.Provider>
+          </div>
+        ) : null}
+        </div>
+        {active && !isMobile && !incognito && !baseBackgrounded && splitStatus === "idle" ? <SplitDropZone /> : null}
         {view.mode === "compare" ? (
           <CompareContent
             key={view.pairId}
@@ -6008,7 +6155,7 @@ export function ChatPage({
             cancelPaneModelLoad={cancelLoading}
           />
         ) : null}
-        <SideChatHost active={active} projectId={view.projectId} onPickerOpen={refreshDeferredModelInventories} />
+        <SideChatHost active={active} projectId={splitFocused ? chatSplit?.projectId : view.projectId} onPickerOpen={refreshDeferredModelInventories} />
         </LibraryAttachmentTargetContext.Provider>
         {showBrowserOverlay && !(isMobile && hasConversationLayout) ? (
           <BrowserOverlay allowFullView={!projectOverview} />
@@ -6029,10 +6176,10 @@ export function ChatPage({
         ) : null}
       </div>
 
-      <ChatProjectScopeContext.Provider value={view.projectId ?? null}>
+      <ChatProjectScopeContext.Provider value={(splitFocused ? chatSplit?.projectId : view.projectId) ?? null}>
       <ChatSettingsPanel
         open={runSettingsOpen}
-        chatKey={nativeAttachmentTargetKey}
+        chatKey={splitFocused ? shownChatKey : nativeAttachmentTargetKey}
         actionsBefore={actionsInSettings ? headerActions : null}
         actionsAfter={
           actionsInSettings ? (

@@ -1319,6 +1319,13 @@ export const th = {
       chatOptions: "ตัวเลือกแชท",
       runOptions: "ตัวเลือกการรัน",
     },
+    splitView: {
+      open: "เปิดในมุมมองแยก",
+      close: "ปิดมุมมองแยก",
+      closeWhileGenerating: "หยุดการตอบกลับเพื่อปิดแผงนี้",
+      paneLabel: "แชทในมุมมองแยก",
+      dropHere: "วางเพื่อเปิดข้างแชทนี้",
+    },
     navigation: {
       newChat: "แชทใหม่",
       chatQueuePaused: "คิวหยุดชั่วคราว",
