@@ -70100,6 +70100,7 @@ class LlamaCppBackend:
         )
         from core.rag.document_query import picked_kb_ids
         from core.inference.studio_tool_loop import _WEB_FETCH_CONCURRENCY, _web_fetch_host
+        from core.inference.context_usage_tool import CONTEXT_USAGE_TOOL_NAME
         from core.inference.tools import (
             _PAGE_CONTEXT_SHARE,
             ROOM_FOR_MOST,
@@ -74125,6 +74126,23 @@ class LlamaCppBackend:
                                     else estimate_messages_tokens_dense(safe_tools or [])
                                 )
                             )
+                            if _decision.tool_name == CONTEXT_USAGE_TOOL_NAME and accepts_kwarg(
+                                execute_tool, "context_usage"
+                            ):
+                                kwargs["context_usage"] = {
+                                    "context_window": self._effective_context_length,
+                                    "tokens_used": _exact_prompt_tokens
+                                    if _exact_prompt_tokens is not None
+                                    else _spent,
+                                    "exact": _exact_prompt_tokens is not None
+                                    and messages_without_unpriced_media(conversation)
+                                    is conversation,
+                                    "messages": len(conversation),
+                                    "auto_compaction": context_overflow == "truncate_oldest",
+                                    "compaction": "checkpoint"
+                                    if _request_uses_checkpoint(context_policy)
+                                    else "rolling",
+                                }
                             # Caps every tool's result: the fit protects the newest turn, so nothing downstream recovers an overflow.
                             if accepts_kwarg(execute_tool, "request_text"):
                                 kwargs["request_text"] = _request_text

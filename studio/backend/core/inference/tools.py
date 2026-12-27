@@ -67,6 +67,7 @@ from .browser_agent import (
 )
 from .computer_use import execute_computer_tool, is_computer_tool
 from .media_chat_tools import MEDIA_CHAT_TOOLS
+from .context_usage_tool import CONTEXT_USAGE_TOOL_NAME, context_usage_report
 from .web_documents import document_text, may_be_document
 from . import file_history
 from . import self_kill_guard
@@ -7337,6 +7338,7 @@ _ALWAYS_SAFE_TOOLS = frozenset(
         "search_knowledge_base",
         "search_conversation",
         "update_memory",
+        CONTEXT_USAGE_TOOL_NAME,
         "update_todos",
         "read_skill",
         "deep_research",
@@ -7358,6 +7360,7 @@ def never_needs_approval(name: str) -> bool:
     return name in {
         "search_conversation",
         "update_memory",
+        CONTEXT_USAGE_TOOL_NAME,
         "update_todos",
         "background_task",
         "ask_user",
@@ -16645,6 +16648,7 @@ def execute_tool(
     page_out: dict | None = None,
     request_text: str = "",
     count_text = None,
+    context_usage: dict | None = None,
 ) -> str:
     """disable_sandbox skips python/terminal checks, blocklist and caps; secrets stay stripped."""
     from state.tool_policy import require_tool_access
@@ -16709,6 +16713,13 @@ def execute_tool(
     if name == "update_todos":
         from .task_list import execute as update_todos
         return update_todos(arguments)
+    if name == CONTEXT_USAGE_TOOL_NAME:
+        return context_usage_report(
+            context_usage,
+            arguments,
+            archived = _thread_has_archive(thread_id) if context_usage else None,
+            limited = result_budget_tokens is not None,
+        )
 
     if is_computer_tool(name):
         return execute_computer_tool(
@@ -17197,6 +17208,17 @@ def _search_knowledge_base(arguments: dict, rag_scope: dict | None) -> str:
 
 # Small: whole archived turns land in a protected exchange the window cannot trim.
 _MAX_CONVERSATION_SEARCH_TOP_K = 8
+
+
+def _thread_has_archive(thread_id: str | None) -> bool | None:
+    if not thread_id:
+        return False
+    try:
+        from core.rag.conversation_archive import has_archive
+        return has_archive(thread_id)
+    except Exception:
+        logger.debug("context usage: archive check failed", exc_info = True)
+        return None
 
 
 def _search_conversation(arguments: dict, rag_scope: dict | None) -> str:

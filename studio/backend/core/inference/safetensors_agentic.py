@@ -59,6 +59,7 @@ from core.inference.mcp_images import (
     picture_not_shown_text,
     trim_image_turns,
 )
+from core.inference.context_usage_tool import CONTEXT_USAGE_TOOL_NAME
 from core.inference.context_window import (
     LoopNotice,
     _last_index_with_call,
@@ -2077,11 +2078,12 @@ def run_safetensors_tool_loop(
                 if _approved and _accepts_kwarg(execute_tool, "host_access_approved"):
                     kwargs["host_access_approved"] = True
                 # Without a budget the tool clamp is skipped and top_k=8 adds ~4K tokens.
+                prompt_estimate = None
                 if context_length and _accepts_kwarg(execute_tool, "conversation_budget_tokens"):
                     from core.inference.context_window import retrieval_budget
 
                     # From the last reported token count: characters would hand out room the prompt lacks.
-                    spent = _spent_prompt_tokens(
+                    prompt_estimate = _spent_prompt_tokens(
                         conversation,
                         tools,
                         generation_stats_holder,
@@ -2090,7 +2092,7 @@ def run_safetensors_tool_loop(
                     kwargs["conversation_budget_tokens"] = retrieval_budget(
                         int(context_length),
                         max_tokens,
-                        spent,
+                        prompt_estimate,
                         reply_returns = True,
                     )
                 if _accepts_kwarg(execute_tool, "request_text"):
@@ -2119,6 +2121,15 @@ def run_safetensors_tool_loop(
                     # What this batch adds after its results is not in the conversation yet.
                     if count_prompt and not batch_mcp_images and not deferred_noop_msgs:
                         spent = count_prompt([*conversation, probe], active_tools)
+                    if _decision.tool_name == CONTEXT_USAGE_TOOL_NAME and _accepts_kwarg(
+                        execute_tool, "context_usage"
+                    ):
+                        kwargs["context_usage"] = {
+                            "context_window": int(context_length),
+                            "tokens_used": spent if spent is not None else prompt_estimate,
+                            "exact": spent is not None,
+                            "messages": len(conversation),
+                        }
                     if spent is None:
                         # Results priced at 2 chars/token: base64/JSON/hashes run denser than English.
                         results = [

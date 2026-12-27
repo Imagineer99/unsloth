@@ -7445,12 +7445,17 @@ async def _select_request_tools(
             offered_media_chat_tools,
             remember_server_loop,
         )
+
         media_tools = MEDIA_CHAT_TOOLS.intersection(payload.enabled_tools) and (
             await asyncio.to_thread(offered_media_chat_tools, payload.enabled_tools)
         )
         if media_tools:
             remember_server_loop(asyncio.get_running_loop())
             tools += media_tools
+        from core.inference.context_usage_tool import CONTEXT_USAGE_TOOL, CONTEXT_USAGE_TOOL_NAME
+
+        if CONTEXT_USAGE_TOOL_NAME in payload.enabled_tools:
+            tools.append(CONTEXT_USAGE_TOOL)
     if tools_on and ui_events and payload.enabled_tools is not None:
         from core.inference.task_list import TOOL as TASK_LIST_TOOL, TOOL_NAME as TASK_LIST_NAME
         if TASK_LIST_NAME in payload.enabled_tools:
@@ -36310,6 +36315,7 @@ async def _proxy_to_external_provider(
                     supports_vision = _takes_tool_images,
                     promoted_image_parts = tuple(_external_promoted_parts),
                     served_window = _tool_result_window if managed is None else None,
+                    managed_window = managed.context_length if managed is not None else None,
                     max_tokens = _external_max_tokens,
                     loaded_mcp_tools = loaded_mcp_tools,
                     mcp_match_exchange = mcp_exchange,

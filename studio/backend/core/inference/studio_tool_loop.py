@@ -84,6 +84,7 @@ from core.inference.tool_stream_exec import (
     search_images_kwargs,
     stream_tool_execution,
 )
+from core.inference.context_usage_tool import CONTEXT_USAGE_TOOL_NAME
 from core.inference.tools import (
     build_rag_autoinject,
     execute_tool,
@@ -428,6 +429,7 @@ class ToolLoopRun:
     loaded_mcp_tools: tuple = ()
     # None declares deferred schemas on the wire. An empty exchange keeps the listing fixed.
     mcp_match_exchange: dict | None = None
+    managed_window: int | None = None
 
 
 @dataclass(frozen = True)
@@ -463,14 +465,24 @@ def _result_budget_tokens(
     tool_messages: list[dict[str, Any]],
     call_index: int,
     sent_tools: list[dict[str, Any]] | None = None,
-) -> int:
+) -> tuple[int, int, bool]:
+    """Return the result budget, tokens spent and whether the entire count was measured."""
     usage = turn.usage or {}
     if _usage_int(usage, "prompt_tokens") > 0:
         # The server counted the prompt and this turn; only what the batch added since is unpriced.
         held = estimate_messages_tokens_conservative(tool_messages, dense_ascii = True)
         added = [tool for tool in tools or [] if tool not in (sent_tools or [])]
         spent = _pass_context_tokens(usage) + estimate_messages_tokens_conservative(added) + held
+        exact = (
+            not added
+            and not held
+            and any(
+                _usage_int(usage, key) > 0
+                for key in ("completion_tokens", "total_tokens", "context_tokens")
+            )
+        )
     else:
+        exact = False
         thread = messages_without_unpriced_media(conversation)
         results = [m for m in (*thread, *tool_messages) if m.get("role") == "tool"]
         rest = [m for m in thread if m.get("role") != "tool"]
@@ -498,7 +510,7 @@ def _result_budget_tokens(
         tool_result_budget(window, max_tokens, spent),
         tool_result_budget(window, _reply_floor(window), spent + held) // 2,
     )
-    return room // (len(calls) - call_index)
+    return room // (len(calls) - call_index), spent, exact
 
 
 def _split_top_level_json_objects(text: str) -> tuple[list[str], str]:
@@ -2310,13 +2322,17 @@ async def _stream_with_studio_tools(
                     kwargs["context_tokens"] = 0
                 if accepts_kwarg(execute_tool, "request_text"):
                     kwargs["request_text"] = request
-                if window and accepts_kwarg(execute_tool, "result_budget_tokens"):
+                result_window = window
+                if call.tool_name == CONTEXT_USAGE_TOOL_NAME:
+                    result_window = window or run.managed_window
+                if result_window and accepts_kwarg(execute_tool, "result_budget_tokens"):
                     if accepts_kwarg(execute_tool, "result_reader"):
                         kwargs["result_reader"] = result_reader_for(allowed_tool_names)
-                    kwargs["result_budget_tokens"] = _result_budget_tokens(
-                        window,
+                    sent = getattr(transport, "sent_messages", None) or conversation
+                    budget, spent, exact = _result_budget_tokens(
+                        result_window,
                         run.max_tokens,
-                        getattr(transport, "sent_messages", None) or conversation,
+                        sent,
                         controller.active_tools(include_deferred = not held),
                         turn,
                         calls,
@@ -2324,6 +2340,16 @@ async def _stream_with_studio_tools(
                         index,
                         sent_tools,
                     )
+                    kwargs["result_budget_tokens"] = budget
+                    if call.tool_name == CONTEXT_USAGE_TOOL_NAME and accepts_kwarg(
+                        execute_tool, "context_usage"
+                    ):
+                        kwargs["context_usage"] = {
+                            "context_window": result_window,
+                            "tokens_used": spent,
+                            "exact": exact,
+                            "messages": len(sent) + 1 + len(tool_messages),
+                        }
                 if accepts_kwarg(execute_tool, "conversation_budget_tokens"):
                     try:
                         from core.rag import config as rag_config
