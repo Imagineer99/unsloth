@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Provider-agnostic transcript messages.
-
 use crate::stream::StopReason;
 use crate::usage::Usage;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -12,15 +10,11 @@ use serde_json::{Map, Value};
 /// User-message details key for exact selected mention byte ranges.
 pub const USER_SELECTED_MENTION_RANGES_KEY: &str = "selected_mention_ranges";
 
-/// User-message details key listing delivered plugin notices as
-/// `[{plugin, key, title}]`, for transcript rows without the notice bodies.
+/// Lists delivered plugin notices as `[{plugin, key, title}]`, without the notice bodies.
 pub const USER_PLUGIN_NOTICES_KEY: &str = "pluginNotices";
 
-/// Typed public completions delivered inside an active parent run, retained as
-/// `Vec<PromptCommandSubagentCompletion>` independently of private model context.
+/// Retained as `Vec<PromptCommandSubagentCompletion>` independently of private model context.
 pub const USER_SUBAGENT_COMPLETIONS_KEY: &str = "subagentCompletions";
-
-// ─── Roles ───────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "camelCase")]
@@ -31,19 +25,14 @@ pub enum Role {
     ToolResult,
 }
 
-// ─── Content blocks ──────────────────────────────────────────────────────────
-
-/// Typed provider metadata persisted with a content block.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderMetadata {
-    /// `OpenAI` Responses item identity and phase.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub openai_responses: Option<OpenAiResponsesMetadata>,
 }
 
 impl ProviderMetadata {
-    /// Creates `OpenAI` Responses metadata for an output item.
     #[must_use]
     pub fn openai_responses(
         item_id: impl Into<String>,
@@ -67,20 +56,15 @@ impl ProviderMetadata {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenAiResponsesMetadata {
-    /// Provider output item ID.
     pub item_id: String,
-    /// Provider output phase when supplied.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase: Option<OpenAiResponsesPhase>,
 }
 
-/// `OpenAI` Responses assistant output phase.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum OpenAiResponsesPhase {
-    /// Commentary emitted before the final answer.
     Commentary,
-    /// Final answer output.
     FinalAnswer,
 }
 
@@ -361,7 +345,6 @@ pub enum ImageDetail {
 }
 
 impl ImageDetail {
-    /// Returns the provider-facing detail label.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -387,7 +370,6 @@ pub struct ImageSource {
 }
 
 impl ImageSource {
-    /// Creates a model-ready base64 image source.
     #[must_use]
     pub fn base64(
         media_type: impl Into<String>,
@@ -403,7 +385,6 @@ impl ImageSource {
         }
     }
 
-    /// Creates a local file image source.
     #[must_use]
     pub fn local_path(path: impl Into<String>, detail: Option<ImageDetail>) -> Self {
         Self {
@@ -415,7 +396,6 @@ impl ImageSource {
         }
     }
 
-    /// Creates a session-artifact image source.
     #[must_use]
     pub fn session_artifact(path: impl Into<String>, detail: Option<ImageDetail>) -> Self {
         Self {
@@ -427,7 +407,6 @@ impl ImageSource {
         }
     }
 
-    /// Returns the local path stored in this source, if any.
     #[must_use]
     pub fn local_source_path(&self) -> Option<&str> {
         matches!(
@@ -437,8 +416,6 @@ impl ImageSource {
         .then(|| self.url.as_deref().filter(|path| !path.trim().is_empty()))?
     }
 }
-
-// ─── Messages ────────────────────────────────────────────────────────────────
 
 #[expect(
     clippy::large_enum_variant,
@@ -532,29 +509,24 @@ pub enum ToolOutcome {
     Denied {
         reason: Option<String>,
     },
-    /// A plugin's pre-execution deny, a shell launch refusal or Mimir's
-    /// approval guard refused the call before it ran.
+    /// A plugin deny, a shell launch refusal or Mimir's approval guard refused the call before it ran.
     Refused {
         reason: String,
     },
-    /// A stop ended the call.
     Cancelled,
 }
 
 impl ToolResultMessage {
-    /// Collects the visible text content of this tool result.
     #[must_use]
     pub fn display_content_text(&self) -> String {
         tool_result_content_text(&self.content)
     }
 
-    /// Collects text content plus model-only guidance.
     #[must_use]
     pub fn model_content_text(&self) -> String {
         append_model_guidance(self.display_content_text(), &self.details)
     }
 
-    /// Collects structured content plus model-only guidance.
     #[must_use]
     pub fn model_content_blocks(&self) -> Vec<ContentBlock> {
         let mut blocks = match &self.content {
@@ -572,7 +544,6 @@ impl ToolResultMessage {
         blocks
     }
 
-    /// Returns true when the model-visible result contains images.
     #[must_use]
     pub fn has_model_images(&self) -> bool {
         match &self.content {
@@ -603,7 +574,6 @@ pub struct MessageMetadata {
     pub request_token_anchor: Option<Box<RequestTokenAnchor>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<StopReason>,
-    /// Provider-specific metadata (cache tokens, provider message IDs, etc.).
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub provider_data: Value,
 }
@@ -764,7 +734,6 @@ impl Message {
         }
     }
 
-    /// Extract the first text content from this message.
     #[must_use]
     pub fn get_text(&self) -> Option<&str> {
         match self {
@@ -779,7 +748,6 @@ impl Message {
         }
     }
 
-    /// Collect visible transcript text into one concatenated string.
     #[must_use]
     pub fn display_text(&self) -> String {
         match self {
@@ -796,7 +764,6 @@ impl Message {
         }
     }
 
-    /// Collect text sent to the model into one concatenated string.
     #[must_use]
     pub fn model_text(&self) -> String {
         match self {

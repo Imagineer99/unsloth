@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Public presentation allowlist. Transient accumulators are view-local, never history.
 #[cfg(test)]
 use mimir_plugin_sdk::raw::presentation;
 use mimir_plugin_sdk::raw::{
@@ -35,8 +34,7 @@ fn plan(value: &api::PlanArtifact) -> Value {
         "stages":if clipped {Vec::new()} else {value.stages.clone()}, "clipped":clipped,
         "action_disabled_reason":if clipped {Some("plan_content_clipped")} else {value.action_disabled_reason.as_deref()}})
 }
-// JSON escaping can expand each byte sixfold. This aggregate text budget plus
-// bounded checklist cardinality leaves room for native state and view envelopes.
+// JSON escaping can expand each byte sixfold, so this budget leaves room for the envelopes.
 const MAX_GOAL_TEXT: usize = 64 * 1024;
 const MAX_GOAL_REQUIREMENTS: usize = 128;
 
@@ -147,7 +145,6 @@ pub fn state(state: &api::ViewState) -> Value {
     })
 }
 
-/// The pending questions and approvals, oldest first, without approval details.
 pub fn user_requests(state: &api::ViewState) -> Vec<Value> {
     state
         .user_requests
@@ -245,13 +242,10 @@ pub fn child_detail(
 
 #[derive(Default)]
 pub struct Projection {
-    // Conversation and pending request IDs captured by this native view, not another request store.
     answerable: (String, Vec<String>),
     blocks: HashMap<String, u64>,
-    // Only running tool presentation: native identity and final output remain authoritative.
     tools: HashMap<String, (Value, String, String)>,
-    // Native checkpoints name the child journal; ordered child items supply
-    // its exact attempt. This is view-local routing, not lifecycle ownership.
+    // Native checkpoints name the child journal; ordered child items supply its exact attempt.
     children: HashMap<String, u32>,
 }
 impl Projection {
@@ -505,8 +499,7 @@ impl Projection {
                 None,
                 request,
             )],
-            // Tool output deltas have no display_content authority; wait for ToolFinished.
-            // Hidden thinking, context, provider data and error diagnostics never leak.
+            // Tool output deltas wait for ToolFinished; hidden thinking, context, provider data and errors never leak.
             _ => return None,
         };
         let mut rows = rows;

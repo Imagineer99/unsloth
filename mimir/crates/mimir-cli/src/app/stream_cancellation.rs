@@ -2,8 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Immediate interruption acknowledgment; accepted cleanup stays retained through
-//! frontend transitions and shutdown. The host owns root settlement and replay.
+//! Accepted cleanup survives frontend transitions and shutdown; the host owns root settlement and replay.
+
 use std::sync::{Arc, Weak};
 
 use super::{
@@ -18,16 +18,11 @@ pub(super) struct StreamCancellationTask {
 }
 
 impl App {
-    /// Also true while a held request waits for background children: Esc then
-    /// interrupts that request.
     pub(super) fn stream_escape_is_available(&self) -> bool {
         self.parent_request_is_active()
     }
 
-    /// Whether composer input steers the active request, which the footer
-    /// advertises. Once interrupted, input waits for a successor request instead
-    /// (`SessionController::prepare_submission`), even while cleanup keeps the
-    /// session busy.
+    /// Once interrupted, input waits for a successor request, even while cleanup keeps the session busy.
     pub(crate) fn composer_steers_active_request(&self) -> bool {
         (self.state.view.is_streaming || self.stream_escape_is_available())
             && !self.controller().cancellation_is_pending()
@@ -43,7 +38,6 @@ impl App {
         let Some(mut cancellation) = controller.begin_user_cancel() else {
             return;
         };
-        // No executor lock, journal append, or child recovery precedes acknowledgment.
         self.state.end_parent_agent_execution();
         self.state.cancel_stream();
         for input in cancellation.take_queued_inputs().into_iter().rev() {
@@ -94,8 +88,7 @@ impl App {
                 self.restore_follow_up_input(&input);
             }
         }
-        // A successor may already be admitted. Never finish/cancel its UI from
-        // the older request's cleanup event.
+        // A successor may already be admitted; never finish its UI from the older cleanup event.
         if !self.controller().is_busy() && self.state.view.is_cancelling_stream() {
             self.state.abort_stream();
         }

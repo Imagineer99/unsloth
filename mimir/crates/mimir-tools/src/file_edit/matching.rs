@@ -2,38 +2,23 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Where `old_string` is in the file: the matcher levels, from exact to
-//! tolerant, and the closest text when it is nowhere.
-
 use super::{Document, Strings, lines_of};
 use std::cmp::{Ordering, Reverse};
 use std::collections::HashSet;
 use std::ops::Range;
 
-/// Mean similarity the middle lines of a [`Level::SimilarBlock`] between
-/// matching first and last lines must reach.
 const BLOCK_MIDDLE_SIMILARITY: f64 = 0.65;
-/// Characters of a file line quoted in a match description.
 const MAX_QUOTED_CHARS: usize = 60;
-/// Similarity below which no text is offered as the closest to `old_string`.
 const CLOSEST_SIMILARITY: f64 = 0.5;
-/// Line comparisons spent looking for the text closest to `old_string`.
 const MAX_CLOSEST_WORK: usize = 20_000;
 
-/// How tolerant the matcher that found `old_string` had to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Level {
     Exact,
-    /// Each line equal after trimming whitespace at its ends.
     LineTrimmed,
-    /// Each line equal after [`fold`]: whitespace runs and typographic
-    /// quotes, dashes, spaces and zero-width characters.
     Normalized,
-    /// Equal after unescaping the escapes `old_string` contains.
     Escape,
-    /// A block of as many lines, at least three, that either has the same
-    /// distinctive first and last lines and similar lines between, or the
-    /// same lines but one, a distinctive one among them.
+    /// At least three lines: similar between distinctive equal ends, or all equal but one.
     SimilarBlock,
 }
 
@@ -46,7 +31,6 @@ impl Level {
         Self::SimilarBlock,
     ];
 
-    /// Where this level finds `strings.old`, if anywhere.
     fn find(self, document: &Document<'_>, strings: &Strings) -> Option<Matches> {
         // Whitespace alone would match nearly anywhere once tolerated.
         if self != Self::Exact && strings.old.trim().is_empty() {
@@ -107,8 +91,6 @@ impl Level {
         })
     }
 
-    /// What this level ignores, when `strings` differ only in that: such an
-    /// edit would change nothing it asked for.
     pub(super) fn ignored_difference(self, strings: &Strings) -> Option<&'static str> {
         let lines = |text: &str, map: fn(&str) -> String| {
             lines_of(text).into_iter().map(map).collect::<Vec<_>>()
@@ -131,8 +113,7 @@ impl Level {
         equal.then_some(ignored)
     }
 
-    /// Whether a match at this level is applied as a line diff, rather than
-    /// by replacing the matched text with `new_string` as given.
+    /// Whether a match is applied as a line diff, not by replacing the matched text.
     pub(super) const fn applies_lines(self) -> bool {
         matches!(
             self,
@@ -141,26 +122,20 @@ impl Level {
     }
 }
 
-/// Where one level found `old_string`, with the strings it matched.
 pub(super) struct Matches {
     pub(super) level: Level,
-    /// Ranges in [`Document::text`], in order.
     pub(super) ranges: Vec<Range<usize>>,
-    /// The strings the level matched and applies: unescaped for
-    /// [`Level::Escape`], as requested otherwise.
+    /// Unescaped for [`Level::Escape`], as requested otherwise.
     pub(super) strings: Strings,
-    /// How the match differed from the file, for notes and errors.
     pub(super) tolerated: String,
 }
 
-/// Where the first level that finds `strings.old` anywhere finds it.
 pub(super) fn find(document: &Document<'_>, strings: &Strings) -> Option<Matches> {
     Level::ALL
         .into_iter()
         .find_map(|level| level.find(document, strings))
 }
 
-/// Every place `needle` occurs, overlapping places included.
 pub(super) fn occurrences(text: &str, needle: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     if needle.is_empty() {
@@ -175,9 +150,6 @@ pub(super) fn occurrences(text: &str, needle: &str) -> Vec<Range<usize>> {
     found
 }
 
-/// A line with whitespace runs read as one space, typographic quotes,
-/// dashes and spaces read as the ASCII characters models retype them as, and
-/// zero-width characters dropped.
 pub(super) fn fold(line: &str) -> String {
     let mut folded = String::with_capacity(line.len());
     let mut space = false;
@@ -202,8 +174,7 @@ pub(super) fn fold(line: &str) -> String {
     folded
 }
 
-/// The escapes in `text` that unescape to one character, in first-seen
-/// order. `\r` is left out: file lines are compared without it.
+/// `\r` is left out: file lines are compared without it.
 fn escape_kinds(text: &str) -> Vec<char> {
     let mut kinds = Vec::new();
     let mut chars = text.chars();
@@ -242,8 +213,6 @@ fn unescape(text: &str, kinds: &[char]) -> String {
     output
 }
 
-/// Lines too common to identify a place: blank, punctuation only, or a lone
-/// block keyword such as `end` or `} else {`.
 pub(super) fn is_generic(line: &str) -> bool {
     let word = line
         .trim()
@@ -271,17 +240,11 @@ pub(super) fn is_generic(line: &str) -> bool {
         )
 }
 
-/// How a block of the file fits `old_string` at [`Level::SimilarBlock`].
 enum BlockFit {
-    /// The same distinctive first and last lines, with the mean similarity
-    /// of the lines between.
     Ends(f64),
-    /// Every line but this 0-based one.
     AllBut(usize),
 }
 
-/// The blocks as long as `old_lines` that [`Level::SimilarBlock`] accepts,
-/// and how they differ from it.
 fn similar_blocks(document: &Document<'_>, old_lines: &[&str]) -> (Vec<Range<usize>>, String) {
     let count = old_lines.len();
     let lines = document.lines();
@@ -349,8 +312,6 @@ fn similar_blocks(document: &Document<'_>, old_lines: &[&str]) -> (Vec<Range<usi
     (ranges, tolerated)
 }
 
-/// The one line of `block` that differs from `wanted` after trimming, when
-/// every other line matches and one of those is distinctive.
 fn all_but_one(block: &[String], wanted: &[&str]) -> Option<usize> {
     let mut differing = None;
     for (index, (line, wanted)) in block.iter().zip(wanted).enumerate() {
@@ -366,14 +327,12 @@ fn all_but_one(block: &[String], wanted: &[&str]) -> Option<usize> {
         .then_some(differing)
 }
 
-/// A similarity as a whole percentage, rounded down so only equal text
-/// reads as 100%.
+/// Rounded down so only equal text reads as 100%.
 pub(super) fn percent(similarity: f64) -> String {
     format!("{:.0}", (similarity * 100.0).floor())
 }
 
-/// Similarity of two lines from 0 to 1: the Sørensen–Dice coefficient of
-/// their character pairs, which costs a sort rather than a full diff.
+/// Sørensen–Dice coefficient of character pairs, cheaper than a full diff.
 fn similarity(left: &str, right: &str) -> f64 {
     if left == right {
         return 1.0;
@@ -408,16 +367,11 @@ fn similarity(left: &str, right: &str) -> f64 {
     }
 }
 
-/// A count as a float; counts here are far below `u32::MAX`.
 fn count_f64(count: usize) -> f64 {
     f64::from(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
-/// The 0-based first and last lines of the block most similar to
-/// `old_lines`, with its similarity, if any is similar enough.
-///
-/// Every block is compared while that fits [`MAX_CLOSEST_WORK`]; past it,
-/// only the blocks sharing the most words with `old_lines`.
+/// Past [`MAX_CLOSEST_WORK`], only the blocks sharing the most words are compared.
 pub(super) fn closest(document: &Document<'_>, old_lines: &[&str]) -> Option<(usize, usize, f64)> {
     let wanted = old_lines.iter().map(|line| line.trim()).collect::<Vec<_>>();
     if wanted.iter().all(|line| line.is_empty()) {

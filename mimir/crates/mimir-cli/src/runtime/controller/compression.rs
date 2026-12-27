@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Manual compression uses the same context observations as an ordinary run.
-
 use super::{SessionController, SessionUpdate};
 use mimir_agent::{
     Agent, HistoryCompressionOutcome, ObservationOwner, ObservationRegistration,
@@ -40,13 +38,12 @@ impl SessionController {
         if let Some(execution) = execution.as_ref() {
             self.commit_summary_execution(execution);
         }
-        // The active request pins this captured agent/configuration through settlement.
+        // The active request pins this agent through settlement.
         drop(execution);
         let registration = self.forward_checkpoint_events(&agent, "manual-compression");
         let result = agent.compress_history(token).await;
         registration.retire().await;
-        // Applied checkpoints already emitted a public lifecycle and real usage.
-        // Skipped requests still need a useful answer, not a silent end_turn.
+        // Skipped requests still need a useful answer; applied checkpoints already emitted a public lifecycle.
         if !token.is_cancelled()
             && let Ok(outcome) = &result
         {
@@ -71,8 +68,6 @@ impl SessionController {
         result
     }
 
-    /// Forwards the root agent's checkpoint and projection events to
-    /// frontends while host-initiated compaction runs outside a run stream.
     pub(super) fn forward_checkpoint_events(
         &self,
         agent: &Agent,

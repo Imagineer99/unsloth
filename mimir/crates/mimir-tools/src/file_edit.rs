@@ -2,20 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! String-replacement file editing tool.
-//!
-//! A call replaces `old_string` with `new_string` in one file. Matchers run
-//! from exact to tolerant ([`Level`]); the first that finds any candidate
-//! decides, and it counts only when it finds one place, so a tolerant level
-//! never chooses between lookalikes.
-//!
-//! The escape level replaces the unescaped text as given. The line levels
-//! never rewrite text the model did not mean to change: they apply a line
-//! diff of `old_string` against `new_string` ([`line_diff`]), copying the
-//! lines both keep from the file and refusing when a line the edit rewrites
-//! or removes is not the file's. Only the similar-block level tolerates text
-//! that differs from the file, so only it needs this agent's view of the
-//! file to be current.
+//! Matchers run from exact to tolerant; the first with any candidate decides, and only if it finds one place.
 
 use crate::{
     FileChangeFile, FileChangeProfile, FileChangeStatus, PermissionLevel, Tool, ToolContext,
@@ -45,11 +32,8 @@ pub struct EditFileTool;
 
 const FILE_CHANGE_CONTEXT_LINES: usize = 3;
 const UPDATED_CONTEXT_LINES: usize = 3;
-/// Matches listed when `old_string` is ambiguous.
 const MAX_LISTED_MATCHES: usize = 8;
-/// Line numbers listed in a success message.
 const MAX_LISTED_LINES: usize = 20;
-/// Rows shown of one block in an error.
 const MAX_BLOCK_ROWS: usize = 40;
 /// Shorter `new_string` text is too common to show that an edit was applied.
 const MIN_APPLIED_CHARS: usize = 16;
@@ -70,8 +54,6 @@ impl Tool for EditFileTool {
         PermissionLevel::Write
     }
 
-    /// Keeps the file tools of one batch in call order, so several edits of
-    /// one file apply one after another.
     fn orders_file_access(&self) -> bool {
         true
     }
@@ -136,8 +118,7 @@ impl Tool for EditFileTool {
             }
         };
 
-        // Held from the read through the write, so no other tool of this
-        // agent tree changes the file in between.
+        // Held from the read through the write, so no other tool of this agent tree changes the file in between.
         let access = file_access::write_files(ctx).await;
         let path = match crate::path_guidance::contained_path(&input.path, "path", ctx) {
             Ok(path) => path,
@@ -224,7 +205,6 @@ struct EditInput {
     replace_all: bool,
 }
 
-/// The model's strings, with `\r\n` read as `\n` like the file's lines.
 struct Request {
     strings: Strings,
     replace_all: bool,
@@ -257,13 +237,11 @@ struct Strings {
     new: String,
 }
 
-/// One replacement of text in [`Document::text`].
 struct Replacement {
     range: Range<usize>,
     text: String,
 }
 
-/// The replacements to make, where they are, and what was corrected.
 struct PlannedEdit {
     replacements: Vec<Replacement>,
     /// 1-based first line of each replaced place.
@@ -305,8 +283,6 @@ fn plan_edit(
     }
 }
 
-/// Turns the matches of the deciding level into replacements, or explains
-/// why they cannot be made.
 fn resolve(
     document: &Document<'_>,
     matches: Matches,
@@ -379,9 +355,6 @@ fn resolve(
     })
 }
 
-/// Refuses matches that cannot be used as found: a similar block in a file
-/// this agent has not seen as it is, `replace_all` beyond what the level
-/// allows or over overlapping text, and several places without it.
 fn check_placement(
     document: &Document<'_>,
     matches: &Matches,
@@ -390,8 +363,7 @@ fn check_placement(
     observed: ObservedContent,
 ) -> Result<(), String> {
     let (level, tolerated) = (matches.level, &matches.tolerated);
-    // Only a similar block tolerates different text; the other levels match
-    // the same text written differently and need no view of the file.
+    // Only a similar block tolerates different text, so only it needs a current view of the file.
     if level == Level::SimilarBlock && observed != ObservedContent::Current {
         let reason = if observed == ObservedContent::Unseen {
             "this file has not been read in this session"
@@ -451,15 +423,12 @@ struct Span {
     last: usize,
 }
 
-/// The file as LF-joined lines for matching, mapped back to its own bytes.
 struct Document<'a> {
     original: &'a str,
     split: SplitText,
     /// The lines joined by `\n`, ending with one when the file does.
     text: String,
-    /// Offset of each line in `text`.
     starts: Vec<usize>,
-    /// Offset of each line in `original`.
     original_starts: Vec<usize>,
 }
 
@@ -492,18 +461,14 @@ impl<'a> Document<'a> {
         &self.split.lines
     }
 
-    /// 0-based line holding `offset` of [`Self::text`].
     fn line_of(&self, offset: usize) -> usize {
         self.starts.partition_point(|&start| start <= offset) - 1
     }
 
-    /// Lines `first..=last` in [`Self::text`], without the last line break.
     fn block(&self, first: usize, last: usize) -> Range<usize> {
         self.starts[first]..self.starts[last] + self.split.lines[last].len()
     }
 
-    /// Blocks of `count` lines where `matches(line, index)` holds for each
-    /// file line and the `index`th line of `old_string`.
     fn windows(&self, count: usize, matches: impl Fn(&str, usize) -> bool) -> Vec<Range<usize>> {
         let lines = self.lines();
         if count == 0 || count > lines.len() {
@@ -515,7 +480,6 @@ impl<'a> Document<'a> {
             .collect()
     }
 
-    /// The offset in the file's bytes of `offset` in [`Self::text`].
     fn original_offset(&self, offset: usize) -> usize {
         let line = self.line_of(offset);
         let column = offset - self.starts[line];
@@ -527,8 +491,7 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// The line ending of text replacing `range`: that of the line it starts
-    /// on, or the file's usual one on a final line without an ending.
+    /// The ending of the line `range` starts on, or the file's usual one on a final line without an ending.
     fn ending_for(&self, range: &Range<usize>) -> &'static str {
         match self.split.endings[self.line_of(range.start)] {
             LineEnding::None => self.split.newline.as_str(),
@@ -536,11 +499,7 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// `new` in place of the text `old` matched at `range`. A match of whole
-    /// lines keeps line breaks as a line-by-line match would: deleted lines go
-    /// with their break, and a final break only one of `old` and `new` has
-    /// follows `old`, unless dropping it would undo the edit (adding a blank
-    /// line). The note says when a break was adjusted.
+    /// A whole-line match keeps `old`'s final break and deletes lines with theirs, unless that would undo the edit.
     fn text_replacement(
         &self,
         range: &Range<usize>,
@@ -582,9 +541,7 @@ impl<'a> Document<'a> {
         )
     }
 
-    /// A line block replaced by `lines`; with none, the block's lines go
-    /// with the break after them, or at the end of the file with the break
-    /// before them unless an earlier replacement, ending at `floor`, took it.
+    /// With no `lines`, the block's following break goes too; at end of file the one before, unless already taken.
     fn line_replacement(
         &self,
         block: &Range<usize>,
@@ -605,8 +562,6 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// The edited file in its own bytes, and as LF text with the line
-    /// ranges each replacement occupies.
     fn splice(&self, replacements: &[Replacement]) -> Updated {
         let mut file = String::with_capacity(self.original.len());
         let mut text = String::with_capacity(self.text.len());
@@ -650,8 +605,7 @@ impl<'a> Document<'a> {
             .join("\n")
     }
 
-    /// The lines text matched at `range` covers: a final line break ends the
-    /// last line rather than starting the next.
+    /// A final line break ends the last line rather than starting the next.
     fn text_span(&self, range: &Range<usize>) -> Span {
         Span {
             first: self.line_of(range.start),
@@ -659,8 +613,6 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// The `count` lines a line-by-line match at `range` covers, a blank
-    /// last line included.
     fn lines_span(&self, range: &Range<usize>, count: usize) -> Span {
         let first = self.line_of(range.start);
         Span {
@@ -669,7 +621,6 @@ impl<'a> Document<'a> {
         }
     }
 
-    /// Rows of a place, at most [`MAX_BLOCK_ROWS`] of them, in a fence.
     fn block_rows(&self, span: Span) -> String {
         let shown = span.last.min(span.first + MAX_BLOCK_ROWS - 1);
         let mut rows = format!("```text\n{}\n```", self.rows(span.first, shown));
@@ -679,7 +630,6 @@ impl<'a> Document<'a> {
         rows
     }
 
-    /// Rows of one place, or the first rows of several, in a fence.
     fn match_rows(&self, spans: &[Span]) -> String {
         if let [span] = spans {
             return self.block_rows(*span);
@@ -694,8 +644,6 @@ impl<'a> Document<'a> {
     }
 }
 
-/// "line 3" or "lines 3-5" for one place; "lines 3, 9 and 2 more" for the
-/// lines several start on.
 fn places(spans: &[Span]) -> String {
     if let [span] = spans {
         return if span.first == span.last {
@@ -713,21 +661,18 @@ fn places(spans: &[Span]) -> String {
     }
 }
 
-/// The distinct 0-based lines `spans` start on.
 fn first_lines(spans: &[Span]) -> Vec<usize> {
     let mut lines = spans.iter().map(|span| span.first).collect::<Vec<_>>();
     lines.dedup();
     lines
 }
 
-/// The edited file, in its own bytes and as LF text.
 struct Updated {
     file: String,
     text: String,
     ranges: Vec<source_rows::UpdatedRange>,
 }
 
-/// Up to `limit` numbers, then how many more there are.
 fn listed(numbers: &[usize], limit: usize) -> String {
     let mut text = numbers
         .iter()
@@ -741,13 +686,11 @@ fn listed(numbers: &[usize], limit: usize) -> String {
     text
 }
 
-/// Lines of `text` as compared with file lines: a final line break ends the
-/// last line instead of starting an empty one.
+/// A final line break ends the last line instead of starting an empty one.
 fn lines_of(text: &str) -> Vec<&str> {
     split_final_break(text).0.split('\n').collect()
 }
 
-/// `text` without its final line break, and that break (`"\n"` or `""`).
 fn split_final_break(text: &str) -> (&str, &str) {
     text.strip_suffix('\n')
         .map_or((text, ""), |body| (body, "\n"))
@@ -778,8 +721,6 @@ fn not_found(document: &Document<'_>, strings: &Strings) -> String {
     )
 }
 
-/// Where `new` already occurs once, when it is distinctive enough to mean
-/// the edit was made before.
 fn already_applied(document: &Document<'_>, new: &str) -> Option<Range<usize>> {
     let wanted = new.trim();
     if wanted.chars().count() < MIN_APPLIED_CHARS || wanted.lines().all(is_generic) {
@@ -791,11 +732,7 @@ fn already_applied(document: &Document<'_>, new: &str) -> Option<Range<usize>> {
     }
 }
 
-/// Writes the file in place, refusing when it changed after it was read.
-///
-/// Tools of this agent tree write files only under exclusive file access, so
-/// only writers outside Mimir can change the file between this check and the
-/// write.
+/// Only writers outside Mimir can change the file between this check and the write.
 async fn write_unchanged_since_read(
     access: &file_access::FileWrites,
     path: &Path,

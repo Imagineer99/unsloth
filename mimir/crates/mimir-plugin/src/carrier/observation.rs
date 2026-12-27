@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Observation host interface.
-
 use super::{Arc, Future, GuestObserver, GuestStore, Pin, bindings};
 
 impl bindings::mimir::observations::session_observation::Host for GuestStore {}
@@ -15,7 +13,6 @@ type ObservationRegistrar = Arc<
         + Sync,
 >;
 
-/// Carrier-neutral registration adapter provided by the owning session host.
 #[derive(Clone)]
 pub struct SessionObservationService {
     register: ObservationRegistrar,
@@ -53,7 +50,6 @@ impl SessionObservationService {
     }
 }
 
-/// Exact inverse retained by the plugin activation ledger for one listener generation.
 pub struct SessionObservationRegistration {
     retire: Box<dyn FnOnce() -> ObservationRetirement + Send + 'static>,
 }

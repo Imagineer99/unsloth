@@ -2,13 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Carrier health of one mounted guest and its supervised restart.
-//!
-//! Every activation reports through its own generation of [`MountFailure`].
-//! The first failure of a generation is recorded durably and fails the mount.
-//! A failure after the activation committed restarts the mount with backoff;
-//! a failed activation, an unproven recovery, or an exhausted budget leaves it
-//! failed until plugins are reloaded.
+//! First failure per generation fails the mount; only post-commit failures restart, with backoff and a budget.
 
 use std::{
     collections::VecDeque,
@@ -20,22 +14,18 @@ use mimir_runtime::{DiagnosticStage, MountHandle};
 
 use crate::foundation::{DiagnosticSeverity, DiagnosticsService, OperationContext};
 
-/// Delay before each supervised restart inside [`RESTART_WINDOW`]; a failure
-/// after the last one leaves the mount failed.
+/// Delays before restarts inside [`RESTART_WINDOW`]; a failure after the last one leaves the mount failed.
 const RESTART_BACKOFF: [Duration; 3] = [
     Duration::from_secs(1),
     Duration::from_secs(5),
     Duration::from_secs(30),
 ];
 const RESTART_WINDOW: Duration = Duration::from_mins(10);
-/// The cause quoted to the model; the plugin log keeps the complete failure.
 const OUTAGE_CAUSE_CHARS: usize = 200;
 
-/// A carrier health change of one plugin mount, for host notices.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PluginStatus {
-    /// The plugin's carrier failed. `restart` is its scheduled supervised
-    /// restart, or `None` when it stays down until plugins reload.
+    /// `restart` is the scheduled supervised restart, or `None` when it stays down until plugins reload.
     Failed {
         plugin_id: String,
         cause: String,
@@ -45,20 +35,16 @@ pub enum PluginStatus {
     Restarted { plugin_id: String },
 }
 
-/// A supervised restart scheduled after a carrier failure.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PluginRestart {
-    /// Delay before the restart activates the plugin again.
     pub delay: Duration,
-    /// This restart's 1-based number inside the restart window.
+    /// 1-based number inside the restart window.
     pub attempt: usize,
-    /// Restarts allowed inside the restart window.
     pub limit: usize,
 }
 
 impl PluginStatus {
-    /// A failure's cause as one bounded line without its Wasm backtrace, as the
-    /// model is told; the plugin log keeps the complete failure.
+    /// One bounded line without Wasm backtrace, as the model is told; the plugin log keeps the complete failure.
     #[must_use]
     pub fn cause_summary(&self) -> Option<String> {
         match self {
@@ -68,7 +54,6 @@ impl PluginStatus {
     }
 }
 
-/// Receives the [`PluginStatus`] changes of the mounts it is attached to.
 pub type PluginStatusSink = Arc<dyn Fn(PluginStatus) + Send + Sync>;
 
 type ActivationLog = (DiagnosticsService, OperationContext);
@@ -77,8 +62,7 @@ type ActivationLog = (DiagnosticsService, OperationContext);
 enum Restart {
     #[default]
     None,
-    /// The failed activation is recovering; a restart follows unless
-    /// recovery fails or the budget is spent.
+    /// A restart follows unless recovery fails or the budget is spent.
     Expected,
     Scheduled,
     Refused,
@@ -91,10 +75,8 @@ struct Supervisor {
     mount: Weak<MountHandle>,
     generation: u64,
     log: Option<ActivationLog>,
-    /// The current generation committed its activation.
     activated: bool,
     never_restart: bool,
-    /// The current generation is a supervised restart.
     restarted: bool,
     /// The newest carrier failure and the generation it ended.
     failure: Option<(u64, String)>,
@@ -102,13 +84,10 @@ struct Supervisor {
     restarts: RestartBudget,
 }
 
-/// Restarts admitted inside the sliding [`RESTART_WINDOW`].
 #[derive(Default)]
 struct RestartBudget(VecDeque<Instant>);
 
 impl RestartBudget {
-    /// Admits one more restart at `now`, or returns `None` once the window's
-    /// restarts are spent.
     fn admit(&mut self, now: Instant) -> Option<PluginRestart> {
         while self
             .0
@@ -127,8 +106,7 @@ impl RestartBudget {
     }
 }
 
-/// One activation generation's authority to report carrier failure of the
-/// shared mount. Reports from an older generation are ignored.
+/// Reports from an older generation are ignored.
 #[derive(Clone, Default)]
 pub(super) struct MountFailure {
     supervisor: Arc<Mutex<Supervisor>>,
@@ -161,7 +139,6 @@ impl MountFailure {
         self.supervisor().mount = Arc::downgrade(mount);
     }
 
-    /// Starts activation `generation`, retiring every older generation's reports.
     pub(super) fn begin(&self, generation: u64) -> Self {
         let mut supervisor = self.supervisor();
         supervisor.restarted = supervisor.restart == Restart::Scheduled;
@@ -175,7 +152,6 @@ impl MountFailure {
         }
     }
 
-    /// Records this generation's failures and restarts in the plugin log too.
     pub(super) fn log_to(&self, diagnostics: DiagnosticsService, context: OperationContext) {
         let mut supervisor = self.supervisor();
         if supervisor.generation == self.generation {
@@ -183,7 +159,6 @@ impl MountFailure {
         }
     }
 
-    /// The activation committed: a later carrier failure restarts it.
     pub(super) fn activated(&self) {
         let mut supervisor = self.supervisor();
         if supervisor.generation != self.generation {
@@ -200,7 +175,6 @@ impl MountFailure {
         }
     }
 
-    /// Records the first failure of this generation durably and fails the mount.
     pub(super) fn report(&self, stage: &str, message: String) {
         let mut supervisor = self.supervisor();
         if supervisor.generation != self.generation
@@ -246,7 +220,6 @@ impl MountFailure {
         }
     }
 
-    /// Restarts the failed mount after its backoff when the failure allows it.
     async fn supervise(self, mount: Arc<MountHandle>) {
         let Some(failures) = mount.failure().await else {
             return;
@@ -344,9 +317,7 @@ impl MountFailure {
         }
     }
 
-    /// Whether the plugin is still mounted but not running: this activation
-    /// failed, or none is active while a restart is pending. A retired mount is
-    /// not down.
+    /// True if this activation failed or a restart is pending; a retired mount is not down.
     pub(super) async fn is_down(&self) -> bool {
         let (failed, mount) = {
             let supervisor = self.supervisor();
@@ -367,7 +338,6 @@ impl MountFailure {
         self.supervisor().plugin_id.clone()
     }
 
-    /// Model-facing explanation once a carrier failure ended this generation.
     pub(super) fn outage(&self) -> Option<String> {
         let supervisor = self.supervisor();
         let (failed, cause) = supervisor.failure.as_ref()?;
@@ -398,7 +368,6 @@ impl MountFailure {
 const WASM_BACKTRACE: &str = "error while executing at wasm backtrace:";
 const WASM_TRAP: &str = "wasm trap:";
 
-/// The failure as one bounded line without its Wasm backtrace.
 fn bounded_cause(cause: &str) -> String {
     let (head, trap) = cause
         .split_once(WASM_BACKTRACE)
@@ -413,8 +382,6 @@ fn bounded_cause(cause: &str) -> String {
     mimir_types::text::truncate_end_with_marker(&line, OUTAGE_CAUSE_CHARS, "…")
 }
 
-/// The one place a supervision change leaves the carrier: the host log, the
-/// plugin log, and the optional host sink.
 fn announce(log: Option<&ActivationLog>, sink: Option<&PluginStatusSink>, status: PluginStatus) {
     let (severity, message) = match &status {
         PluginStatus::Failed {

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Shared runtime error type and retry helpers.
-
 use crate::compaction::ContextTokenBreakdown;
 use chrono::{DateTime, Utc};
 use std::{
@@ -63,8 +61,7 @@ pub enum MimirError {
     Other(#[from] anyhow::Error),
 }
 
-/// Public-safe failure metadata. Never carries provider bodies, URLs, or credentials.
-/// Capture this before reducing a runtime error to its private diagnostic text.
+/// Never carries provider bodies, URLs, or credentials; capture before reducing the error to text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FailureDiagnostic {
@@ -123,7 +120,6 @@ enum ProviderFailureDisposition {
     Fatal,
 }
 
-/// A classified provider failure with minimal retry metadata.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProviderFailure {
     disposition: ProviderFailureDisposition,
@@ -150,13 +146,11 @@ impl ProviderFailure {
         }
     }
 
-    /// Creates a retryable provider failure.
     #[must_use]
     pub fn retryable(message: impl Into<String>, retry_after: Option<Duration>) -> Self {
         Self::new(ProviderFailureDisposition::Retryable, message, retry_after)
     }
 
-    /// Creates a provider-reported context-overflow failure.
     #[must_use]
     pub fn context_overflow(message: impl Into<String>, retry_after: Option<Duration>) -> Self {
         Self::new(
@@ -166,7 +160,6 @@ impl ProviderFailure {
         )
     }
 
-    /// Creates a non-retryable provider failure.
     #[must_use]
     pub fn fatal(message: impl Into<String>, retry_after: Option<Duration>) -> Self {
         Self::new(ProviderFailureDisposition::Fatal, message, retry_after)
@@ -181,7 +174,6 @@ impl ProviderFailure {
         }
     }
 
-    /// Returns whether this failure should be retried.
     #[must_use]
     pub const fn is_retryable(&self) -> bool {
         matches!(self.disposition, ProviderFailureDisposition::Retryable)
@@ -205,7 +197,6 @@ impl ProviderFailure {
         )
     }
 
-    /// Returns a provider retry delay hint, if present.
     #[must_use]
     pub const fn retry_after(&self) -> Option<Duration> {
         self.retry_after
@@ -218,12 +209,9 @@ impl Display for ProviderFailure {
     }
 }
 
-/// Provider HTTP statuses that are safe to retry.
-///
-/// Includes 520 and 524 because gateways use them for transient upstream failures.
+/// Gateways use 520 and 524 for transient upstream failures.
 pub const RETRYABLE_PROVIDER_STATUSES: [u16; 8] = [429, 500, 502, 503, 504, 520, 524, 529];
 
-/// Returns whether a provider HTTP status is transient.
 #[must_use]
 pub fn is_retryable_provider_status(status: u16) -> bool {
     RETRYABLE_PROVIDER_STATUSES.contains(&status)
@@ -255,7 +243,6 @@ pub fn retry_after_from_headers(headers: &reqwest::header::HeaderMap) -> Option<
         })
 }
 
-/// Classifies a provider HTTP failure.
 #[must_use]
 pub fn classify_provider_http_failure(
     status: u16,
@@ -271,7 +258,6 @@ pub fn classify_provider_http_failure(
     failure
 }
 
-/// Classifies a provider stream failure.
 #[must_use]
 pub fn classify_provider_stream_failure(
     message: impl Into<String>,

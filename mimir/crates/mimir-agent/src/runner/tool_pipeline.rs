@@ -23,7 +23,6 @@ pub(super) struct ToolExecutionRunContext<'a> {
     pub(super) turn: u32,
     pub(super) mode: SessionMode,
     pub(super) execution: &'a ExecutionController,
-    /// The output limit ended the reply inside its last call.
     pub(super) cut_last_call: bool,
 }
 
@@ -99,8 +98,7 @@ pub(super) async fn execute_tool_calls(
     .await
 }
 
-/// Runs `finish_goal`'s completion reviews while its batch waits on them, so
-/// the review borrows the run's agent and budget without outliving the batch.
+/// Runs while the batch waits, so a review borrows the run's budget without outliving the batch.
 async fn serve_goal_reviews<T>(
     agent: &Agent,
     execution: &ExecutionController,

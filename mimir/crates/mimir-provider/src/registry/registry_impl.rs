@@ -12,14 +12,12 @@ use super::{
     spec::{AuthRequirement, HeaderSpec, ModelRow, ModelSpec, ProviderSpec, ResolvedModel},
 };
 
-/// Provider registry with built-in and configured providers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProviderRegistry {
     providers: Vec<ProviderSpec>,
 }
 
 impl ProviderRegistry {
-    /// Creates a registry containing built-in providers.
     #[must_use]
     pub fn builtin() -> Self {
         Self {
@@ -27,9 +25,7 @@ impl ProviderRegistry {
         }
     }
 
-    /// Creates a registry containing built-ins plus configured providers. Configured
-    /// built-ins keep their place; other providers follow in name order, whatever order
-    /// they are supplied in.
+    /// Configured built-ins keep their place; other providers follow in name order.
     #[must_use]
     pub fn with_configured<I>(configured: I) -> Self
     where
@@ -45,7 +41,6 @@ impl ProviderRegistry {
         registry
     }
 
-    /// Inserts or replaces a provider spec.
     pub fn insert(&mut self, provider: ProviderSpec) {
         if let Some(existing) = self
             .providers
@@ -58,7 +53,6 @@ impl ProviderRegistry {
         }
     }
 
-    /// Looks up a provider by ID.
     #[must_use]
     pub fn provider(&self, provider_id: &str) -> Option<&ProviderSpec> {
         self.providers
@@ -66,14 +60,12 @@ impl ProviderRegistry {
             .find(|provider| provider.id == provider_id)
     }
 
-    /// Returns all provider specs.
     #[must_use]
     pub fn providers(&self) -> &[ProviderSpec] {
         &self.providers
     }
 
-    /// Returns providers whose auth resolves with the supplied auth store. Never touches the
-    /// network, so endpoint reachability is the caller's to establish.
+    /// Never touches the network: the caller must check reachability.
     #[must_use]
     pub fn authenticated_providers(&self, auth: &AuthStore) -> Vec<&ProviderSpec> {
         self.providers
@@ -82,7 +74,7 @@ impl ProviderRegistry {
             .collect()
     }
 
-    /// Unauthenticated providers are probed synchronously, so async callers must run this on a blocking thread.
+    /// Probes unauthenticated providers synchronously: async callers must use a blocking thread.
     #[must_use]
     pub fn available_providers(&self, auth: &AuthStore) -> Vec<&ProviderSpec> {
         self.authenticated_providers(auth)
@@ -91,7 +83,6 @@ impl ProviderRegistry {
             .collect()
     }
 
-    /// Returns flat model rows for all providers.
     #[must_use]
     pub fn model_rows(&self) -> Vec<ModelRow> {
         self.providers
@@ -100,7 +91,6 @@ impl ProviderRegistry {
             .collect()
     }
 
-    /// Returns flat model rows for authenticated providers without probing endpoints.
     #[must_use]
     pub fn authenticated_model_rows(&self, auth: &AuthStore) -> Vec<ModelRow> {
         self.authenticated_providers(auth)
@@ -117,10 +107,6 @@ impl ProviderRegistry {
             .collect()
     }
 
-    /// Resolves a provider/model pair into adapter-ready metadata.
-    ///
-    /// # Errors
-    /// Returns an error when the provider is unknown or required auth is absent.
     pub fn resolve_model(
         &self,
         provider_id: &str,
@@ -156,18 +142,11 @@ impl ProviderRegistry {
         })
     }
 
-    /// Builds a concrete provider from a resolved model.
     pub fn build_provider(resolved: &ResolvedModel) -> Box<dyn Provider> {
         Box::new(build_provider(resolved))
     }
 
-    /// Builds a provider without requiring model metadata.
-    ///
-    /// This is intended for transport-only operations such as remote model
-    /// listing, where strict catalog resolution would otherwise block discovery.
-    ///
-    /// # Errors
-    /// Returns an error when adapter construction or auth resolution fails.
+    /// For transport-only calls such as model listing, which strict catalog resolution would block.
     pub fn build_provider_for_listing(
         provider: &ProviderSpec,
         auth: &AuthStore,

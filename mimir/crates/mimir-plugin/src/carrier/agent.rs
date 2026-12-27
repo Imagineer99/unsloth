@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Agent host interface.
-
 use super::{
     AgentRun, AgentRunCallContext, AgentRunRequest, AgentRunService, Arc, AtomicBool, Future,
     GuestAgentInterceptorCallback, GuestInterceptor, GuestStore, Ordering, Pin, Resource,
@@ -187,7 +185,6 @@ type InterceptionRegistrar = Arc<
         + Sync,
 >;
 
-/// Carrier-neutral adapter from guest registration to the session interception kernel.
 #[derive(Clone)]
 pub struct AgentInterceptionService {
     register: InterceptionRegistrar,
@@ -244,7 +241,6 @@ impl AgentInterceptionService {
     }
 }
 
-/// Exact inverse retained by the guest activation ledger for one contribution.
 pub struct AgentInterceptionRegistration {
     retire: Box<dyn FnOnce() -> InterceptionRetirement + Send + 'static>,
 }
@@ -282,7 +278,6 @@ type AgentProfileRegistrar = Arc<
         + Sync,
 >;
 
-/// Exact inverse retained by an Activation for one guest profile contribution.
 pub struct AgentProfileRegistration {
     generation: String,
     retire: Box<dyn FnOnce() -> InterceptionRetirement + Send + 'static>,
@@ -311,7 +306,6 @@ impl AgentProfileRegistration {
     }
 }
 
-/// Semantic Agent Runtime Service shared by profiles, observation, and interception.
 #[derive(Clone)]
 pub struct AgentRuntimeService {
     profiles: AgentProfileRegistrar,

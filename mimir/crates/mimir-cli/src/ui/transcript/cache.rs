@@ -350,7 +350,6 @@ impl TranscriptAssembly {
 }
 
 impl TranscriptRenderCache {
-    /// Prepare the existing render cache off the UI thread when restoring history.
     pub(crate) fn for_history(
         session_id: &str,
         state: &crate::state::AppState,
@@ -407,9 +406,7 @@ impl TranscriptRenderCache {
         lines + usize::from(lines != 0)
     }
 
-    /// Renders unprepared turns next to the viewport before it can show their absence.
-    /// Rows are inserted at the gap, so content above it keeps its offset and content
-    /// below it moves down with the scroll offset and selection.
+    /// Renders unprepared turns near the viewport before their gap can show; content above keeps its offset.
     pub(crate) fn prepare_history_window(&mut self, app: &mut App, width: u16, height: u16) {
         self.sync_epoch(app, width);
         if self.unprepared.is_empty()
@@ -426,7 +423,6 @@ impl TranscriptRenderCache {
         let offset = app.state.transcript.transcript_scroll_offset();
         let viewport = usize::from(height);
         let rows = viewport.saturating_mul(3).max(128);
-        // Home reveals the first turns without rendering the turns between them and the tail.
         let above_gap = top_requested || (!app.state.is_sticky_bottom() && offset < gap_row);
         // A held selection carried across the gap by Home or End must copy the turns in it.
         let selection_spans_gap = app
@@ -500,7 +496,6 @@ impl TranscriptRenderCache {
         let inline_active =
             has_inline && app.state.transcript_expansion() != TranscriptExpansion::LatestAssistant;
         if inline_active || (self.inline_active && !has_inline) {
-            // Inline layouts are rebuilt from current surface geometry, but share body slices.
             self.current_layout = None;
             self.committed = None;
             self.full_session = None;
@@ -543,7 +538,6 @@ impl TranscriptRenderCache {
         };
 
         if current.session_scope != next.session_scope {
-            // A reopened session starts at its tail; the history window renders older turns on demand.
             self.unprepared = 0..app.state.transcript.turns.len();
         }
         let last = app.state.transcript.turns.len().saturating_sub(1);
@@ -566,7 +560,6 @@ impl TranscriptRenderCache {
         self.epoch = Some(next);
     }
 
-    /// Closing expansion keeps normal layout and text, but drops full-mode renders.
     fn release_expanded(&mut self) {
         self.full_session = None;
         for (_, parts) in self.turns.values_mut() {
@@ -1205,12 +1198,10 @@ impl TranscriptRenderCache {
     }
 }
 
-/// Turns in the history window: those before and after the unprepared range.
 fn prepared_turns(unprepared: &Range<usize>, len: usize) -> impl Iterator<Item = usize> {
     (0..unprepared.start.min(len)).chain(unprepared.end.min(len)..len)
 }
 
-/// Whether the window starts at the first turn, so the startup splash precedes it.
 fn renders_first_turn(unprepared: &Range<usize>) -> bool {
     unprepared.start > 0 || unprepared.is_empty()
 }

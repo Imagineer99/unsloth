@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! A provider that records requests and replays scripted stop reasons.
-
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
@@ -13,12 +11,9 @@ use async_trait::async_trait;
 use mimir_provider::{CompletionRequest, CompletionStream, Provider, ProviderCapabilities};
 use mimir_types::{Result, StopReason, StreamEvent, Usage};
 
-/// Context window advertised by a default [`CapturingProvider`].
 pub const DEFAULT_CONTEXT_WINDOW: u64 = 128_000;
 
-/// [`Provider`] that records every request and returns a streamed text reply.
-///
-/// Stop reasons are replayed in order; once exhausted, `EndTurn` is used.
+/// Once `stop_reasons` run out, replies end with `EndTurn`.
 #[derive(Clone)]
 pub struct CapturingProvider {
     requests: Arc<Mutex<Vec<CompletionRequest>>>,
@@ -28,7 +23,6 @@ pub struct CapturingProvider {
 }
 
 impl CapturingProvider {
-    /// Provider replaying `stop_reasons` in order.
     pub fn new(stop_reasons: impl IntoIterator<Item = StopReason>) -> Self {
         Self {
             requests: Arc::new(Mutex::new(Vec::new())),
@@ -38,7 +32,6 @@ impl CapturingProvider {
         }
     }
 
-    /// As [`CapturingProvider::new`] with an explicit context window.
     #[must_use]
     pub fn with_context_window(
         stop_reasons: impl IntoIterator<Item = StopReason>,
@@ -50,7 +43,6 @@ impl CapturingProvider {
         }
     }
 
-    /// As [`CapturingProvider::new`] with an explicit reported input-token count.
     #[must_use]
     pub fn with_input_tokens(
         stop_reasons: impl IntoIterator<Item = StopReason>,
@@ -62,12 +54,9 @@ impl CapturingProvider {
         }
     }
 
-    /// Clone of every request admitted so far.
-    ///
     /// # Panics
     ///
-    /// Panics if the request-capture mutex was poisoned by a concurrent
-    /// holder panicking, which cannot happen in test use.
+    /// Panics if the request-capture mutex was poisoned by a concurrent holder panicking, which cannot happen in test use.
     #[must_use]
     pub fn requests(&self) -> Vec<CompletionRequest> {
         self.requests
@@ -113,7 +102,6 @@ impl Provider for CapturingProvider {
     }
 }
 
-/// Streamed `"answer"` text response with an explicit input-token count.
 #[must_use]
 pub fn streaming_text_response_with_input(
     stop_reason: StopReason,

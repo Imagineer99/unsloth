@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! JSONL session store.
-
 #[cfg(test)]
 use super::{
     INJECTED_FINALIZE_ERROR, INJECTED_ROLLBACK_SYNC_ERROR, INJECTED_WRITE_ERROR, TestMutationFault,
@@ -215,9 +213,7 @@ impl JsonlSessionStore {
     }
 }
 
-/// A crash mid-append leaves the last line without its newline, and the next
-/// append would fuse onto it. End a whole entry with its newline, or cut a torn
-/// one off; readers already skip it. Returns the file's new length.
+/// Ends a whole last entry with its newline or cuts a torn one, so the next append cannot fuse onto it.
 fn finish_torn_tail(root: &ContainedDir, name: &str, len: u64) -> std::io::Result<u64> {
     use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 

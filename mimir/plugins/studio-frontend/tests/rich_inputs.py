@@ -221,7 +221,6 @@ def main() -> None:
         report["checks"].append("live and saved rows expose Full thinking; saved public user row counts images without base64 or private file and skill bodies")
         altered = dict(original, text = "changed @project-visual", file_mentions = [], subagent_mentions = [], skill_mentions = [{"name": "project-visual", "path": "/different/identity/SKILL.md", "start": 8, "end": 23}],
                        images = [{"mime_type": "image/png", "data": base64.b64encode(png(b"\x00\x00\xff")).decode()}])
-        # Altered caller data must not replace an already accepted request's input.
         assert frontend.call("prompt", altered)["request_id"] == request_id
         assert len(provider_requests) == 1
         exact = frontend.call("state", {"conversation_id": conversation})

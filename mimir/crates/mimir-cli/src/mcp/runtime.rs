@@ -116,12 +116,11 @@ struct RuntimeInner {
     activity_epoch: std::sync::atomic::AtomicU64,
     active_requests: std::sync::atomic::AtomicUsize,
     // Direct host-service requests are not covered by the tool execution owner.
-    // Readers span complete requests; a management writer is reversible admission.
     direct_requests: Arc<tokio::sync::RwLock<()>>,
     servers: RwLock<BTreeMap<String, Arc<ServerState>>>,
     startup: Mutex<Option<StartupConnections>>,
     revisions: Mutex<management::McpRevisions>,
-    // Replaced configured generations remain session-owned until cleanup succeeds.
+    // Replaced generations remain session-owned until cleanup succeeds.
     retiring_servers: RwLock<Vec<Arc<ServerState>>>,
 }
 
@@ -263,8 +262,7 @@ impl McpRuntime {
         read_lock(&self.inner.servers).keys().cloned().collect()
     }
 
-    /// Configured/client servers, excluding transient SDK `attach_mcp` grants.
-    /// Grant ownership is explicit; server names do not identify plugins.
+    /// Excludes transient SDK `attach_mcp` grants.
     pub(crate) fn standalone_names(&self) -> BTreeSet<String> {
         let servers = read_lock(&self.inner.servers);
         let owners = read_lock(&self.inner.owned_servers);
@@ -395,15 +393,13 @@ impl McpRuntime {
                 .then_some(server)
             })
             .collect();
-        // Do not publish or connect a replacement while an old generation still
-        // owns unfinished native cleanup. A failed pass retains its exact owner.
+        // Do not publish or connect a replacement while an old generation still owns unfinished cleanup.
         if !self.retire_configured(removed).await {
             return Err("MCP reload cleanup is still pending; its configured generation is retained until awaited settlement".into());
         }
         *write_lock(&self.inner.servers) = next;
         *write_lock(&self.inner.session_servers) = clients;
-        // Bind evidence to the exact loaded snapshot, even if a save occurs
-        // while connecting. Invalid partial installs cannot claim a full revision.
+        // Bind the revision to the loaded snapshot: a save may occur while connecting.
         lock(&self.inner.revisions).applied = complete_definitions.then_some(installed_revision);
         if background_connect {
             self.start_connecting();
@@ -426,8 +422,7 @@ impl McpRuntime {
         Ok(servers.into_iter().map(|server| server.status()).collect())
     }
 
-    /// Permanently seal direct admission, independently of temporary configuration
-    /// guards. Transport retirement still belongs to awaited shutdown.
+    /// Seals direct admission permanently; transport retirement still belongs to awaited `shutdown`.
     pub(crate) fn close_admission(&self) {
         self.inner.closed.store(true, Ordering::SeqCst);
     }
@@ -445,8 +440,7 @@ impl McpRuntime {
         let servers = read_lock(&self.inner.retiring_servers).clone();
         let settled = Arc::new(AtomicBool::new(true));
         let cleanup = settled.clone();
-        // Each connection has bounded awaited native cleanup. A transport-level
-        // timeout must not drop a batch of cleanup futures and their owners.
+        // A timeout here must not drop a batch of cleanup futures and their owners.
         run_lifecycle_tasks(servers, move |server| {
             let cleanup = cleanup.clone();
             async move {
@@ -460,7 +454,7 @@ impl McpRuntime {
             write_lock(&self.inner.retiring_servers).clear();
             true
         } else {
-            false // exact old generations remain retry-owned by this session
+            false
         }
     }
 
@@ -475,9 +469,7 @@ impl McpRuntime {
             server.retired.store(true, Ordering::Release);
         }
         self.stop_connecting().await;
-        // Each server bounds and awaits its own cleanup. An aggregate timeout
-        // would abort the JoinSet after disconnect took its client out of the
-        // retained server, losing cleanup authority and allowing an early retry.
+        // An aggregate timeout would abort cleanup and lose its retained owner, allowing an early retry.
         self.retire_configured(servers).await
     }
 
@@ -500,9 +492,7 @@ impl McpRuntime {
             .collect()
     }
 
-    /// Refuse, rather than cancel or wait for, an active direct MCP request.
-    /// Hold across configuration apply/reconnect. Drop reopens admission, but
-    /// never clears permanent shutdown. This does not replace lifecycle cleanup.
+    /// Refuses, never cancels, active direct requests; hold across apply/reconnect; drop never clears shutdown.
     pub(crate) fn is_quiescent(&self) -> bool {
         self.inner.active_requests.load(Ordering::SeqCst) == 0
             && !self.inner.closed.load(Ordering::SeqCst)
@@ -982,8 +972,7 @@ impl ServerState {
         cancel: &CancellationToken,
         deadline: tokio::time::Instant,
     ) -> Result<Arc<Connected>, String> {
-        // A closed peer may still own an unfinished transport close. Never
-        // discard that client or open a replacement until its retained task joins.
+        // A closed peer may still own an unfinished close; never open a replacement until it joins.
         let previous = self.connection.lock().await.clone();
         if let Some(previous) = previous
             && !previous.close().await
@@ -1060,8 +1049,7 @@ impl ServerState {
                 self.name
             ));
         }
-        // Keep cleanup authority in the server even if a close waiter is
-        // cancelled. Drop the slot guard before awaiting the retained completion.
+        // Keep the client in the server in case this waiter is cancelled; drop the slot guard before awaiting close.
         let client = self.connection.lock().await.clone();
         if let Some(client) = client
             && !client.close().await
@@ -1377,9 +1365,7 @@ impl Connected {
                     ) else {
                         unreachable!("the running service is taken exactly once")
                     };
-                    // RMCP's timed close consumes its JoinHandle even on timeout.
-                    // This native task owns the untimed close to actual completion;
-                    // every timed/cancelled waiter can later join the same authority.
+                    // RMCP's timed close consumes its JoinHandle even on timeout, so this task owns the untimed close.
                     tokio::spawn(async move {
                         sender.send_replace(Some(running.close().await.is_ok()));
                     });

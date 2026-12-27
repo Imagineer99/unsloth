@@ -2,12 +2,10 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Session configuration shared by protocol adapters and plugin controls.
-
 use crate::{runtime::SessionHost, session::ThinkingEffort};
 use mimir_agent::SessionMode;
 
-/// Keep selection failures separate from private setup diagnostics until the frontend boundary.
+/// Setup diagnostics are private: keep them separate until the frontend boundary.
 #[derive(Debug, Clone)]
 pub(crate) enum ConfigurationError {
     InvalidSelection(String),
@@ -45,7 +43,7 @@ pub(crate) struct SessionConfiguration {
     pub(crate) settings: crate::session::SessionConfig,
     pub(crate) selected: EffectiveConfig,
     pub(crate) providers: Vec<ProviderChoice>,
-    /// Exact selection retained for explicit recovery, not a fallback identity.
+    /// Exact selection kept for explicit recovery, not a fallback identity.
     pub(crate) unavailable: Option<String>,
 }
 
@@ -234,9 +232,7 @@ impl SessionConfiguration {
             next.reconcile_preservation();
         }
         let mut selected = next.effective();
-        // Native settings reload can withdraw a formerly offered level. Reconcile
-        // that saved override to today's native controls; explicit user effort
-        // below is still validated exactly and never clamped.
+        // A settings reload can withdraw a saved level; explicit user effort below is never clamped.
         if change.settings.is_some() {
             selected.reasoning = selected
                 .reasoning
@@ -260,7 +256,6 @@ impl SessionConfiguration {
         Ok(())
     }
 
-    /// Validate the whole selection before publishing it, including explicit reasoning.
     pub(crate) fn set(&mut self, selected: EffectiveConfig) -> Result<(), String> {
         let (Some(provider_id), Some(model_id)) = (&selected.provider, &selected.model) else {
             if selected.provider.is_some() || selected.model.is_some() {
@@ -292,7 +287,7 @@ impl SessionConfiguration {
         Ok(())
     }
 
-    /// A different qualified identity resets to its native default, never a remembered override.
+    /// A different model resets to its native default, never a remembered override.
     pub(crate) fn select_model(
         &mut self,
         provider: &str,
@@ -320,7 +315,6 @@ impl SessionConfiguration {
         Ok(())
     }
 
-    /// Refresh capability/default without changing an existing supported preference.
     pub(crate) fn reconcile_preservation(&mut self) {
         if let Some(model) = self.current_model() {
             self.selected.preserve_thinking = model
@@ -400,9 +394,7 @@ pub(crate) fn provider_choices(config: &crate::session::SessionConfig) -> Vec<Pr
         .collect::<Vec<_>>();
 
     for contributed in config.model_catalog.0.models() {
-        // Session-native registrations are execution generations, not a second
-        // source of configuration inventory. Retained generations must not
-        // resurrect removed models after a native settings refresh.
+        // Retained session generations must not resurrect models removed by a settings refresh.
         if contributed.owner.starts_with("native-session:") {
             continue;
         }

@@ -15,9 +15,7 @@ enum GoalProviderStep {
     },
     Tools(Vec<(&'static str, serde_json::Value)>),
     Error(&'static str),
-    /// Never answers; notifies `reached` once the request arrives.
     Pending(Arc<tokio::sync::Notify>),
-    /// Answers after `release`, notifying `reached` once the request arrives.
     GatedText {
         reached: Arc<tokio::sync::Notify>,
         release: Arc<tokio::sync::Notify>,
@@ -173,8 +171,6 @@ fn text_step(text: &'static str) -> GoalProviderStep {
 
 const REPORT: &str = "## Outcome\nThe change is delivered.";
 
-/// Everything the model saw in one request: instructions, retained context,
-/// and message text.
 fn request_text(request: &CompletionRequest) -> String {
     let mut text = request.instructions.stable.clone().unwrap_or_default();
     text.push('\n');

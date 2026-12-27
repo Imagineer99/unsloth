@@ -62,7 +62,6 @@ pub(super) fn apply_models_file(
                     .custom_providers
                     .insert(provider_id.clone(), provider);
             }
-            // Local additions to a provider the catalog has not supplied yet.
             Err(error) if error == "baseUrl is required" => {
                 tracing::debug!(
                     provider = %provider_id,
@@ -74,8 +73,7 @@ pub(super) fn apply_models_file(
     }
 }
 
-/// Reapply only explicit model fields after exact gateway metadata. The raw
-/// document, not resolved values, is the authority for user precedence.
+/// The raw document, not resolved values, decides which fields the user set.
 pub(super) fn reapply_model_overrides(
     models_path: &Path,
     settings: &mut MimirSettings,
@@ -115,8 +113,6 @@ pub(super) fn reapply_model_overrides(
     }
 }
 
-/// Provider specs converted from one models.dev document, with conversion errors kept
-/// unlabelled until a load reports them.
 #[derive(Debug, Default, PartialEq)]
 pub(super) struct ModelsDevProviders {
     providers: Vec<(String, ProviderSpec)>,
@@ -145,8 +141,7 @@ impl ModelsDevProviders {
     }
 }
 
-/// Converts every models.dev provider over the builtin spec it extends. The result depends
-/// only on the document, so callers convert each parsed document once.
+/// The result depends only on the document, so callers convert each parsed document once.
 pub(super) fn convert_models_dev_providers(
     providers: &Map<String, Value>,
     models: &Map<String, Value>,

@@ -27,9 +27,7 @@ const CHATGPT_PROVIDER_ID: &str = "chatgpt";
 // Refresh before expiry so a provider is not built with a token that expires mid-request.
 const OAUTH_REFRESH_SKEW_MILLIS: u64 = 5 * 60 * 1000;
 
-/// Background work started by the model dialog. Dialog-scoped work stops when the dialog closes;
-/// provider refreshes outlive it so endpoint-validated discovery can still reach the cache.
-/// Shutdown cancels and awaits every retained task.
+/// Dialog work stops when the dialog closes; provider refreshes outlive it; shutdown awaits every task.
 #[derive(Debug)]
 pub(super) struct ModelWork {
     shutdown: CancellationToken,
@@ -100,8 +98,6 @@ fn endpoint_status(dialog: Option<&ModelOverlay>, spec: &ProviderSpec) -> Option
         .map(|entry| entry.status)
 }
 
-/// Providers a refresh queries: authenticated, reachable, enabled, able to list models live and,
-/// unless forced, past their discovery freshness.
 fn refresh_drafts(
     registry: &ProviderRegistry,
     credentials: &HashMap<String, ProviderCredential>,
@@ -229,9 +225,7 @@ impl App {
         self.refresh_provider_models(false);
     }
 
-    /// Reloads settings and credentials, then refreshes an open dialog's projection. Credential
-    /// saves and finished transitions call this so browsing never shows stale status, current
-    /// or default markers.
+    /// Credential saves and finished transitions call this so browsing never shows stale status.
     pub(super) fn refresh_model_inventory(&mut self) {
         if matches!(self.state.view.overlay, Overlay::Model(_)) {
             self.reload_model_config();
@@ -239,8 +233,7 @@ impl App {
         }
     }
 
-    /// Replaces an open dialog's projection, keeping its phase, query and highlights, and probes
-    /// only endpoints this dialog has not checked.
+    /// Keeps the dialog's phase and query, and probes only endpoints this dialog has not checked.
     fn replace_model_inventory(&mut self) {
         if !matches!(self.state.view.overlay, Overlay::Model(_)) {
             return;
@@ -257,7 +250,6 @@ impl App {
         self.spawn_provider_reachability_checks(generation, unprobed);
     }
 
-    /// Keeps the open dialog's `current` marker on the live connection.
     pub(super) fn sync_model_dialog_connection(&mut self) {
         let current = self.live_model_identity();
         if let Some(overlay) = model_dialog(&mut self.state.view.overlay) {
@@ -272,8 +264,7 @@ impl App {
             .map(|connection| (connection.provider_id().into(), connection.model().into()))
     }
 
-    /// F5 probes endpoints that need no credential again as well as refreshing catalogs, so a
-    /// local server started or stopped since the dialog opened shows without reopening it.
+    /// Also probes keyless endpoints again, so a local server started or stopped since opening shows.
     pub(super) fn force_refresh_provider_models(&mut self) {
         let generation = self.next_background_request_id();
         let Some(overlay) = model_dialog(&mut self.state.view.overlay)
@@ -286,9 +277,7 @@ impl App {
         self.refresh_provider_models(true);
     }
 
-    /// Refreshes every eligible configured native provider that supports live listing. Choosing
-    /// the providers probes endpoints and reads the discovery cache, so it runs on an owned
-    /// blocking thread and reports back before any fetch starts.
+    /// Choosing providers probes endpoints and reads the cache, so it runs on an owned blocking thread.
     fn refresh_provider_models(&mut self, force: bool) {
         if model_dialog(&mut self.state.view.overlay)
             .is_some_and(|overlay| overlay.refresh_request.is_some())
@@ -449,8 +438,7 @@ impl App {
         self.state.request_redraw();
     }
 
-    /// Configures the highlighted model. A staged custom provider is saved first, through the
-    /// same path that always saved it on model selection.
+    /// A staged custom provider is saved first.
     pub(super) fn select_model(&mut self, choice: &ModelChoice) {
         if self.transition_pending() {
             if let Some(overlay) = model_dialog(&mut self.state.view.overlay) {
@@ -503,8 +491,7 @@ impl App {
         warnings
     }
 
-    /// Known models of authenticated providers. An endpoint that needs no credential keeps its
-    /// models until the dialog finds it unreachable, so nothing here dials the network.
+    /// A keyless endpoint keeps its models until the dialog finds it unreachable; nothing here dials the network.
     fn selectable_model_choices(&self, dialog: Option<&ModelOverlay>) -> Vec<ModelChoice> {
         let registry = connection::registry_for_session(&self.session.config);
         let mut choices =
@@ -525,8 +512,7 @@ impl App {
                     )
                 })
                 .collect::<Vec<_>>();
-        // Follow the provider list order and keep each provider's own model order, which
-        // lists the newest models first.
+        // Keep each provider's own model order, which lists the newest models first.
         let position = |id: &str| {
             registry
                 .providers()
@@ -543,9 +529,7 @@ impl App {
             && crate::config::project_overrides_hidden_models(&self.session.config.cwd)
     }
 
-    /// Projects runtime catalogs, credentials and effective settings for the model dialog.
-    /// Providers keep registry order whatever their status, so the list never reshuffles;
-    /// plugin-only providers follow. Catalog providers nobody set up are left to search.
+    /// Providers keep registry order whatever their status, so the list never reshuffles.
     fn model_inventory(&self, dialog: Option<&ModelOverlay>) -> ModelInventory {
         let registry = connection::registry_for_session(&self.session.config);
         let models = self.selectable_model_choices(dialog);
@@ -804,8 +788,7 @@ impl App {
         }
     }
 
-    /// Saves visibility globally, then reports the effective result. Trusted project settings can
-    /// mask the global map, so the effect is read back rather than assumed.
+    /// Trusted project settings can mask the global map, so the effect is read back.
     pub(super) fn toggle_model_visibility(&mut self, choice: &ModelChoice) {
         let Some(overlay) = model_dialog(&mut self.state.view.overlay) else {
             return;
@@ -1049,7 +1032,6 @@ impl App {
         self.state.request_redraw();
     }
 
-    /// Saves the OAuth credential globally before model discovery, as for API keys.
     fn complete_chatgpt_oauth_login(&mut self, credential: ProviderCredential) {
         let Some(login) = setup(&mut self.state.view.overlay) else {
             return;
@@ -1076,7 +1058,6 @@ impl App {
         }
     }
 
-    /// Persists a validated custom draft's definition and credentials once a model is chosen.
     fn save_staged_custom_provider(&mut self, model: &str) -> std::result::Result<String, String> {
         let login = model_dialog(&mut self.state.view.overlay)
             .and_then(|overlay| overlay.staged_login().cloned())
@@ -1090,8 +1071,7 @@ impl App {
         Ok(provider_id)
     }
 
-    /// Saves an edited custom provider as soon as its endpoint validates. Its ID never changes,
-    /// so the current connection, saved defaults and hidden models keep referring to it.
+    /// The provider ID never changes, so the connection, saved defaults and hidden models keep referring to it.
     fn save_custom_edit(&mut self, login: &LoginOverlay) {
         match self.save_custom_provider(login, None) {
             Ok(provider_id) => {
@@ -1109,9 +1089,7 @@ impl App {
         }
     }
 
-    /// Writes a validated custom provider, then any entered key; a blank key keeps the saved
-    /// one. The definition commits first, so a failed save changes no key on disk or in memory,
-    /// and a failed key save leaves the provider retryable with its previous key.
+    /// The definition commits first, so its failed save changes no key; a blank key keeps the saved one.
     fn save_custom_provider(
         &mut self,
         login: &LoginOverlay,
@@ -1155,7 +1133,6 @@ impl App {
     }
 }
 
-/// Refresh saved credentials before configuring a selected model.
 pub(super) async fn refresh_connection_credentials(
     store: &crate::config::ConfigStore,
     provider_id: &str,

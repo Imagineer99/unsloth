@@ -3,7 +3,6 @@
 # Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 # Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-"""Build and run the packaged SDK template outside the Cargo workspace."""
 from pathlib import Path
 import json
 import os
@@ -27,7 +26,6 @@ SDK_VERSION = tomllib.loads(
 
 
 def missing_tools() -> str | None:
-    """Why this script, and the mimir-cli external_frontend_cli tests that run it, cannot start."""
     if shutil.which("wasm-tools"):
         return None
     return (
@@ -53,7 +51,7 @@ def build_host_cli() -> Path:
     built = run([
         "cargo", "build", "--locked", "-p", "mimir-cli", "--message-format=json",
     ], env=env, capture=True)
-    # Cargo knows the executable suffix and any configured build-target subdirectory.
+    # Cargo knows the executable suffix and any configured target directory.
     for line in built.stdout.splitlines():
         message = json.loads(line)
         if (
@@ -71,7 +69,6 @@ def build_host_cli() -> Path:
 
 
 def frontend_counter_smoke(cli: Path, cwd: Path, env: dict[str, str]) -> None:
-    """One installed frontend activation, two counter calls, no model provider."""
     child = subprocess.Popen(
         [cli, "plugin", "run", "example.external-frontend"], cwd=cwd, env=env,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -183,8 +180,7 @@ def main() -> int:
     if (missing := missing_tools()) is not None:
         print(missing, file=sys.stderr)
         return 1
-    # Fresh package payloads and isolated runtime state; Cargo's fingerprinted
-    # build caches can be reused without masking missing distribution files.
+    # Stale package payloads could mask missing distribution files.
     WORK.mkdir(parents=True, exist_ok=True)
     for directory in ["extracted", "external-counter", "external-frontend", "home", "agent"]:
         shutil.rmtree(WORK / directory, ignore_errors=True)

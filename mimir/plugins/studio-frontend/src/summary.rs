@@ -2,14 +2,12 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Compact status of one open conversation, composed from its lifecycle view.
 use mimir_plugin_sdk::public_rows::prefix;
 use mimir_plugin_sdk::raw::{presentation::SubagentRunStatus, session_control as api};
 use serde_json::{Value, json};
 
 const MAX_TEXT: usize = 512;
 
-/// The state and children one lifecycle view has delivered.
 #[derive(Default)]
 pub struct Watched {
     state: Option<api::ViewState>,
@@ -24,7 +22,6 @@ fn handle(child: &api::ViewChild) -> &str {
 }
 
 impl Watched {
-    /// Applies one item; returns whether the summary may have changed.
     pub fn apply(&mut self, item: &api::ViewItem) -> bool {
         match item {
             api::ViewItem::Start(start) | api::ViewItem::Reset(start) => {
@@ -47,9 +44,7 @@ impl Watched {
         true
     }
 
-    /// `None` until the view's first capture arrives.
-    /// `user_requests` projects the state's pending requests exactly as its
-    /// views publish them.
+    /// `None` until the first capture; `user_requests` must project pending requests exactly as views publish them.
     pub fn summary(
         &self,
         user_requests: impl FnOnce(&api::ViewState) -> Vec<Value>,
@@ -106,9 +101,7 @@ const fn active(status: SubagentRunStatus) -> bool {
     )
 }
 
-/// Why the conversation waits on the person, each with the `source` that asks
-/// in the shape of `user_requests[].source`. Questions and approvals are the
-/// published `user_requests`, so the summary and the view never disagree.
+/// Questions and approvals come from the published `user_requests`, so summary and view never disagree.
 fn waiting(state: &api::ViewState, user_requests: Vec<Value>) -> Vec<Value> {
     let main = json!({"kind":"main"});
     let mut reasons: Vec<_> = user_requests

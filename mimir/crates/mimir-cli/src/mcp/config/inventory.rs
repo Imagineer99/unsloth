@@ -2,12 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Disk MCP inventory and the authoritative field merge used by runtime loading.
-//!
-//! Source records retain unresolved definitions, including null removals. Public
-//! metadata and Debug output never expose definition values; use
-//! `McpConfigEntry::redacted_definition` for inspection. Project documents remain
-//! visible when untrusted, but are neither expanded nor applied to the merge.
+//! Untrusted project documents stay visible but are neither expanded nor merged.
 
 use std::{
     collections::BTreeMap,
@@ -46,12 +41,10 @@ pub(crate) enum McpConfigState {
     LimitExceeded,
 }
 
-/// A named record in one document. `state` describes the cumulative definition
-/// at this layer, not whether a later layer shadows it. Identity is (path, name).
+/// `state` is cumulative at this layer, even if a later layer shadows it.
 #[derive(Clone)]
 pub(crate) struct McpConfigEntry {
     pub(crate) name: String,
-    /// Index into `McpConfigInventory::documents`.
     pub(crate) document: usize,
     pub(crate) state: McpConfigState,
     pub(crate) diagnostics: Vec<String>,
@@ -59,8 +52,7 @@ pub(crate) struct McpConfigEntry {
 }
 
 impl McpConfigEntry {
-    /// Preserve field presence and safe policy values, never commands, arguments,
-    /// endpoints, headers, environment values, or unknown extension values.
+    /// Never exposes commands, arguments, endpoints, headers, environment or unknown values.
     pub(crate) fn redacted_definition(&self) -> Value {
         super::redaction::inspect(&self.raw)
     }
@@ -80,24 +72,19 @@ impl fmt::Debug for McpConfigEntry {
 
 #[derive(Debug, Clone)]
 pub(crate) struct McpEffectiveConfig {
-    /// Last applied record, including an empty override or a server tombstone.
     pub(crate) entry: usize,
     pub(crate) state: McpConfigState,
-    /// Top-level field -> entry index. Includes explicit null field removals;
-    /// env/headers are replaced as whole fields, never recursively merged.
+    /// Top-level field to entry index, including null removals.
     pub(crate) field_origins: BTreeMap<String, usize>,
     pub(crate) transport: Option<&'static str>,
 }
 
 pub(crate) struct McpConfigInventory {
-    /// All configured locations, including missing/untrusted documents.
     pub(crate) documents: Vec<McpConfigDocument>,
-    /// Source order, then server name order within each source.
     pub(crate) entries: Vec<McpConfigEntry>,
-    /// Includes disabled, invalid, and tombstoned names, not just runtime servers.
     pub(crate) effective: BTreeMap<String, McpEffectiveConfig>,
     loaded: LoadedConfig,
-    /// Private exact-document fingerprint; public revision tokens are random UUIDs.
+    /// Private fingerprint; public revision tokens are random UUIDs.
     pub(in crate::mcp) revision: [u8; 32],
 }
 
@@ -112,8 +99,7 @@ impl fmt::Debug for McpConfigInventory {
 }
 
 impl McpConfigInventory {
-    /// A source definition may remain partially effective after an override.
-    /// Invalid non-object and trust-blocked records never contribute.
+    /// Invalid and trust-blocked records never contribute.
     pub(crate) fn contributes(&self, entry: usize) -> bool {
         self.entries
             .get(entry)
@@ -135,7 +121,6 @@ impl McpConfigInventory {
     }
 }
 
-/// Read-only discovery. Does not connect servers, execute commands, or change trust.
 pub(crate) fn load(agent_dir: &Path, cwd: &Path, project_trusted: bool) -> McpConfigInventory {
     load_documents(documents(&ConfigSource {
         agent_dir: agent_dir.to_path_buf(),
@@ -331,8 +316,7 @@ fn apply_entry(
     }
 }
 
-/// Shared runtime/edit merge: null servers reset inheritance, null fields remove
-/// inherited values, and nested objects replace whole fields rather than merge.
+/// A null server resets inheritance, a null field removes the inherited value; nested objects replace whole fields.
 pub(super) fn merge_definition(target: &mut Map<String, Value>, definition: &Value) {
     if definition.is_null() {
         target.clear();

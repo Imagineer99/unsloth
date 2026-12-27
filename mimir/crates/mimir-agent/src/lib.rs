@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! mimir-agent: The high-level agent loop, builder, and streaming runtime.
-
 mod branch_summary;
 mod builder;
 mod cache_affinity;
@@ -177,7 +175,6 @@ impl UsageRecorder {
     }
 }
 
-// Re-exports
 pub use builder::AgentBuilder;
 pub use conversation::persisted_usage_from_messages;
 pub use mimir_types::{ContextTokenBreakdown, SessionMode};
@@ -188,16 +185,13 @@ pub use events::{
     TreeNavigationOutcome, TurnEvent, UsageEvent, WarningState,
 };
 
-/// Semantic target for tree navigation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TreeNavigationTarget {
-    /// Navigate to the exact manually selected tree entry.
     Selection(String),
     /// Rewind the active run owning this currently durable entry.
     ActiveRun(String),
 }
 
-/// Tree navigation request for a session transcript.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeNavigationRequest {
     pub target: TreeNavigationTarget,
@@ -205,7 +199,6 @@ pub struct TreeNavigationRequest {
     pub summary: TreeSummaryMode,
 }
 
-/// How tree navigation should handle the branch being left.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TreeSummaryMode {
     None,
@@ -213,10 +206,6 @@ pub enum TreeSummaryMode {
 }
 
 /// Recovers crash-left artifact tombstones for canonical session children.
-///
-/// # Errors
-///
-/// Returns an error when contained scanning, locking, validation, or removal fails.
 pub fn recover_pending_artifact_deletions(
     artifact_sessions_dir: impl AsRef<std::path::Path>,
     transcript_dir: impl AsRef<std::path::Path>,
@@ -227,9 +216,6 @@ pub fn recover_pending_artifact_deletions(
     )
 }
 
-// ─── Agent ───────────────────────────────────────────────────────────────────
-
-/// Bounded cleanup status returned by [`Agent::shutdown_for_host`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostCleanupStatus {
     Completed,
@@ -237,17 +223,13 @@ pub enum HostCleanupStatus {
     Failed(String),
 }
 
-/// Structured result of host-initiated agent shutdown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostShutdownOutcome {
-    /// Whether an active run was present and received a cancellation request.
     pub active_run_cancel_requested: bool,
-    /// Outcome of shell-process and transient-runtime cleanup.
     pub cleanup: HostCleanupStatus,
 }
 
 impl HostShutdownOutcome {
-    /// Returns whether all cleanup completed within the requested bound.
     #[must_use]
     pub const fn cleanup_completed(&self) -> bool {
         matches!(self.cleanup, HostCleanupStatus::Completed)
@@ -309,7 +291,6 @@ impl ArtifactFilesystem {
     }
 }
 
-/// Session-owned tool state and output storage, shared by model and plugin calls.
 pub struct ToolExecutionRuntime {
     cancellation: tokio_util::sync::CancellationToken,
     calls: Arc<tokio::sync::RwLock<()>>,
@@ -344,11 +325,6 @@ impl Drop for ToolCallGuard<'_> {
 }
 
 impl ToolExecutionRuntime {
-    /// Creates tool execution state without requiring a model provider.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the configured artifact directory cannot be opened safely.
     pub fn new(
         working_dir: PathBuf,
         session_id: &str,
@@ -381,13 +357,11 @@ impl ToolExecutionRuntime {
         })
     }
 
-    /// The latest coarse mode recorded by this runtime.
     #[must_use]
     pub fn recorded_mode(&self) -> Option<SessionMode> {
         *self.mode.lock()
     }
 
-    /// Creates a call context using the owning conversation's mutable tool state.
     #[must_use]
     pub fn context(
         &self,
@@ -407,8 +381,7 @@ impl ToolExecutionRuntime {
         }
     }
 
-    /// Inspects native tool calls, questions, and retained process work without
-    /// closing admission or cancelling work.
+    /// Checks for active work without closing admission or cancelling anything.
     #[must_use]
     pub fn is_quiescent(&self) -> bool {
         self.active_calls.load(std::sync::atomic::Ordering::SeqCst) == 0
@@ -424,16 +397,7 @@ impl ToolExecutionRuntime {
             .saturating_add(self.tool_runtime.question_epoch())
     }
 
-    /// Closes tool admission only if all admitted calls have finished.
-    ///
-    /// Hold the owned guard across configuration changes; dropping it reopens
-    /// admission. This never cancels work or waits for active calls to finish.
-    /// Session shutdown must be awaited after releasing the guard.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error while calls, questions, or retained process work are active,
-    /// another guard is held, or the session is retiring.
+    /// Hold the guard across configuration changes, but release it before awaiting session shutdown.
     pub fn try_configuration_guard(
         &self,
     ) -> Result<tokio::sync::OwnedRwLockWriteGuard<()>, String> {
@@ -461,8 +425,7 @@ impl ToolExecutionRuntime {
         let guard = self.calls.try_read().map_err(|_| {
             "Tool admission is closed while session configuration changes or retires".to_string()
         })?;
-        // Check permanent closure under the same fence retirement takes. An
-        // escaped caller can outlive cleanup; its own token need not be cancelled.
+        // Check under the retirement fence: an escaped caller can outlive cleanup with its own token uncancelled.
         if self.cancellation.is_cancelled() {
             return Err("tool session is retiring".to_string());
         }
@@ -486,12 +449,7 @@ impl ToolExecutionRuntime {
         self.settle().await;
     }
 
-    /// Await admitted tool calls and release their unpersisted artifacts without
-    /// retiring this session. Retained processes are settled separately: the
-    /// launching request's cancelled settlement stops them; otherwise a yielded
-    /// session belongs to the conversation until its own lifetime expires, it is
-    /// terminated, or the session shuts down.
-    /// A timeout leaves ownership with the caller; it is not completed cleanup.
+    /// Does not retire the session or settle retained processes; on timeout, cleanup is incomplete.
     pub async fn settle_request(&self, timeout: std::time::Duration) -> bool {
         tokio::time::timeout(timeout, async {
             let _calls = self.calls.write().await;
@@ -569,9 +527,7 @@ impl Drop for StreamCloseGuard {
 }
 
 impl Agent {
-    /// Whether this generation's coding and summary execution snapshots are
-    /// current. Hosts check only at refresh/retry/next-request boundaries; an
-    /// admitted run or summary call keeps its pin through metadata-only updates.
+    /// Check only at refresh, retry or next-request boundaries; an admitted run or summary call keeps its pin.
     #[must_use]
     pub fn execution_models_are_current(&self) -> bool {
         self.model_runtime.primary_is_current() && self.runtime.summary.is_current()
@@ -585,10 +541,6 @@ impl Agent {
             .ok_or_else(|| MimirError::Config("Session append did not write an entry".to_string()))
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if pending goal transitions cannot be persisted.
     pub async fn flush_goal_changes(&self) -> mimir_types::Result<()> {
         let Some(task) = self
             .runtime
@@ -689,19 +641,16 @@ impl Agent {
         &self.conversation.cache_scope_id
     }
 
-    /// Return the current session access mode.
     #[must_use]
     pub fn mode(&self) -> SessionMode {
         self.recorded_mode().unwrap_or_default()
     }
 
-    /// Captures the live prompt and skill generations visible to this agent.
     #[must_use]
     pub fn prompt_context_snapshot(&self) -> mimir_tools::prompt_context::PromptContextSnapshot {
         self.prompt_context.snapshot()
     }
 
-    /// Updates reasoning for subsequent requests without replacing conversation state.
     pub fn set_reasoning(
         &self,
         effort: Option<mimir_provider::registry::ReasoningEffort>,
@@ -713,7 +662,6 @@ impl Agent {
         };
     }
 
-    /// Set the current session access mode.
     pub fn set_mode(&self, mode: SessionMode) {
         self.remember_mode(mode);
     }
@@ -730,7 +678,6 @@ impl Agent {
         *self.runtime.tools.mode.lock() = None;
     }
 
-    /// Return the current `update_status` snapshot for this session.
     #[must_use]
     pub fn status_items(&self) -> Vec<StatusItem> {
         self.runtime
@@ -741,7 +688,6 @@ impl Agent {
             .unwrap_or_default()
     }
 
-    /// Restore `update_status` state from persisted session messages.
     pub fn restore_status_state(&self, messages: &[Message]) {
         if let Some(snapshot) = mimir_tools::status_update::latest_status_from_messages(messages) {
             self.runtime.tools.tool_runtime.set_status_update(snapshot);
@@ -750,14 +696,11 @@ impl Agent {
         }
     }
 
-    /// Returns the agent's shared tool runtime state (its questions, approvals and
-    /// background terminals) without borrowing an active run.
     #[must_use]
     pub fn tool_runtime_state(&self) -> mimir_tools::ToolRuntimeState {
         self.runtime.tools.tool_runtime.clone()
     }
 
-    /// Toggle plan mode for this agent session.
     #[must_use]
     pub fn toggle_plan_mode(&self) -> SessionMode {
         let mode = match self.mode() {
@@ -768,17 +711,10 @@ impl Agent {
         mode
     }
 
-    /// Run a prompt through the agentic loop.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when provider completion, tool execution, session persistence,
-    /// or interception processing fails.
     pub async fn run(&self, input: RunInput) -> mimir_types::Result<AgentOutput> {
         runner::run_agent(self, input).await
     }
 
-    /// Run with streaming — returns a stream of `SessionEvent`s.
     /// Takes `Arc<Self>` so the agent can safely outlive the caller in the spawned task.
     #[must_use]
     pub fn run_stream(self: &Arc<Self>, input: RunInput) -> AgentStream {
@@ -838,12 +774,6 @@ impl Agent {
         )
     }
 
-    /// Compresses completed session history immediately.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the ordered session store is unavailable, persistence fails,
-    /// or `cancel` is cancelled.
     pub async fn compress_history(
         &self,
         cancel: &CancellationToken,
@@ -851,7 +781,6 @@ impl Agent {
         self.compress_history_now(cancel).await
     }
 
-    /// Navigate the active session tree.
     #[must_use]
     pub fn navigate_tree_stream(self: &Arc<Self>, request: TreeNavigationRequest) -> AgentStream {
         let (event_tx, event_rx) = mpsc::unbounded_channel();
@@ -901,13 +830,11 @@ impl Agent {
         )
     }
 
-    /// Access the conversation history.
     #[must_use]
     pub fn messages(&self) -> Vec<Message> {
         self.conversation.messages.lock().clone()
     }
 
-    /// Replace conversation history from a persisted session projection.
     pub fn restore_session_messages(&self, messages: &[Message]) {
         *self.conversation.messages.lock() = messages.to_vec();
         *self.conversation.cumulative_usage.lock() =
@@ -915,7 +842,6 @@ impl Agent {
         self.restore_status_state(messages);
     }
 
-    /// Replace conversation history and lifetime usage from a persisted branch projection.
     pub fn restore_session_projection(&self, projection: &SessionProjectionSnapshot) {
         self.conversation
             .messages
@@ -937,11 +863,6 @@ impl Agent {
             .or_else(|| projection.latest_plan_lifecycle.clone());
     }
 
-    /// Return the current persisted session tree target.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when this agent was built without an ordered session store.
     pub async fn active_session_leaf_target(&self) -> mimir_types::Result<SessionLeafTarget> {
         let (Some(memory), Some(session_id)) =
             (&self.integrations.memory, &self.conversation.session_id)
@@ -953,12 +874,6 @@ impl Agent {
         memory.active_leaf_target(session_id).await
     }
 
-    /// Append a prompt command lifecycle entry to the current session.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when this agent has no ordered session store or
-    /// persistence fails.
     pub async fn append_prompt_command(
         &self,
         command: SessionPromptCommand,
@@ -982,12 +897,6 @@ impl Agent {
         )
     }
 
-    /// Append a plan lifecycle entry to the current session.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when this agent has no ordered session store or
-    /// persistence fails.
     pub async fn append_plan_lifecycle(
         &self,
         lifecycle: SessionPlanLifecycle,
@@ -1013,11 +922,7 @@ impl Agent {
         Ok(entry_id)
     }
 
-    /// Append a caller-supplied message to the active conversation.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the agent is running or persistence fails.
+    /// Fails while the agent is running.
     pub async fn append_message(&self, message: Message) -> mimir_types::Result<()> {
         if self.runtime.active_run_cancel.lock().is_some() {
             return Err(MimirError::AlreadyRunning);
@@ -1083,11 +988,6 @@ impl Agent {
         runner::tool_output::release_unpersisted_artifacts(self, messages).await;
     }
 
-    /// Execute one tool as an explicit user action.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when another agent run is active.
     pub fn execute_tool_once(
         &self,
         tool_name: impl Into<String>,
@@ -1096,7 +996,7 @@ impl Agent {
         runner::execute_tool_once(self, tool_name.into(), input)
     }
 
-    /// Get total token usage for this session, including auxiliary model calls.
+    /// Includes auxiliary model calls.
     #[must_use]
     pub fn usage(&self) -> Usage {
         self.conversation.cumulative_usage.lock().clone()
@@ -1135,29 +1035,19 @@ impl Agent {
             .await
     }
 
-    /// Irreversibly withdraws this session's tool authority and cancels active work.
-    ///
-    /// This only closes admission. The owner must retain the Agent and await
-    /// [`Self::shutdown_for_host`], retrying failed cleanup before releasing it.
+    /// Irreversible and does not wait: keep the Agent, await [`Self::shutdown_for_host`] and retry failed cleanup.
     pub fn request_retirement(&self) {
         self.runtime.tools.cancellation.cancel();
         self.cancel();
     }
 
-    /// Permanently closes tool admission, cancels active work, and settles the session.
-    ///
-    /// This Agent cannot be reused for tool execution after shutdown. Use
-    /// [`Self::settle_for_host`] between attempts of a retained child conversation.
+    /// Permanent: use [`Self::settle_for_host`] between attempts of a retained child conversation.
     pub async fn shutdown_for_host(&self, timeout: std::time::Duration) -> HostShutdownOutcome {
         self.request_retirement();
         self.settle_for_host(timeout).await
     }
 
-    /// Settles an attempt without retiring its conversation's tool session.
-    ///
-    /// Joins active run tasks before draining tool calls and transient shell/artifact
-    /// state. Each run's cancellation remains sticky; later runs get fresh lifetimes.
-    /// Timed-out cleanup remains retryable and must complete before reusing the Agent.
+    /// Timed-out cleanup is retryable and must complete before reusing the Agent.
     pub async fn settle_for_host(&self, timeout: std::time::Duration) -> HostShutdownOutcome {
         let started = std::time::Instant::now();
         let mut outcome = self.quiesce_for_host(timeout).await;
@@ -1236,27 +1126,19 @@ impl Agent {
         }
     }
 
-    /// Cancel a running agent.
     pub fn cancel(&self) {
         if let Some(token) = self.runtime.active_run_cancel.lock().as_ref() {
             token.cancel();
         }
     }
 
-    /// Remove unreachable raw tool-output artifacts for this session.
-    ///
-    /// # Errors
-    /// Returns an error when durable entries cannot be loaded or artifact I/O fails.
     pub async fn cleanup_tool_output_artifacts(
         &self,
     ) -> mimir_types::Result<ArtifactCleanupOutcome> {
         runner::tool_output::cleanup_artifacts(self).await
     }
 
-    /// Delete the durable session, then its exact configured artifact subtree.
-    ///
-    /// # Errors
-    /// Returns an error when transcript or artifact deletion fails.
+    /// Deletes the durable session first, then its exact configured artifact subtree.
     pub async fn delete_session(&self) -> mimir_types::Result<()> {
         runner::tool_output::delete_session(self).await
     }
@@ -1318,13 +1200,11 @@ impl Agent {
         }
     }
 
-    /// Returns an agent-scoped ingress for tool and frontend adapter events.
     #[must_use]
     pub fn event_emitter(&self) -> SessionEventEmitter {
         SessionEventEmitter::new(self.observations.clone())
     }
 
-    /// Returns the immutable observation source shared by this agent generation.
     #[must_use]
     pub fn observation_broker(&self) -> &SessionObservationBroker {
         self.observations.broker()

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! `search_contents_by_grep` tool: search file contents with a regex.
-
 use std::{collections::BTreeMap, fmt::Write as _, path::Path};
 
 use crate::tool_primitives::search as psearch;
@@ -19,7 +17,6 @@ use serde_json::Value;
 
 const MAX_GREP_CONTEXT_LINES: usize = 5;
 const DEFAULT_LIMIT: usize = 100;
-/// Files named in the hidden-match summary.
 const MAX_HIDDEN_FILES: usize = 8;
 
 pub struct GrepTool;
@@ -101,8 +98,7 @@ impl Tool for GrepTool {
             Ok(input) => input,
             Err(error) => return ToolResult::error(format!("Invalid input: {error}")),
         };
-        // Searched after earlier calls of the batch finish, and no write lands
-        // between the search and its rows.
+        // No write may land between the search and its rows.
         let _files = file_access::read_files(ctx).await;
         let requested_path = input.path.as_deref().unwrap_or(".");
         let search_path = match crate::path_guidance::readable_path(requested_path, "path", ctx) {
@@ -172,8 +168,7 @@ impl Tool for GrepTool {
         let mut output = header.render(rendered.shown.len());
         output.push('\n');
         output.push_str(&rendered.body);
-        // Rows the output budget cut before the limit; the next one tells the
-        // model where to continue.
+        // The first match the output budget cut tells the model where to continue.
         let budget_cut = found.matches.get(rendered.shown.len());
         if let Some(hidden) = hidden_summary(&found, &rendered.shown, budget_cut, &ctx.working_dir)
         {
@@ -218,8 +213,7 @@ impl SearchHeader<'_> {
             found.per_file.len(),
             found.files_searched
         );
-        // Binary files are routinely skipped; files too large or unreadable are
-        // results the model may be missing.
+        // Skipped binaries are routine; files too large or unreadable may hide results from the model.
         let skipped = psearch::Skipped {
             binary: 0,
             ..found.skipped
@@ -325,7 +319,6 @@ struct RenderedMatches {
     shown: Vec<psearch::SearchMatch>,
 }
 
-/// Renders matches as numbered rows grouped by file, within one output budget.
 async fn render_matches(
     matches: &[psearch::SearchMatch],
     ctx: &ToolContext,
@@ -390,7 +383,6 @@ async fn render_matches(
     }
 }
 
-/// Current rows of one matched file.
 struct FileRows {
     raw: Option<String>,
     lines: Vec<String>,
@@ -411,7 +403,6 @@ impl FileRows {
         }
     }
 
-    /// Renders one numbered row; `:` marks a match and `-` marks context.
     fn row(
         &self,
         number: usize,

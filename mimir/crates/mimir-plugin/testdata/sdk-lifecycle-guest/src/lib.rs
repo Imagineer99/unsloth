@@ -38,7 +38,6 @@ impl Plugin for Probe {
             host_paths::to_host(directory.to_str().unwrap())?,
         )
         .map_err(|error| error.to_string())?;
-        // Exercise native process cwd through the same conversion used for files.
         let unix = host_paths::to_host("/").is_ok();
         let child = process::start(
             context,

@@ -288,8 +288,7 @@ fn max_us(values: impl Iterator<Item = Duration>) -> u128 {
 }
 
 fn keyboard_enhancement_flags() -> KittyKeyboardFlags {
-    // Disambiguation lets terminals report modified Enter as CSI-u while event types preserve
-    // real key-repeat events instead of making repeat handling guess from repeated bytes.
+    // Disambiguation lets terminals report modified Enter as CSI-u; event types report real key repeats.
     KittyKeyboardFlags::DISAMBIGUATE_ESCAPE_CODES | KittyKeyboardFlags::REPORT_EVENT_TYPES
 }
 

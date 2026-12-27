@@ -2,7 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Warning-only admission using native canonical identity and current native state.
+//! Admission only warns.
 use crate::protocol::Error;
 use mimir_plugin_sdk::raw::session_control as api;
 use serde::Serialize;

@@ -2,11 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Central image preparation for model requests.
-//!
-//! Prompt attachments and image-returning tools store image sources. This module
-//! is the single place that reads, validates, resizes, encodes, and caches those
-//! sources before provider request construction sees them.
+//! Only place that reads, validates, resizes, encodes and caches image sources before provider requests see them.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
@@ -28,16 +24,14 @@ const PNG_MEDIA_TYPE: &str = "image/png";
 const JPEG_MEDIA_TYPE: &str = "image/jpeg";
 const WEBP_MEDIA_TYPE: &str = "image/webp";
 
-// Keep the long edge useful for UI
-// critique while bounding patch count for provider token/cost stability.
+// Bounds patch count for provider token cost while keeping the long edge useful for UI critique.
 const MAX_IMAGE_DIMENSION: u32 = 2048;
 const PATCH_SIZE: u32 = 32;
 const MAX_IMAGE_PATCHES: u32 = 1536;
 // Limit inline data to 4.5 MiB across all images replayed in one request.
 const MAX_REQUEST_IMAGE_BASE64_BYTES: usize = 9 * 1024 * 1024 / 2;
 const MAX_MODEL_IMAGE_BYTES: usize = MAX_REQUEST_IMAGE_BASE64_BYTES / 4 * 3;
-// Exceeding the replay budget evicts the oldest images down to this mark, so
-// the next eviction (and its prompt-cache break) is half a budget away.
+// Evicting down to this mark keeps prompt-cache breaks from eviction rare.
 const REPLAY_LOW_WATER_BASE64_BYTES: usize = MAX_REQUEST_IMAGE_BASE64_BYTES / 2;
 const JPEG_QUALITY_STEPS: &[u8] = &[85, 75, 60, 45];
 const OMITTED_IMAGE_CONTEXT: &str = "[Image omitted from request replay.]";
@@ -63,13 +57,11 @@ pub(crate) struct ImageCacheKey {
     detail: Option<ImageDetail>,
 }
 
-/// Returns whether the active provider/model accepts image input.
 pub(crate) fn model_accepts_images(agent: &Agent) -> bool {
     let model = agent.model.model.as_deref().unwrap_or("claude-sonnet-4-6");
     agent.model_capabilities(model).vision
 }
 
-/// Fails early when an image-bearing prompt reaches a text-only model.
 pub(crate) fn require_image_input(agent: &Agent) -> Result<()> {
     if model_accepts_images(agent) {
         Ok(())
@@ -80,19 +72,13 @@ pub(crate) fn require_image_input(agent: &Agent) -> Result<()> {
     }
 }
 
-/// Converts a source image into a prepared model-visible content block.
 pub(crate) fn prepare_image_block(agent: &Agent, source: &ImageSource) -> Result<ContentBlock> {
     prepare_image(agent, source).map(|image| ContentBlock::Image {
         source: image.source,
     })
 }
 
-/// Prepares every image in request history and replays a stable subset inline.
-///
-/// Omitting an image rewrites the request from that image onward, which
-/// invalidates the provider's cached prefix there. The subset is therefore a
-/// pure function of the ordered image history (see `replay_selection`), so
-/// nothing about it needs to be persisted.
+/// Omitting an image invalidates the provider's cached prefix from that image onward.
 pub(crate) fn prepare_message_images(agent: &Agent, messages: &mut [Message]) -> Result<()> {
     let mut images = Vec::new();
     for message in messages.iter_mut() {
@@ -149,15 +135,7 @@ fn content_blocks_mut(message: &mut Message) -> &mut [ContentBlock] {
     }
 }
 
-/// Chooses, oldest first, which images (key and base64 size) replay inline.
-///
-/// The choice only ever advances from the oldest end, and each prefix of the
-/// history decides its own images: appending an image never changes an earlier
-/// decision until the window exceeds the request budget. The oldest images are
-/// then evicted down to the low-water mark, so evictions (each a cache break
-/// from the oldest evicted image onward) stay rare, and an omitted image stays
-/// omitted. A repeated image replays once, at its first occurrence still inside
-/// the window; once that copy is evicted, the next copy replays.
+/// Appending an image never changes earlier choices until the window exceeds the request budget.
 fn replay_selection(images: &[(ImageCacheKey, usize)]) -> Vec<bool> {
     let mut start = 0;
     let mut window = HashMap::<&ImageCacheKey, usize>::new();
@@ -190,7 +168,6 @@ fn replay_selection(images: &[(ImageCacheKey, usize)]) -> Vec<bool> {
         .collect()
 }
 
-/// Converts a source image into an optimized base64 image source.
 pub(crate) fn prepare_image(agent: &Agent, source: &ImageSource) -> Result<PreparedImage> {
     let requested_detail = source.detail;
     let source_bytes = read_source_bytes(agent, source)?;

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! AnthropicMessages provider: Claude API client with streaming SSE support.
-
 use crate::body_params::apply_body_params;
 use crate::registry::{HeaderSpec, ReasoningEffort, ResolvedModel, ThinkingLevelMap};
 use crate::sse::{SseByteStream, drive_sse};
@@ -16,8 +14,6 @@ use tokio::sync::mpsc;
 const ANTHROPIC_API_VERSION: &str = "2023-06-01";
 const ANTHROPIC_BETA_HEADER: &str =
     "interleaved-thinking-2025-04-14,token-efficient-tools-2025-02-19";
-
-// ─── AnthropicMessages provider ──────────────────────────────────────────────────────
 
 pub(crate) struct AnthropicMessages {
     auth: Auth,
@@ -333,9 +329,7 @@ fn anthropic_message(message: &Message) -> Option<serde_json::Value> {
             "role": "assistant",
             "content": anthropic_content(message.content()?),
         })),
-        // Anthropic has no in-history system role. Keep host updates in their
-        // chronological position, rather than dropping them or moving them to
-        // the stable system prefix.
+        // Anthropic has no in-history system role; send host updates as user turns in chronological position.
         Message::System(_) => Some(serde_json::json!({
             "role": "user",
             "content": message.model_text(),
@@ -421,8 +415,6 @@ fn anthropic_content_block(block: &ContentBlock) -> Option<serde_json::Value> {
     }
 }
 
-/// Serializes image source for Anthropic API.
-/// Returns None for malformed or unprepared image sources.
 fn anthropic_image_source(source: &ImageSource) -> Option<serde_json::Value> {
     let media_type = crate::multimodal::image_source_media_type(source)?;
     let data = source.data.as_deref().filter(|d| !d.is_empty())?;
@@ -433,8 +425,6 @@ fn anthropic_image_source(source: &ImageSource) -> Option<serde_json::Value> {
         "data": data,
     }))
 }
-
-// ─── SSE parser ──────────────────────────────────────────────────────────────
 
 fn parse_sse_event(raw: &str, usage_state: &mut AnthropicUsageState) -> Option<StreamEvent> {
     let mut event_type = String::new();

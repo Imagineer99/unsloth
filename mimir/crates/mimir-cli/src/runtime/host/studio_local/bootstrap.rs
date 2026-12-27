@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! One-use inherited capability, consumed before threads, plugins or subprocesses start.
 use super::StudioLocal;
 use serde::Deserialize;
 use std::io::Read;
@@ -18,8 +17,7 @@ pub(crate) struct Bootstrap {
 }
 
 impl Bootstrap {
-    /// Called only at process entry, before any other owner can wrap inherited FDs.
-    /// The launcher passes the read end of a pipe and closes its writer.
+    /// Call only at process entry, before any other owner can wrap the inherited descriptors.
     pub(crate) fn from_env() -> Result<Option<Self>, String> {
         let Some(descriptor) = std::env::var_os(mimir_types::STUDIO_LOCAL_FD_ENV) else {
             return Ok(None);
@@ -44,7 +42,6 @@ impl Bootstrap {
     }
 }
 
-/// Takes ownership of the inherited pipe named by the bootstrap variable.
 /// Kept outside `Bootstrap` so no deserialized value is tied to unsafe code.
 #[cfg(unix)]
 fn inherited_pipe(descriptor: &std::ffi::OsStr) -> Result<std::fs::File, String> {

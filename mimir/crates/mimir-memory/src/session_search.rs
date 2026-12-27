@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Full-text search over saved session journals.
-
 use std::{
     collections::HashMap,
     num::NonZeroUsize,
@@ -22,14 +20,14 @@ use tokio_util::sync::CancellationToken;
 
 use crate::session_tree::SessionEntry;
 
-/// Covers the journal's ~20k-character head/tail tool excerpt; bounds large exact reads.
+/// Covers the journal's ~20k-character tool excerpt.
 const TOOL_RESULT_LIMIT: usize = 64 * 1024;
-/// Tool arguments longer than this are file contents or patches, not search targets.
+/// Longer arguments are file contents or patches, not search targets.
 const TOOL_ARGUMENT_LIMIT: usize = 2 * 1024;
 const EXCERPT_BEFORE: usize = 40;
 const EXCERPT_AFTER: usize = 80;
 const FOCUS_CANDIDATES: usize = 256;
-/// Indexing is CPU-bound JSON parsing; more threads than this compete with the TUI.
+/// More threads than this compete with the TUI.
 const MAX_INDEX_THREADS: usize = 8;
 
 #[must_use]
@@ -37,7 +35,7 @@ pub fn search_terms(query: &str) -> Vec<String> {
     query.split_whitespace().map(fold).collect()
 }
 
-/// Lowercases only to a single char of the same UTF-8 length, so byte offsets survive.
+/// Keeps each char's UTF-8 length, so byte offsets survive.
 #[must_use]
 pub fn fold(text: &str) -> String {
     let mut folded = String::with_capacity(text.len());
@@ -78,7 +76,6 @@ pub struct SessionSearchMatch {
     pub excerpt: String,
 }
 
-/// Journal text is cached until the file's length or modification time changes.
 #[derive(Debug, Default)]
 pub struct SessionSearch {
     cache: Mutex<HashMap<PathBuf, Indexed>>,
@@ -99,9 +96,6 @@ struct SearchableText {
 
 impl SessionSearch {
     /// Candidates whose fields already match are left to the caller.
-    ///
-    /// # Errors
-    /// Returns [`MimirError::Cancelled`] when `cancellation` fires.
     pub async fn search(
         self: &Arc<Self>,
         candidates: Vec<SessionSearchCandidate>,
@@ -221,7 +215,6 @@ impl SearchableText {
         let journal = std::fs::read_to_string(path)?;
         let mut original = String::new();
         for line in journal.lines() {
-            // The header and other records carry no conversation text.
             let Ok(entry) = serde_json::from_str::<SessionEntry>(line) else {
                 continue;
             };
@@ -256,7 +249,6 @@ impl SearchableText {
         Some(format!("{lead}{body}{tail}"))
     }
 
-    /// The phrase, else the first term with the others nearby, else the first term.
     fn focus(&self, terms: &[String]) -> (usize, usize) {
         let phrase = terms.join(" ");
         if terms.len() > 1
@@ -287,7 +279,6 @@ fn push_message(text: &mut String, message: &Message) {
         Message::User(user) => push_content(text, &user.content),
         Message::Assistant(assistant) => push_content(text, &assistant.content),
         Message::ToolResult(result) => push_tool_result(text, result),
-        // Runtime context is generated, not part of the conversation.
         Message::System(_) => {}
     }
 }

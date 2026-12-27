@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! A `<proposed_plan>` block from an assistant answer. The transcript shows it
-//! as its own card, rendered from what the model wrote.
 use mimir_tools::status_update::{StatusItem, StatusItemStatus};
 use mimir_types::proposed_plan::{self, PlanSegment};
 
@@ -14,9 +12,7 @@ pub struct PlanCard {
     pub markdown: String,
     /// False while the block is still streaming, or when it was cut off.
     pub complete: bool,
-    /// Per-stage progress while this plan is implemented; empty otherwise.
     pub progress: Vec<Option<StatusItemStatus>>,
-    /// A later answer proposed another plan, so this one is history.
     pub superseded: bool,
 }
 
@@ -30,8 +26,6 @@ impl PlanCard {
         }
     }
 
-    /// Matches task-list items to this plan's stages by title. Returns whether
-    /// the marks changed.
     pub(crate) fn track(&mut self, items: &[StatusItem]) -> bool {
         let Some(plan) = mimir_types::PlanProposal::from_markdown(&self.markdown) else {
             return false;
@@ -59,14 +53,11 @@ impl PlanCard {
     }
 }
 
-/// Splits assistant text at plan blocks: prose stays text, each block becomes
-/// a card. A block cut off by the output limit continues in the next text part
-/// (the continuation response), so the two are joined first.
+/// A block cut off by the output limit continues in the next text part, so the two are joined first.
 pub(crate) fn split_plan_blocks(parts: Vec<TurnPart>) -> Vec<TurnPart> {
     let mut joined: Vec<TurnPart> = Vec::with_capacity(parts.len());
     for part in parts {
-        // The continuation may open with its own reasoning; the text still
-        // continues the block.
+        // A plan continuation may open with its own reasoning; its text still continues the open block.
         if let TurnPart::Text(text) = &part
             && let Some(TurnPart::Text(open)) = joined
                 .iter_mut()
@@ -107,7 +98,6 @@ pub(crate) fn split_plan_blocks(parts: Vec<TurnPart>) -> Vec<TurnPart> {
     split
 }
 
-/// Whether `text` ends inside an unterminated plan block.
 pub(crate) fn ends_inside_plan(text: &str) -> bool {
     text.contains(proposed_plan::OPEN_TAG)
         && matches!(

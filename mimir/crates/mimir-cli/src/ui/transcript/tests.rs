@@ -135,7 +135,6 @@ fn finished_tool(id: &str, name: &str, input: &serde_json::Value, output: &str) 
         None,
     ));
     if name == "shell" {
-        // A native shell finish carries its process facts.
         tool.shell_execution =
             mimir_tools::ShellExecutionMetadata::from_metadata(&serde_json::json!({
                 "command": tool.input.command.as_deref().unwrap_or_default(),
@@ -390,8 +389,6 @@ async fn ctrl_t_current_workflow_survives_compaction_and_does_not_leak_across_se
     assert!(!new.contains("Task 10"));
 }
 
-// glibc statistics observe live malloc storage without replacing the allocator.
-
 #[test]
 fn styled_and_interrupted_calls_render_the_same_live_and_on_replay() {
     let start = ToolPresentation::new(ToolDisplayKind::Generic, "Create task");
@@ -422,7 +419,6 @@ fn styled_and_interrupted_calls_render_the_same_live_and_on_replay() {
         ));
         assert!(live.style_tool(id, &style(item)));
         if id == "a" {
-            // The running call already reads with its owner's title.
             let running = render_parts(
                 live.progressing_parts(),
                 80,
@@ -493,7 +489,6 @@ fn styled_and_interrupted_calls_render_the_same_live_and_on_replay() {
 fn replayed_thinking_folds_into_the_call_it_preceded() {
     let start = ToolPresentation::new(ToolDisplayKind::Generic, "Create task");
     let finished = finished("a", "create_task", "raw", false, start.clone());
-    // Persisted shape: the model's message, then the host's tool start and result.
     let messages = [
         Message::assistant_blocks(vec![
             mimir_types::ContentBlock::Thinking {
@@ -677,7 +672,6 @@ async fn inline_subagent_spinners_animate_without_rebuilding_cached_live_segment
         }
     }
 
-    // Identical glyphs in model text are ordinary content, never animation markers.
     let mut ordinary_text = vec![Line::from("◆︎ ⠋ user-provided text")];
     let unchanged = ordinary_text.clone();
     pulse_pending_headers(&mut ordinary_text, &[], Duration::from_millis(800));

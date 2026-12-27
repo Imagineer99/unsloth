@@ -7,7 +7,6 @@ use std::sync::Arc;
 use super::{SessionController, SessionUpdate};
 use crate::{llm::connection::Connection, runtime::SessionHost, session::SessionConfig};
 
-/// Frontends render a snapshot without locking the executor across a frame.
 /// Goal and tool state are handles to the running session, not copied runtimes.
 #[derive(Clone)]
 pub(crate) struct SessionPresentation {
@@ -94,7 +93,6 @@ impl SessionController {
             || lifecycle.failed_terminal_settlement.is_some()
     }
 
-    /// Failed recovery remains owned here after its frontend task has finished.
     pub(crate) fn cancellation_is_pending(&self) -> bool {
         self.lifecycle
             .lock()

@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! mimir-tools: Tool contracts, built-in implementations, and runtime primitives.
 #![warn(clippy::pedantic)]
 #![expect(
     clippy::format_push_string,

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Configured-model matching for subagent definitions and launch requests.
-
 use std::{cmp::Ordering, collections::HashMap};
 
 use mimir_provider::registry::ModelRow;
@@ -16,7 +14,6 @@ use mimir_agent::profiles::AgentProfileDescriptor;
 
 const SUGGESTION_LIMIT: usize = 5;
 
-/// A configured provider/model pair selected for a child agent.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct ModelTarget {
     pub(crate) provider_id: String,
@@ -29,7 +26,6 @@ impl std::fmt::Display for ModelTarget {
     }
 }
 
-/// A failed explicit model lookup with configured alternatives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ModelResolutionError {
     pub(crate) query: String,
@@ -77,7 +73,6 @@ pub(crate) struct ProfileModelResolution {
     pub(crate) warning: Option<ModelConfigurationWarning>,
 }
 
-/// Resolves human-friendly names only against selectable Mimir models.
 #[derive(Debug, Clone)]
 pub(crate) struct ModelResolver {
     entries: Vec<ModelEntry>,

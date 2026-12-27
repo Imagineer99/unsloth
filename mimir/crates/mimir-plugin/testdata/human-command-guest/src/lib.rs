@@ -99,8 +99,6 @@ impl human_command_handler::Guest for HumanCommandGuest {
             (_, "fail") => Err("requested command failure".into()),
             ("echo", "held") => {
                 use mimir::host::process;
-                // POSIX integration gate: an Any handler stays pending while the
-                // frontend must continue receipts, views and exact request Stop.
                 let running = process::start(context, &process::StartOptions {
                     program: "/bin/sh".into(),
                     arguments: vec!["-c".into(), "echo $$ > held-command.pid; touch held-command.started; while [ ! -f held-command.release ]; do sleep 0.05; done; printf held".into()],

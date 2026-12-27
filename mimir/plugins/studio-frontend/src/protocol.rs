@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Bounded transport and command DTOs. No public SDK model context is accepted.
 use mimir_plugin_sdk::raw::session_control as api;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -13,7 +12,7 @@ pub const MAX_ID: usize = 128;
 pub const MAX_PATH: usize = 16 * 1024;
 pub const MAX_SESSIONS: usize = 32;
 pub const MAX_VIEWS: usize = 64;
-/// The largest request ID (2^53 - 1); used to size worst-case response envelopes.
+/// 2^53 - 1, used to size worst-case response envelopes.
 pub const MAX_REQUEST_ID: u64 = 9_007_199_254_740_991;
 const MAX_GOAL_CRITERIA: usize = 64;
 pub type RequestId = u64;
@@ -714,9 +713,7 @@ fn answer(params: Value) -> Result<Command, Error> {
         if answer.selected_options.len() > 4 {
             return Err(Error::invalid());
         }
-        // Native question IDs/labels and verbatim freeform text have no smaller
-        // field-length limits. The frame bounds transport size; native validates
-        // the exact live controls.
+        // Question IDs, labels and freeform text have no limit below the frame size; native validates the controls.
         answers.push(api::Answer {
             question_id: answer.question_id,
             selected_options: answer.selected_options,
@@ -876,8 +873,7 @@ fn close_view(params: Value) -> Result<Command, Error> {
 
 type Parse = fn(Value) -> Result<Command, Error>;
 
-/// Every public method and its exact-params parser. Each parser is its own small
-/// function so no single function instantiates every params decoder.
+/// Each parser is its own small function so no single function instantiates every params decoder.
 const METHODS: &[(&str, Parse)] = &[
     ("ping", |p| empty(p).map(|()| Command::Ping)),
     ("maintenance_status", |p| {
@@ -972,7 +968,7 @@ impl Request {
     }
 }
 
-/// The buffer holds at most one maximum frame plus a single native read chunk.
+/// Holds at most one maximum frame plus a single native read chunk.
 #[derive(Default)]
 pub struct Decoder {
     bytes: Vec<u8>,

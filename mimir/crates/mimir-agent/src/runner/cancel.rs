@@ -34,8 +34,7 @@ pub(super) fn combined_cancellation(
         combined.cancel();
         return combined;
     }
-    // Run settlement closes every escaped tool context synchronously. The watcher
-    // only forwards the independent global/graceful signals into this lifetime.
+    // Only forwards the global/graceful signals; run settlement closes escaped tool contexts synchronously.
     let combined = run_cancel.child_token();
     let child = combined.clone();
     tokio::spawn(async move {

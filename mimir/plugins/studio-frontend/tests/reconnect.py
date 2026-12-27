@@ -42,7 +42,6 @@ DONE = b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]
 
 
 class Provider:
-    """Gated actual HTTP/SSE: the test must explicitly answer each provider turn."""
     def __init__(self):
         self.pending = queue.Queue()
         self.calls = []
@@ -73,7 +72,7 @@ class Provider:
                         self.wfile.flush()
                         written.set()
                 except (BrokenPipeError, ConnectionResetError):
-                    pass  # Expected for the deliberate abrupt owner-loss case.
+                    pass
 
             def do_GET(self):
                 fixture.calls.append({"path": self.path})
@@ -105,8 +104,6 @@ class Provider:
         stream.put(None)
 
     def unchanged(self, count: int):
-        # A native state/ping round-trip follows every duplicate admission before
-        # this bounded quiet window; no unobserved provider request may be pending.
         time.sleep(0.25)
         assert len(self.calls) == count, self.calls
         assert self.pending.empty(), "duplicate admission reached inference"
@@ -143,7 +140,6 @@ class Consumer(Frontend):
                                          "anchor": anchor, "max_entries": 1, "max_bytes": 1024})
 
     def expanded(self, conversation, rows):
-        """Rows with each oversized entry replaced by its public rows."""
         result = []
         for row in rows:
             if row["kind"] != "content_ref":
@@ -164,7 +160,6 @@ class Consumer(Frontend):
         return result
 
     def history(self, conversation, cut):
-        # Native entries without visible rows must still advance the anchor.
         pages, seen = [], set()
         page = self.page(conversation, cut)
         while True:
@@ -254,16 +249,12 @@ def main():
         assert state["info"]["cwd"] == str(project.resolve())
         start = owner.call("view", {"conversation_id": conversation})
         old_cut = start["event"]["root"]["cut"]
-        # Discard the accepted reply at this consumer boundary. It remains only
-        # in the evidence trace; recover identity from native state, not that reply.
         prompt(owner, conversation, "lost-ack", "Return the deterministic retained answer.")
         trace.append({"process": owner.label, "operation": "discard_prompt_ack", "submission_key": "lost-ack"})
         held = provider.request()
         uncertain = owner.call("state", {"conversation_id": conversation})
         original = next(request["id"] for request in uncertain["requests"] if request["submission_key"] == "lost-ack")
         report["original_request_id"] = original
-        # Same-key delivery (even with changed text) must return that exact ID,
-        # not Busy, while the original inference remains held.
         recovered = assert_identity(owner, conversation, "lost-ack", original, "Changed text must not execute.")
         assert recovered["active_request"] == original
         checked("lost acceptance delivery recovered by saved key while running, changed payload does not admit work")
@@ -289,7 +280,6 @@ def main():
         assert not any(row.get("text", "").startswith("retained-answer-") for row in old_rows)
         report["bounded_history_pages"] = len(pages)
         report["saved_answer_entry"] = answer[0]["entry_id"]
-        # Read the same immutable cut forward, including zero-row native entries.
         forward, page = [], owner.page(conversation, cut, {"before": pages[-1]["last_id"]})
         assert not page["older"] and not page["rows"]
         anchor = pages[-1]["first_id"]
@@ -303,8 +293,6 @@ def main():
             anchor = page["last_id"]
         assert forward == rows
         checked("view detach/rejoin retains accepted work, busy owner refusal, captured-cut 1-entry/1-KiB paging and oversized chunk decoding")
-        # Deliberate reopen must revalidate the saved directory even when this
-        # plugin already retains a compatible native owning attachment.
         project.chmod(0)
         try:
             owner.call("open", {"conversation_id": conversation}, error = "denied")
@@ -338,9 +326,6 @@ def main():
 
         interrupted = prompt(restarted, conversation, "owner-loss", "Hold for abrupt process loss.")["request_id"]
         crashed_stream = provider.request()
-        # Kill only the exact Popen process this isolated test launched; await exit
-        # before attempting the next execution lease. EOF is graceful cancellation,
-        # not evidence of interruption, so it is intentionally not used here.
         restarted.process.kill()
         code = restarted.process.wait(timeout = 30)
         restarted.stderr.close()
@@ -353,13 +338,10 @@ def main():
         interrupted_state = assert_identity(successor, conversation, "owner-loss", interrupted, "Do not turn recovery into continuation.")
         interrupted_request = next(request for request in interrupted_state["requests"] if request["id"] == interrupted)
         assert interrupted_request["status"] == "interrupted", interrupted_state
-        # Explicit continuation is a different native admission, with a new key.
         continuation = prompt(successor, conversation, "explicit-continuation", "Continue explicitly after owner loss.")["request_id"]
         assert continuation != interrupted
         provider.complete(provider.request(), "explicit-successor-answer")
         continued_view = successor.call("view", {"conversation_id": conversation})
-        # The completed event can precede opening the view; reconcile authoritative
-        # state rather than demand arbitrary event replay from a prior stream.
         deadline = time.monotonic() + TIMEOUT
         while continued_view["event"]["state"]["active_request"] is not None:
             successor.completed(continuation)
@@ -368,8 +350,6 @@ def main():
         checked("abrupt process loss releases lease, interrupted key recovers identity without inference, new key explicitly continues")
         successor.finish()
 
-        # Reopen must use the saved folder, not this process's unrelated cwd, a
-        # supplied alternate folder, or a fresh conversation when it is unusable.
         denied = launch("denied-folder")
         project.chmod(0)
         try:
@@ -389,7 +369,7 @@ def main():
                 redirected.call("open", {"conversation_id": conversation}, error = "invalid")
                 redirected.finish()
             finally:
-                project.unlink()  # Only the replacement symlink created above.
+                project.unlink()
         finally:
             moved.rename(project)
         final = launch("restored-folder")
@@ -401,16 +381,13 @@ def main():
         slow_start = final.call("view", {"conversation_id": conversation})
         slow_request = prompt(final, conversation, "slow-reader", "Exercise the bounded native suffix.")["request_id"]
         slow_stream = provider.request()
-        # Withhold actual stdout reads while a nonterminal SSE response exceeds
-        # the native 4096-record suffix. No test-only protocol/reset command is
-        # introduced: pipe backpressure causes a real native slow-reader reset.
+        # Unread stdout fills the pipe and exceeds the native 4096-record suffix, forcing a real reset.
         provider.send(slow_stream, delta("reset-answer-") + delta("r" * 32) * 6000)
         time.sleep(2)
         reset = final.event(lambda frame: frame.get("subscription") == slow_start["subscription"]
                             and frame.get("event", {}).get("type") == "reset")
         assert reset["event"]["state"]["active_request"] == slow_request
         recovering_cut = reset["event"]["root"]["cut"]
-        # Saved history at this capture cannot include the unfinished response.
         before_checkpoint, _ = final.history(conversation, recovering_cut)
         assert not any(row.get("text", "").startswith("reset-answer-") for row in before_checkpoint)
         provider.send(slow_stream, DONE)
@@ -427,7 +404,6 @@ def main():
                      if frame.get("process") == final.label and "response" in frame
                      and frame["response"].get("subscription") == slow_start["subscription"]
                      and "position" in frame["response"]]
-        # Every part of one fragmented event shares its position.
         assert positions == sorted(positions), positions
         report["slow_reader"] = {"reset_position": reset["position"], "checkpoint_position": checkpoint["position"],
                                   "recovering_cut": recovering_cut, "saved_entry": reset_answers[0]["entry_id"]}

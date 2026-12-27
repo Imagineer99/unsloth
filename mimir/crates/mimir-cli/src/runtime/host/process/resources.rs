@@ -2,9 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! The process host's periodic `mimir::resources` debug line: process memory
-//! and IO from `/proc` (Linux only), the `mimir_types::metrics` counters, and
-//! plugin runtime occupancy, as `key=value` pairs.
+//! Process memory and IO come from `/proc` (Linux only).
 
 use std::{
     fmt::{self, Write as _},
@@ -17,13 +15,11 @@ use mimir_plugin::{GuestMemoryUsage, PluginRuntime};
 const TARGET: &str = "mimir::resources";
 const INTERVAL: Duration = Duration::from_secs(60);
 
-/// `(log key, field)` pairs read from `/proc/self/status`, in KiB.
 const STATUS_FIELDS: [(&str, &str); 3] = [
     ("rss_kib", "VmRSS"),
     ("rss_anon_kib", "RssAnon"),
     ("rss_peak_kib", "VmHWM"),
 ];
-/// `(log key, field)` pairs read from `/proc/self/io`: bytes and syscalls.
 const IO_FIELDS: [(&str, &str); 6] = [
     ("io_rchar", "rchar"),
     ("io_wchar", "wchar"),
@@ -33,15 +29,12 @@ const IO_FIELDS: [(&str, &str); 6] = [
     ("io_write_bytes", "write_bytes"),
 ];
 
-/// The process runtime's resource log; dropping it stops the log.
 pub(super) struct ResourceLog {
     task: tokio::task::JoinHandle<()>,
     plugins: Option<Arc<PluginRuntime>>,
 }
 
 impl ResourceLog {
-    /// Starts logging, at once and then every minute, only when
-    /// `mimir::resources` debug output is enabled.
     pub(super) fn start(plugins: Option<Arc<PluginRuntime>>) -> Option<Self> {
         if !tracing::enabled!(target: TARGET, tracing::Level::DEBUG) {
             return None;
@@ -58,7 +51,6 @@ impl ResourceLog {
         Some(Self { task, plugins })
     }
 
-    /// Stops the periodic log after one final sample.
     pub(super) fn stop(&self) {
         self.task.abort();
         log_sample(self.plugins.as_deref());
@@ -104,8 +96,6 @@ fn sample_line(
     line
 }
 
-/// Values of the named `name: value [unit]` lines of a `/proc` file; fields
-/// the file lacks are left out.
 fn proc_fields(text: &str, fields: &[(&'static str, &str)]) -> Vec<(&'static str, u64)> {
     fields
         .iter()

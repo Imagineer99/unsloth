@@ -22,7 +22,6 @@ pub struct SessionsOverlay {
     /// The open session, marked `current` and never resumed again.
     pub current_session_id: String,
     pub notice: Option<String>,
-    /// Scroll offset of the F3 details view when it is open.
     pub details: Option<u16>,
     pub all_folders: bool,
     pub searching: bool,
@@ -72,7 +71,6 @@ impl SessionsOverlay {
         }
     }
 
-    /// Starts an F5 reload that keeps the query and, when it survives, the highlighted session.
     pub fn begin_reload(&mut self, request_id: u64) {
         self.reselect = self.selected_session().map(|session| session.id);
         self.loading = true;
@@ -139,7 +137,7 @@ impl SessionsOverlay {
         .collect()
     }
 
-    /// The folder name is a filter field, so rows follow at once; the caller reloads.
+    /// The caller reloads the sessions.
     pub fn toggle_all_folders(&mut self) {
         self.all_folders = !self.all_folders;
         self.rebuild_filter_cache();
@@ -210,7 +208,6 @@ impl SessionsOverlay {
             .cloned()
     }
 
-    /// First visible row of a `rows`-high list that keeps the highlighted session in view.
     pub fn list_start(&self, rows: usize) -> usize {
         self.top.start(
             self.filtered_sessions().iter().map(|session| &session.id),
@@ -219,7 +216,7 @@ impl SessionsOverlay {
         )
     }
 
-    /// Commits the window that navigation just moved; a reload in flight keeps the old anchor.
+    /// A reload in flight keeps the old anchor.
     pub fn reveal(&mut self, rows: usize) {
         if self.loading {
             return;

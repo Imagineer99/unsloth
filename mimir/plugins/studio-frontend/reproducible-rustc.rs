@@ -2,8 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Build-only rustc wrapper: normalize Cargo's path-dependent crate identity and
-//! generated-source locations. No runtime/plugin behavior or external dependency.
+//! Build-only rustc wrapper: normalizes path-dependent crate identity and generated-source locations.
+
 use std::{
     env,
     ffi::OsString,
@@ -38,8 +38,7 @@ fn main() -> ExitCode {
             index += 1;
         }
     }
-    // The locked dependency graph has one version of each crate. Crate names,
-    // versions and targets remain distinct without including the checkout URL.
+    // The locked graph has one version of each crate, so this stays distinct without the checkout URL.
     let target = original
         .windows(2)
         .find(|pair| pair[0] == "--target")
@@ -54,8 +53,7 @@ fn main() -> ExitCode {
         )
         .into(),
     );
-    // OUT_DIR includes Cargo's path-dependent build-unit hash. A root-only remap
-    // leaves that hash in generated file locations and optimizer identities.
+    // `OUT_DIR` contains Cargo's path-dependent hash, which a root-only remap leaves.
     if let Some(output) = env::var_os("OUT_DIR") {
         let mut remap = OsString::from("--remap-path-prefix=");
         remap.push(Path::new(&output));

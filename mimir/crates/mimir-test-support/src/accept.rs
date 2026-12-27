@@ -2,21 +2,15 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Fake servers must not mistake local port scanners for their client.
-
 use std::{net::SocketAddr, time::Duration};
 
 use tokio::net::{TcpListener, TcpStream};
 
-/// Accept the next connection that sends a request. Connections that close or
-/// stay silent without sending anything, or that only send a `HEAD` probe,
-/// are dropped: some machines probe freshly bound localhost ports. Connections
-/// are classified concurrently, so a silent probe never delays the client.
+/// Drops local port probes.
 ///
 /// # Panics
 ///
-/// Panics when the listener fails or no request arrives within 30 seconds, so
-/// a client that never sends fails its test instead of hanging it.
+/// Panics when the listener fails or no request arrives within 30 seconds, so a client that never sends fails its test instead of hanging it.
 pub async fn accept_request(listener: &TcpListener) -> (TcpStream, SocketAddr) {
     let mut pending = tokio::task::JoinSet::new();
     let accept = async {

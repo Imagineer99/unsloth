@@ -14,12 +14,11 @@ use crate::state::TextEditor;
 
 const CUSTOM_PROVIDER_PREFIX: &str = "custom-";
 
-/// Provider setup inside the model dialog. A native provider stays pinned for the whole setup;
 /// `provider` is `None` for a custom provider.
 #[derive(Debug, Clone)]
 pub struct LoginOverlay {
     pub provider: Option<ProviderSpec>,
-    /// The saved custom provider this form edits. Its ID stays fixed when the name changes.
+    /// The saved custom provider being edited; its ID stays fixed when the name changes.
     pub editing: Option<ProviderSpec>,
     pub name: TextEditor,
     pub base_url: TextEditor,
@@ -27,7 +26,7 @@ pub struct LoginOverlay {
     pub active_field: LoginField,
     pub stage: LoginStage,
     pub request_id: u64,
-    /// Models validated for a custom draft. The draft is saved only when one is selected.
+    /// The custom draft is saved only when one of these models is selected.
     pub models: Vec<mimir_provider::DiscoveredModel>,
     pub oauth_device_code: Option<DeviceCodeInfo>,
 
@@ -58,15 +57,12 @@ impl LoginOverlay {
         login
     }
 
-    /// Whether the custom form can round-trip a saved provider: one it created, still in the
-    /// only API format it writes.
     pub fn edits_custom(provider: &ProviderSpec) -> bool {
         provider.id.starts_with(CUSTOM_PROVIDER_PREFIX)
             && provider.api_format == ApiFormat::OpenAiChatCompletions
     }
 
-    /// The custom form prefilled from a saved provider. The key field starts blank because the
-    /// saved key is never shown; leaving it blank keeps that key.
+    /// The key field starts blank because the saved key is never shown; blank keeps that key.
     pub fn edit_custom(provider: ProviderSpec) -> Self {
         let mut login = Self::blank(None);
         login.name.insert_str(&provider.name);
@@ -140,9 +136,7 @@ impl LoginOverlay {
         };
     }
 
-    /// The provider the form describes. An edit keeps the saved provider's other settings, and
-    /// `saved` is its stored credential, which a blank key field keeps. Only a live listing
-    /// validates it, so models saved for an old endpoint never vouch for a new one.
+    /// A blank key keeps `saved`; only a live listing validates the draft, not models saved for an old endpoint.
     pub fn custom_connection_draft(
         &self,
         saved: Option<ProviderCredential>,
@@ -283,7 +277,6 @@ impl LoginOverlay {
         }
     }
 
-    /// Returns to the stage that collects this provider's input and reports the error there.
     pub fn show_error(&mut self, error: impl Into<String>) {
         self.stage = self.form_stage();
         self.pending_connection = None;
@@ -330,7 +323,6 @@ impl LoginOverlay {
         Ok((entry.id.clone(), key.to_string()))
     }
 
-    /// The pinned provider with a credential that has already been saved.
     pub fn provider_draft(
         &self,
         credential: ProviderCredential,

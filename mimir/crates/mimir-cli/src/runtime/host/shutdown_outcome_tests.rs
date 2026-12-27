@@ -795,7 +795,6 @@ async fn every_frontend_mounts_selected_guests_and_tears_instances_down() {
     }
 }
 
-/// The TUI plugin reactivates once the broker it optionally uses appears.
 async fn wait_for_plugin_surface(broker: &mimir_plugin::TuiBrokerService) {
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         while broker.snapshot().len() != 1 {
@@ -1636,7 +1635,6 @@ async fn real_guest_tool_is_model_invoked_by_parent_and_subagent() {
                 mode: SessionMode::Build,
                 frontend: SessionFrontend::Headless,
                 interactive: false,
-                // The test provider is registered explicitly below, not through native transport.
                 connection: None,
                 resolve_default: false,
                 mcp_servers: Vec::new(),
@@ -2153,8 +2151,7 @@ fn install_bus_guest(agent_dir: &std::path::Path, id: &str, guest: &str, service
 #[tokio::test]
 async fn plugins_call_services_other_plugins_provide() {
     let temp = tempfile::tempdir().unwrap();
-    // Sorts before the provider, so it mounts pending and activates once the
-    // provider publishes `counter`.
+    // Sorts before the provider, so it mounts pending until `counter` is published.
     install_bus_guest(
         temp.path(),
         "example.bus-consumer",
@@ -2874,7 +2871,6 @@ async fn configuration_does_not_wait_for_model_consumer_retirement() {
         current.connected_provider.as_ref().unwrap().model(),
         "replacement-model"
     );
-    // The intentionally stuck consumer is only relevant when the context closes.
     let outcome = runtime.close_session(&mut current).await;
     assert_eq!(outcome.composition, mimir_runtime::Retirement::Pending);
     assert!(!outcome.completed());
@@ -3549,8 +3545,7 @@ async fn saved_branch_configuration_is_restored_before_use_and_follows_pending_i
     )
     .with_model("model-a")
     .unwrap();
-    // Windows stated in models.json are not asked for: the server below answers
-    // only one request.
+    // Windows stated in models.json are not requested: the server below answers only one request.
     std::fs::create_dir_all(&config.agent_dir).unwrap();
     std::fs::write(
         config.agent_dir.join("models.json"),
@@ -3684,7 +3679,6 @@ async fn saved_branch_configuration_is_restored_before_use_and_follows_pending_i
         Some("model-a"),
         "capability refresh must use the destination branch selection"
     );
-    // Admit navigation, then accept explicit next-turn settings on its source branch.
     let navigation = controller.acquire_prompt().unwrap();
     controller
         .configure(SessionConfigChange {
@@ -4089,7 +4083,6 @@ async fn detached_tui_recovery_settling_before_shutdown_is_reported() {
 async fn pending_detached_tui_recovery_does_not_block_independent_shutdown() {
     let temp = tempfile::tempdir().unwrap();
     let mut host = SessionHost::for_test(isolated_config(temp.path(), "detached-pending"));
-    // A real Context and MCP peer; only the outer retirement deadline is short.
     host.context = Context::with_retirement_timeout(std::time::Duration::from_millis(200));
     let peer = McpPeer::start(false).await;
     host.mcp = connected_mcp(temp.path(), &[("peer", &peer.url)]).await;
@@ -4440,8 +4433,7 @@ async fn failed_required_mcp_connection_cleans_up_the_connected_peer_before_rele
     }
 }
 
-/// A real MCP Streamable HTTP peer. Its session DELETE is the peer cleanup a
-/// session awaits; a failing peer answers it with a server error.
+/// Its session DELETE is the peer cleanup a session awaits.
 struct McpPeer {
     url: String,
     requests: Arc<std::sync::Mutex<Vec<String>>>,

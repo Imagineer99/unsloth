@@ -69,11 +69,7 @@ impl App {
         });
     }
 
-    /// Applies a controller-published plan lifecycle update.
-    ///
-    /// `SessionUpdate::PlanChanged` is the sole owner of lifecycle state. A
-    /// terminal transition retires the tracked plan so the next Plan Mode entry
-    /// drafts a fresh plan instead of resurrecting the finished review.
+    /// A terminal transition retires the plan so the next Plan Mode entry drafts a fresh one.
     pub(super) fn apply_plan_lifecycle_state(
         &mut self,
         lifecycle: mimir_memory::SessionPlanLifecycle,

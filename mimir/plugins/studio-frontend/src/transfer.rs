@@ -26,7 +26,6 @@ fn string_prefix(text: &str, budget: usize) -> usize {
     end
 }
 
-/// `result` supplies the identity envelope, without data or continuation fields.
 pub fn content_chunk(
     mut result: Value,
     encoded: &str,

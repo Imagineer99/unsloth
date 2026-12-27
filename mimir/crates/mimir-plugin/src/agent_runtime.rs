@@ -23,7 +23,6 @@ impl AgentRunStatus {
     }
 }
 
-/// Host attribution and lifecycle state for one guest-requested run.
 #[derive(Clone)]
 pub struct AgentRunCallContext {
     pub plugin_id: String,
@@ -53,7 +52,7 @@ type CollectRun = dyn Fn() -> Result<Option<AgentRunOutcome>, String> + Send + S
 type WaitFuture = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
 type WaitRun = dyn Fn() -> WaitFuture + Send + Sync;
 
-/// An activation-owned capability for exactly one host-identified run.
+/// Owned by the activation; covers exactly one run.
 pub struct AgentRun {
     id: String,
     observe: Arc<ObserveRun>,

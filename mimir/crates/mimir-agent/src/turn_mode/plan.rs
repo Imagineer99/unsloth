@@ -2,11 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Plan-mode contract, delivered as the `mode` runtime section.
-
-/// Complete Plan-mode instructions. The host saves the final
-/// `<proposed_plan>` block as the plan artifact and enforces the read-only
-/// boundary when a tool is called.
+/// The host saves the final `<proposed_plan>` block as the plan artifact and enforces the read-only boundary.
 pub(crate) const PLAN_MODE_CONTRACT: &str = r#"### ACTIVE MODE
 You are operating in [PLAN] mode until a later runtime update changes it. Produce a decision-complete implementation plan for the effective request; do not implement it. A request to "do it" while this mode is active is a request to plan it; the user switches modes to execute.
 

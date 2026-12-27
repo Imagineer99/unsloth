@@ -2,16 +2,12 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! The lease is held by the operating system for another process, and released
-//! when that process dies. Runs in its own binary: a process spawned while a
-//! lease file is open shares the lock until it executes its program.
 use std::{path::PathBuf, process::Command, time::Duration};
 
 use mimir_memory::SessionLease;
 
 const HOLD: &str = "MIMIR_TEST_HOLD_SESSION_LEASE";
 
-/// Run by the test below in a child process: hold the lease until killed.
 #[test]
 fn hold_lease_until_killed() {
     let Some(dir) = std::env::var_os(HOLD).map(PathBuf::from) else {

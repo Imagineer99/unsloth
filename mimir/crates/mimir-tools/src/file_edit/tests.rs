@@ -2,9 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! String-replacement coverage: placement, content, I/O, stale views,
-//! concurrency, and the call shapes models send.
-
 use super::*;
 use crate::file_access::{CallOrder, CallTurn};
 use crate::file_read::ReadFileTool;
@@ -18,7 +15,6 @@ struct Fixture {
 }
 
 impl Fixture {
-    /// `sample.txt` holding `text`, as this agent last read it.
     fn new(text: &str) -> Self {
         let fixture = Self::unread(text);
         fixture.ctx.tool_runtime.record_file_context(
@@ -29,7 +25,6 @@ impl Fixture {
         fixture
     }
 
-    /// `sample.txt` holding `text`, never read by this agent.
     fn unread(text: &str) -> Self {
         let temp = tempfile::tempdir().unwrap();
         std::fs::write(temp.path().join("sample.txt"), text).unwrap();
@@ -55,14 +50,11 @@ impl Fixture {
     }
 }
 
-/// Asserts a failed edit left the file as it was.
 fn assert_refused(result: &ToolResult, fixture: &Fixture, before: &str, expected: &str) {
     assert!(result.is_error, "{}", result.content);
     assert!(result.content.contains(expected), "{}", result.content);
     assert_eq!(fixture.text(), before);
 }
-
-// ─── Placement ───────────────────────────────────────────────────────────────
 
 #[tokio::test]
 async fn an_exact_unique_match_is_replaced_and_shown_with_line_numbers() {
@@ -152,7 +144,6 @@ async fn a_block_of_another_length_is_not_matched() {
 
 #[tokio::test]
 async fn generic_lines_never_place_a_similar_block() {
-    // Generic first and last lines do not anchor drifted lines between.
     let before = "{\n    let value = compute(1);\n    finish(value);\n}\n";
     let fixture = Fixture::new(before);
     let result = fixture
@@ -163,7 +154,6 @@ async fn generic_lines_never_place_a_similar_block() {
         .await;
     assert_refused(&result, &fixture, before, "old_string was not found");
 
-    // Nor do generic lines alone around one differing line.
     let before = "{\n    compute(1);\n}\n";
     let fixture = Fixture::new(before);
     let result = fixture
@@ -250,7 +240,6 @@ async fn a_block_with_drifted_context_keeps_the_files_lines() {
     let before = "fn total(items: &[u32]) -> u32 {\n    let mut sum = 0;\n    for item in items {\n        sum += item;\n    }\n    sum\n}\n";
     let fixture = Fixture::new(before);
     let drifted = "fn total(items: &[u32]) -> u32 {\n    let mut sum = 0u32;\n    for item in items {\n        sum += *item;\n    }\n    sum";
-    // Changing a line the model misremembered is refused.
     let result = fixture
         .edit(drifted, &drifted.replace("*item;", "*item * 2;"))
         .await;
@@ -277,8 +266,6 @@ async fn a_block_with_drifted_context_keeps_the_files_lines() {
         result.content
     );
 }
-
-// ─── Content ─────────────────────────────────────────────────────────────────
 
 #[tokio::test]
 async fn unchanged_lines_keep_typographic_characters_byte_exact() {
@@ -318,8 +305,6 @@ async fn a_uniformly_misindented_block_is_reindented_to_the_file() {
 
 #[tokio::test]
 async fn a_misindented_context_line_does_not_reindent_new_lines() {
-    // The model indented the line it copied wrongly but its new lines
-    // rightly; mapping them by that one line would shift them all.
     let before = "test(() => {\n  expect(a).toEqual(b);\n});\n";
     let fixture = Fixture::new(before);
     let result = fixture
@@ -444,8 +429,6 @@ async fn a_miss_shows_the_closest_rows_and_changes_nothing() {
     assert!(result.content.contains("3\t    value * 2"));
 }
 
-// ─── I/O ─────────────────────────────────────────────────────────────────────
-
 #[cfg(unix)]
 #[tokio::test]
 async fn edits_write_through_symlinks_and_keep_the_mode() {
@@ -499,8 +482,6 @@ async fn only_similar_blocks_need_a_current_view_and_stale_views_are_noted() {
     assert!(!result.is_error, "{}", result.content);
     assert!(result.content.contains(STALE_NOTE), "{}", result.content);
 
-    // Changed again outside this agent, and the change noticed: text that
-    // differs is not placed, the same text indented differently is.
     let before = "alpha one\n  beta two\ngamma three\n";
     std::fs::write(fixture.path(), before).unwrap();
     fixture.ctx.tool_runtime.refresh_file_context_staleness();
@@ -570,8 +551,6 @@ async fn contract_rejections_change_nothing() {
     assert!(result.is_error);
     assert_eq!(fixture.text(), "text\n");
 }
-
-// ─── Concurrency ─────────────────────────────────────────────────────────────
 
 /// `ctx` as the call at `turn`'s position in a parallel batch.
 fn in_batch(ctx: &ToolContext, turn: &CallTurn) -> ToolContext {
@@ -647,8 +626,6 @@ async fn a_read_in_the_same_batch_sees_the_edit() {
     assert!(!edit.is_error, "{}", edit.content);
     assert!(read.content.ends_with("1\tedited"), "{}", read.content);
 }
-
-// ─── Performance ─────────────────────────────────────────────────────────────
 
 #[tokio::test]
 async fn a_miss_in_a_large_file_stays_within_its_budget() {

@@ -450,7 +450,6 @@ pub(super) fn apply_tool_result(
         .as_ref()
         .and_then(ShellExecutionMetadata::from_metadata);
     result.retry_policy = match (effective.retry_policy, result.retry_policy) {
-        // An unchanged lowered outage stays an outage.
         (wit::ToolRetryPolicy::Retryable, ToolRetryPolicy::Unavailable) => {
             ToolRetryPolicy::Unavailable
         }
@@ -872,7 +871,7 @@ fn content_block_from_wit(block: wit::ContentBlock) -> Result<ContentBlock, Stri
         },
         wit::ContentBlock::ToolCall(block) => {
             let arguments = json_from_wit(block.arguments)?;
-            // An interceptor replacing parsed input supersedes its previous raw text.
+            // Parsed input supersedes its raw text.
             let raw_arguments = arguments.is_null().then_some(block.raw_arguments).flatten();
             ContentBlock::ToolCall {
                 raw_arguments,

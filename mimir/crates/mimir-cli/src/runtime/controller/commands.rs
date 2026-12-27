@@ -42,7 +42,6 @@ pub(crate) enum SessionCommandAction {
     },
 }
 
-/// Lower native session commands once while retaining frontend-authored attachments.
 pub(crate) fn lower_session_command(
     command: crate::commands::SessionCommand,
     input: RunInput,
@@ -127,7 +126,7 @@ pub(super) type RequestCompletions = std::collections::HashMap<
     tokio::sync::watch::Sender<Option<(Option<u64>, RequestOutcome)>>,
 >;
 
-/// Retained observation is non-owning: dropping it never cancels accepted work.
+/// Dropping this never cancels accepted work.
 #[derive(Clone, Debug)]
 pub(crate) struct RequestCompletion {
     controller: std::sync::Weak<SessionController>,
@@ -140,8 +139,7 @@ impl RequestCompletion {
         &self.id
     }
 
-    /// Reconcile only settlement covered by this exact delivery cut. The
-    /// lifecycle lock fences receipt publication after the terminal ring write.
+    /// The lifecycle lock fences receipt publication after the terminal ring write.
     pub(crate) fn is_settled_at(&self, sequence: u64) -> bool {
         let Some(controller) = self.controller.upgrade() else {
             return false;
@@ -326,7 +324,7 @@ pub(crate) fn plugin_input(
 }
 
 impl SessionController {
-    /// Explicit Human Command admission for Session Control. Unknown names never
+    /// Unknown names never
     /// fall through to a model prompt; accepted guest generations stay pinned.
     pub(super) async fn invoke_command(
         self: &Arc<Self>,
@@ -403,9 +401,7 @@ impl SessionController {
             biased;
             () = cancel.cancelled() => {
                 token.cancel();
-                // Cancellation stops a waiting callback, not admitted session work.
-                // Keep polling the same invocation so admission can settle and return
-                // its exact receipt; no detached cancellation task owns this lifetime.
+                // Keep polling after cancellation so admitted work can settle and return its receipt.
                 invocation.await
             }
             result = &mut invocation => result,
@@ -413,10 +409,7 @@ impl SessionController {
         .map_err(command_error)
     }
 
-    /// Session Control's name resolution, shared with the terminal UI: a native
-    /// name or alias, a plugin command's qualified `plugin:name`, or its short
-    /// name when no other command claims it. A short name two plugins share is
-    /// invalid and names both qualified forms.
+    /// A short name that two plugins share is invalid.
     fn accept_command(&self, name: &str, tail: &str) -> Result<AcceptedCommand, api::SessionError> {
         if name.is_empty() || name.contains(char::is_whitespace) || name.starts_with('/') {
             return Err(api::SessionError::Invalid(
@@ -594,9 +587,7 @@ impl SessionController {
         window: Option<mimir_agent::ExecutionWindow>,
     ) -> Result<CommandCompletion, String> {
         let _activity = self.begin_command_activity()?;
-        // Native session controls retain their action-specific admission rules.
-        // Plugin availability is enforced here for every frontend, immediately
-        // before invoking the exact accepted command generation.
+        // Plugin availability is enforced here for every frontend; native commands have their own rules.
         if !command.is_native() && !command.is_available(self.is_busy()) {
             return Err(
                 "This command requires an idle session. Finish or cancel the active task first."
@@ -620,8 +611,7 @@ impl SessionController {
             CommandOutcome::Submit { input, delivery } => {
                 let input = input.with_images(images.iter().cloned());
                 self.validate_images(input.images())?;
-                // Once admission starts, preserve durable session ownership even
-                // if the invoking frontend disappears before receiving the receipt.
+                // Once admission starts, the session owns the work even if the invoking frontend disappears.
                 let updates = self.subscribe();
                 let input = if let Some(window) = window {
                     input.with_execution_window(window)
@@ -662,9 +652,7 @@ impl SessionController {
     }
 }
 
-/// A frontend request pins command acceptance before attempting model admission.
-/// Its driver forwards only the submitted request's events, including events
-/// published before the acceptance receipt reaches the frontend.
+/// Forwards only this request's events, including those published before the acceptance receipt.
 pub(crate) struct FrontendRequest {
     controller: Arc<SessionController>,
     input: RunInput,
@@ -737,8 +725,6 @@ impl SessionController {
     }
 }
 
-/// Shared forwarding mechanics; each driver retains its own ownership predicate
-/// and decides how channel closure affects the work it owns.
 struct UpdateForwarder<'a, Accepts> {
     updates: &'a mut super::delivery::DeliveryReceiver,
     output: &'a tokio::sync::mpsc::UnboundedSender<super::SessionUpdate>,
@@ -763,8 +749,7 @@ impl<Accepts: Fn(Option<&str>) -> bool> UpdateForwarder<'_, Accepts> {
     }
 
     fn drain_retained(&mut self) {
-        // Completion can win select before its presentation events. Bound the
-        // drain to the retained tail, never wait for future activity.
+        // Completion can win the select before its events; drain only the retained tail.
         for _ in 0..self.updates.len() {
             match self.updates.try_recv() {
                 Ok((request, update)) => self.forward(request.as_deref(), update),
@@ -841,8 +826,7 @@ impl FrontendRequest {
                     self.input.execution_window().cloned(),
                 )
                 .await;
-            // Tool finalization queues observations. Settle their delivery before
-            // the frontend drops its command-scoped subscription or shows display.
+            // Settle queued observations before the frontend drops its command-scoped subscription.
             self.controller.observation_broker.drain().await;
             completion
         };

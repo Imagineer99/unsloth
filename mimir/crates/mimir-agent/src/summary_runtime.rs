@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Shared runtime for all model-generated summaries.
-
 use std::{
     path::PathBuf,
     sync::{
@@ -24,7 +22,6 @@ use mimir_provider::{
 };
 use mimir_types::{MimirError, Result, StreamEvent, Usage};
 
-/// Resolved provider, model, identity, and output bound for summary requests.
 pub(crate) struct SummaryRuntime {
     runtime: crate::model_runtime::ModelRuntime,
     selection: CatalogModel,
@@ -36,8 +33,7 @@ pub(crate) struct SummaryRuntime {
     workspace: PathBuf,
 
     usage_recorder: Option<crate::UsageRecorder>,
-    /// A summary request ended without a word of its answer: the model spent
-    /// it on a thought. The next one would too, so none is sent.
+    /// Set when a request spent its whole output on thinking; no further summary request is sent.
     only_thinks: AtomicBool,
     #[cfg(test)]
     usage_observation_handshake: Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
@@ -140,13 +136,11 @@ impl SummaryRuntime {
         self.runtime.primary_is_current()
     }
 
-    /// Bounds summary input by known model limits and the summary size cap.
     pub(crate) fn input_char_budget(&self, target_output_tokens: u32, input: &str) -> usize {
         self.window_chars(target_output_tokens, input)
             .min(SUMMARY_INPUT_HARD_CAP_CHARS)
     }
 
-    /// How much text like `input` the model's window holds beside the summary.
     pub(crate) fn window_chars(&self, target_output_tokens: u32, input: &str) -> usize {
         let context_window = self.selection.model.context_window.unwrap_or_default();
         if context_window == 0 {
@@ -159,7 +153,6 @@ impl SummaryRuntime {
         chars_within(input, input_tokens)
     }
 
-    /// Bounds a summary request by the model's known nonzero output capability.
     pub(crate) fn bounded_max_tokens(&self, target: u32) -> u32 {
         let reasoning = self.selection.model.capabilities.thinking
             && self.summary_effort() != Some(mimir_provider::registry::ReasoningEffort::Off);
@@ -453,8 +446,7 @@ impl SummaryRuntime {
     }
 }
 
-/// How many characters of text like `input` fit into `tokens`. A digit or a
-/// sign is a token of its own, so a log holds far more of them than prose.
+/// A digit or sign counts as a whole token, so logs fit fewer characters than prose.
 fn chars_within(input: &str, tokens: u64) -> usize {
     let budget = tokens.saturating_mul(LETTERS_PER_TOKEN);
     let mut used = 0_u64;

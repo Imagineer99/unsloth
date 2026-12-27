@@ -19,7 +19,6 @@ use crate::{
 
 const MESSAGE_PREVIEW_ROWS: usize = 3;
 
-/// Measurement and rendering share the same bounded, width-aware preview.
 pub(in crate::ui) fn pending_input_lines(
     inputs: &[PendingInput],
     width: u16,

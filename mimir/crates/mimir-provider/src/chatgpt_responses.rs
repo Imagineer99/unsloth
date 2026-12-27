@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! ChatGPT Responses adapter.
-
 use crate::body_params::apply_body_params;
 use crate::openai_responses::{
     OpenAiResponsesStreamState, parse_byte_stream, parse_json_stream_event,
@@ -35,29 +33,22 @@ use tokio_tungstenite::{
 };
 use url::Url;
 
-// The ChatGPT backend gates model availability on the official client identity.
-// Using a product-specific identity makes listed models such as GPT-5.6 Luna return 404.
+// The ChatGPT backend gates model availability on the official client identity; others can get 404.
 const ORIGINATOR: &str = "codex_cli_rs";
 const CHATGPT_USER_AGENT: &str = "codex_cli_rs";
 const SSE_BETA_HEADER: &str = "responses=experimental";
-// Use a low zstd level to reduce upload size on the SSE endpoint.
 const REQUEST_COMPRESSION_ZSTD_LEVEL: i32 = 3;
-// Limit the wait for response headers separately from generation.
+// Covers only the wait for response headers, not generation.
 const CHATGPT_RESPONSE_HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 
-// Limit WebSocket connection time before falling back to SSE.
 const WEBSOCKET_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-// Retry one fresh socket quickly, then prefer HTTPS over prolonged WebSocket recovery.
 const WEBSOCKET_MAX_ATTEMPTS: u32 = 2;
 const WEBSOCKET_RETRY_DELAY: Duration = Duration::from_millis(200);
-// Keep a session on HTTPS briefly after WebSocket recovery fails, then probe a fresh socket.
+// How long a session stays on HTTPS after WebSocket recovery fails.
 const WEBSOCKET_SUPPRESSION_TTL: Duration = Duration::from_mins(5);
-// ChatGPT should acknowledge a WebSocket request promptly. Once the server responds,
-// reasoning may legitimately continue without emitting semantic output.
+// Applies only until the server first responds; reasoning may then continue silently.
 const WEBSOCKET_ACK_TIMEOUT: Duration = Duration::from_secs(30);
-// Keep reusable ChatGPT WebSockets short-lived so stale session sockets do not linger.
 const SESSION_WEBSOCKET_CACHE_TTL: Duration = Duration::from_mins(5);
-// Limit connection age before forcing a fresh WebSocket.
 const SESSION_WEBSOCKET_MAX_AGE: Duration = Duration::from_mins(55);
 
 const WEBSOCKET_BETA_HEADER: &str = "responses_websockets=2026-02-06";
@@ -213,7 +204,6 @@ impl ChatGptWebSocketPool {
     }
 }
 
-/// ChatGPT OAuth-backed Responses provider.
 pub(crate) struct ChatGptResponses {
     auth: Auth,
     account_id: Option<String>,
@@ -701,10 +691,7 @@ fn cached_websocket_body(
         return None;
     }
 
-    // Compare the actual input retained by previous_response_id, not a filtered
-    // view. Replacing request-local instructions is not append-only: stripping
-    // them here would leave old runtime context accumulating on the server.
-    // A full body still reuses the socket and the provider's prompt-cache key.
+    // Compare unfiltered input: stripping request-local instructions would leave old context on the server.
     let current_input = body.get("input")?.as_array()?;
     let previous_input = continuation.request_body.get("input")?.as_array()?;
     let baseline = previous_input
@@ -743,16 +730,14 @@ fn continuation_items_equal(current: &serde_json::Value, expected: &serde_json::
 }
 
 fn normalize_continuation_item(item: &mut serde_json::Value) {
-    // ChatGPT decorates completed output items with fields that are not required when the same
-    // semantic item is replayed. They must not turn an append-only history into a full request.
+    // ChatGPT adds fields to completed items that replay lacks; they must not force a full request.
     if item.get("type").and_then(serde_json::Value::as_str) == Some("function_call")
         && let Some(object) = item.as_object_mut()
     {
         if object.get("status").and_then(serde_json::Value::as_str) == Some("completed") {
             object.remove("status");
         }
-        // Tool arguments are parsed into values before history replay. Compare their values
-        // so serialization whitespace and object ordering do not discard the continuation.
+        // Compare argument values so whitespace and key order do not discard the continuation.
         if let Some(arguments) = object
             .get("arguments")
             .and_then(serde_json::Value::as_str)
@@ -1776,7 +1761,6 @@ mod tests {
 
             // No pooled session: cache affinity alone must not activate continuation.
             assert_eq!(websocket_body_for_session(&body, None, true), body);
-            // Host-validated continuation still works after the config merge.
             let continuation = ChatGptWebSocketContinuation {
                 request_body: body.clone(),
                 response_id: "resp-host".into(),
@@ -1913,13 +1897,10 @@ mod tests {
             "store": false
         });
 
-        // Chaining would retain `old` on the server even though the canonical
-        // input contains only `new`. A prose supersession instruction is not a
-        // protocol-level deletion, so this request needs a full body.
+        // Chaining would retain `old` on the server although the canonical input contains only `new`.
         assert!(cached_websocket_body(&body, &continuation).is_none());
 
-        // Even identical current-only text has moved past the response, so it
-        // cannot be appended without retaining an extra copy of the old block.
+        // Appending would retain an extra copy of the old block.
         let mut repeated = body;
         repeated["input"][3] = continuation.request_body["input"][1].clone();
         assert!(cached_websocket_body(&repeated, &continuation).is_none());

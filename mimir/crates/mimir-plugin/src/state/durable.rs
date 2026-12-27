@@ -2,8 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Durable namespaces: one `state.json` per plugin and scope, read and replaced
-//! whole under an exclusive `state.lock`.
+//! One `state.json` per plugin and scope, replaced whole under an exclusive `state.lock`.
 use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
@@ -38,8 +37,7 @@ pub(super) fn mutate<T>(
     Ok(result)
 }
 
-/// Empty the namespace even when its file no longer decodes (an older format
-/// or a damaged file), so a purge always recovers it.
+/// Empties the namespace even when its file no longer decodes.
 pub(super) fn purge(directory: &Path) -> Result<(), StateError> {
     fs::create_dir_all(directory).map_err(state_io)?;
     let _lock = lock_namespace(directory)?;
@@ -156,7 +154,6 @@ fn write_namespace(directory: &Path, namespace: &StoredNamespace) -> Result<(), 
     let temporary = temporary.into_temp_path();
     mimir_memory::atomic_file::replace(&temporary, &directory.join("state.json"))
         .map_err(state_io)?;
-    // The rename replaced the destination; the temporary path no longer exists.
     let _ = temporary.keep();
     let fsync_started = Instant::now();
     let synced = mimir_memory::atomic_file::sync_parent(directory).map_err(state_io);

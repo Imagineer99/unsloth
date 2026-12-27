@@ -80,8 +80,7 @@ impl<S> SseByteStream<S> {
                 .windows(delimiter.len())
                 .position(|bytes| bytes == delimiter.as_bytes())
             {
-                // Decode a complete segment, never an arbitrary network chunk:
-                // a UTF-8 character may span any number of incoming chunks.
+                // A UTF-8 character may span chunks: decode only whole segments.
                 let segment = String::from_utf8_lossy(&self.buffer[..pos]).into_owned();
                 self.buffer.drain(..pos + delimiter.len());
                 return SseRead::Item(segment);

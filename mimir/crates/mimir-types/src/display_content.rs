@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Typed, bounded user-facing tool content, independent of model content.
-
 use serde::{Deserialize, Serialize};
 
 use crate::ImageSource;
@@ -53,8 +51,7 @@ pub const MAX_DISPLAY_BYTES: usize = 24 * 1024 * 1024;
 pub const MAX_DISPLAY_TEXT_BYTES: usize = 256 * 1024;
 pub const MAX_DISPLAY_FIELD_BYTES: usize = 4 * 1024;
 
-/// Bounds every public producer at the host boundary. Binary blocks are kept
-/// whole or omitted; text truncation is UTF-8-safe and always identified.
+/// Binary blocks are kept whole or omitted; text truncation is UTF-8-safe and always identified.
 #[must_use]
 pub fn bounded_display_content(blocks: Vec<DisplayContent>) -> Vec<DisplayContent> {
     let mut output = Vec::new();

@@ -35,13 +35,11 @@ mod subagents;
 mod trust;
 mod ui;
 
-/// Mimir's async work is I/O-bound, so a few workers keep it responsive. One
-/// worker per core only multiplies per-thread allocator arenas on large hosts:
-/// at 192 cores, idle arenas held most of the process's memory.
+/// One worker per core multiplies per-thread allocator arenas on large hosts.
 const MAX_WORKER_THREADS: usize = 8;
 
 fn main() {
-    // Consume the one-use private pipe before Tokio, guest snapshots or subprocesses exist.
+    // Consume the one-use private pipe before Tokio or subprocesses exist.
     let bootstrap = match runtime::studio_local::Bootstrap::from_env() {
         Ok(bootstrap) => bootstrap,
         Err(error) => {
@@ -150,7 +148,7 @@ async fn run_tui(
                 crate::session::resolve_startup_session(request, &runtime.session_discovery, &cwd)
                     .await
                     .map_err(color_eyre::eyre::Error::msg)?;
-            // Checked before the TUI opens a fresh session that the failed load would leave active.
+            // Checked before the TUI opens a session that the failed load would leave active.
             if let crate::session::StartupSession::Open(session) = &startup
                 && let Some(dir) = session.path.as_deref().and_then(std::path::Path::parent)
                 && mimir_memory::SessionLease::try_acquire(dir, &session.id)?.is_none()
@@ -160,7 +158,6 @@ async fn run_tui(
                     session.id
                 ));
             }
-            // Trust, instructions and tools apply to the folder the session was saved in.
             if let crate::session::StartupSession::Open(session) = &startup
                 && let Some(saved) = session.cwd.as_deref()
                 && saved != cwd

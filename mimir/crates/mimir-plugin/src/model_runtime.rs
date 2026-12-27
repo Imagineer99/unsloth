@@ -63,8 +63,7 @@ pub struct ModelEventStream {
 }
 
 impl ModelEventStream {
-    /// Use for sources with no independently running work. Sources that need
-    /// awaited retirement must attach cleanup with `with_cleanup`.
+    /// Sources that need awaited retirement must attach cleanup with `with_cleanup`.
     #[must_use]
     pub fn new<F, Fut>(mut next: F) -> Self
     where
@@ -77,8 +76,7 @@ impl ModelEventStream {
         }
     }
 
-    /// Retain source cleanup until inference completion. Cleanup is awaited even
-    /// after cancellation or a deadline; it must cancel and settle source work.
+    /// Cleanup is awaited even after cancellation or a deadline; it must cancel and settle source work.
     #[must_use]
     pub fn with_cleanup<C, Cleanup>(mut self, cleanup: C) -> Self
     where
@@ -158,7 +156,6 @@ impl ModelRuntimeService {
         }
     }
 
-    /// Attach host-native settings persistence to this session's Model Runtime.
     #[must_use]
     pub fn with_native_configuration<L, S, Fut>(mut self, list: L, save: S) -> Self
     where
@@ -178,8 +175,6 @@ impl ModelRuntimeService {
         self
     }
 
-    /// # Errors
-    /// Returns an error if native settings are unavailable or cannot be read.
     pub fn list_native(&self) -> Result<Vec<NativeModelSettings>, String> {
         let configuration = self
             .native_configuration
@@ -188,10 +183,7 @@ impl ModelRuntimeService {
         (configuration.list)()
     }
 
-    /// Persist sparse native settings and await the host's configuration update.
-    ///
-    /// # Errors
-    /// Returns validation, persistence, refresh, or pre-admission cancellation errors.
+    /// Awaits the host's configuration update after persisting; cancellation errors arise only before admission.
     pub async fn save_native(
         &self,
         provider: String,
@@ -214,7 +206,6 @@ impl ModelRuntimeService {
         (configuration.save)(provider, model, patch, remove, context).await
     }
 
-    /// # Panics
     /// Panics if the provider lock was poisoned.
     #[must_use]
     pub fn catalog(&self) -> Vec<ModelDescriptor> {
@@ -280,8 +271,7 @@ async fn run_inference(
         match select_with_context(&context, &mut start).await {
             Ok(result) => stream = Some(result?),
             Err(outcome) => {
-                // Acquisition may own provider resources already. Signal it, then
-                // join rather than dropping its future at an arbitrary await.
+                // Acquisition may already own provider resources, so signal it and join rather than drop its future.
                 context.cancellation.cancel();
                 if let Ok(acquired) = start.await {
                     stream = Some(acquired);

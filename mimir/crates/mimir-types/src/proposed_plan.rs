@@ -2,28 +2,20 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! The `<proposed_plan>` block: the one wire format for a Plan-mode proposal.
-//!
-//! The model ends a Plan-mode answer with Markdown between two tags, each alone
-//! on its own line. Tags inside fenced code are text. The same parser feeds
-//! artifact persistence, streaming display, and headless output.
+//! Tags count only when alone on a line and outside fenced code.
 
 use crate::{PlanDeliveryStage, PlanProposal, PlanTab};
 
-/// Opening tag, alone on its line.
 pub const OPEN_TAG: &str = "<proposed_plan>";
-/// Closing tag, alone on its line.
 const CLOSE_TAG: &str = "</proposed_plan>";
 
-/// One run of assistant text: prose, or a plan block that may still be open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlanSegment<'a> {
     Prose(&'a str),
     Plan { markdown: &'a str, complete: bool },
 }
 
-/// Splits assistant text into prose and plan blocks, in order. Tag lines are
-/// dropped; an unterminated block (still streaming) is reported incomplete.
+/// Tag lines are dropped; an unterminated block, which may still be streaming, is reported incomplete.
 #[must_use]
 pub fn segments(text: &str) -> Vec<PlanSegment<'_>> {
     let mut segments = Vec::new();
@@ -64,8 +56,7 @@ pub fn segments(text: &str) -> Vec<PlanSegment<'_>> {
     segments
 }
 
-/// `text` without a trailing line that is still becoming a tag, so a streaming
-/// surface never flashes a half-written `<proposed_pl`.
+/// Drops a trailing line that is still becoming a tag, so streaming never flashes a half-written tag.
 #[must_use]
 pub fn without_partial_tag(text: &str) -> &str {
     let start = text.rfind('\n').map_or(0, |index| index + 1);
@@ -77,7 +68,6 @@ pub fn without_partial_tag(text: &str) -> &str {
     if partial { &text[..start] } else { text }
 }
 
-/// The Markdown of the last complete block, if any.
 #[must_use]
 pub fn last_complete_block(text: &str) -> Option<&str> {
     segments(text)
@@ -92,8 +82,6 @@ pub fn last_complete_block(text: &str) -> Option<&str> {
         })
 }
 
-/// The text with every plan block's tags removed and its Markdown kept, for
-/// plain-text surfaces.
 #[must_use]
 pub fn untagged(text: &str) -> String {
     segments(text)
@@ -118,14 +106,7 @@ fn trim_block(text: &str) -> &str {
 }
 
 impl PlanProposal {
-    /// Parses plan Markdown: an optional single top heading names the plan,
-    /// the next level holds the review sections, and the stages are the
-    /// headings (or numbered items) inside the Delivery Plan section.
-    ///
-    /// Lenient by design, because a proposal is never re-requested: Markdown
-    /// without headings becomes one section, sections without content are
-    /// dropped, and a Delivery section without stages stays a section. `None`
-    /// only when nothing readable remains.
+    /// Lenient because a proposal is never re-requested; returns `None` only when nothing readable remains.
     #[must_use]
     pub fn from_markdown(markdown: &str) -> Option<Self> {
         let body = crate::markdown::strip_frontmatter(markdown.trim_start_matches(['\n', '\r']));
@@ -223,7 +204,6 @@ struct Section {
     body: String,
 }
 
-/// Sections at exactly `level`; deeper headings stay in the body.
 fn split_sections(body: &str, level: usize) -> Vec<Section> {
     let mut sections: Vec<Section> = Vec::new();
     let mut lines: Vec<&str> = Vec::new();
@@ -261,7 +241,6 @@ fn is_delivery_title(title: &str) -> bool {
     )
 }
 
-/// Stage headings one level below the section, or else top-level numbered items.
 fn stages(body: &str, level: usize) -> Vec<PlanDeliveryStage> {
     let by_heading = split_sections(body, level);
     if !by_heading.is_empty() {

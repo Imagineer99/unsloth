@@ -26,7 +26,6 @@ use crate::app::App;
 
 pub(crate) use self::cache::{PreparedTranscriptViewport, TranscriptRenderCache};
 
-/// Cached text and semantic header rows with pending markers, after an optional tree prefix.
 /// Marker metadata stays out of text selection and model-provided content.
 #[derive(Debug, Default, Clone)]
 pub(super) struct RenderedSegment {
@@ -37,7 +36,6 @@ pub(super) struct RenderedSegment {
 
 impl From<Vec<Line<'static>>> for RenderedSegment {
     fn from(mut lines: Vec<Line<'static>>) -> Self {
-        // Retained segments need no spare parser/wrapper growth capacity.
         for line in &mut lines {
             line.spans.shrink_to_fit();
         }
@@ -90,7 +88,6 @@ impl RenderedSegment {
 const VISIBLE_OVERSCAN_ROWS: usize = 2;
 const STARTUP_SPLASH_MESSAGE_GAP_ROWS: usize = 2;
 
-/// The running title of the latest running call when the transcript shows no row for it.
 pub(super) fn hidden_running_title(app: &App) -> Option<&str> {
     let tool = app
         .state

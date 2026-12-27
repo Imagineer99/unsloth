@@ -93,7 +93,7 @@ impl Default for TuiBrokerService {
     }
 }
 
-/// Host text-layout boundary. Rows must fit the supplied display-cell width.
+/// Rows must fit the supplied width in display cells.
 pub type MarkdownRenderer = fn(&str, u16) -> Vec<Vec<SceneSpan>>;
 
 impl TuiBrokerService {
@@ -102,11 +102,7 @@ impl TuiBrokerService {
         Self::from_snapshot_saver(None)
     }
 
-    /// Configure the host's Markdown renderer before publishing surfaces.
-    /// Its rows are authoritative for measurement, scrolling and saved projections.
-    ///
-    /// # Panics
-    /// Panics if the broker state lock was poisoned.
+    /// Call before publishing surfaces: its rows are authoritative for measurement, scrolling and saved projections.
     #[must_use]
     pub fn with_markdown_renderer(self, render: MarkdownRenderer) -> Self {
         self.inner
@@ -117,7 +113,6 @@ impl TuiBrokerService {
         self
     }
 
-    /// Whether a visible prepared row needs the host's ordinary animation timer.
     #[must_use]
     pub fn has_visible_progress(&self) -> bool {
         self.inner.state.lock().is_ok_and(|state| {
@@ -155,9 +150,6 @@ impl TuiBrokerService {
     }
 
     /// Saves one current inline revision exactly once as an inert session entry.
-    ///
-    /// # Errors
-    /// Returns an error when broker state is unavailable, stale, or cannot be persisted.
     pub async fn save_snapshot(
         &self,
         owner: &TuiOwner,
@@ -245,11 +237,7 @@ impl TuiBrokerService {
         self.inner.changes.subscribe()
     }
 
-    /// Selects one current top-level extension View, or the host transcript with `None`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for an unavailable broker or a generation that is not a current, published view.
+    /// `None` selects the host transcript.
     pub fn select_view(
         &self,
         generation: Option<ContributionGeneration>,
@@ -327,7 +315,6 @@ impl TuiBrokerService {
             .collect()
     }
 
-    /// Current prepared inline blocks, including their immutable transcript anchors.
     #[must_use]
     pub fn prepared_inline_surfaces(&self) -> Vec<PreparedSurface> {
         self.inner.state.lock().map_or_else(
@@ -353,7 +340,7 @@ impl TuiBrokerService {
         )
     }
 
-    /// Retires all ephemeral inline surfaces when the host changes branch incarnation.
+    /// Call when the host changes branch incarnation.
     pub fn retire_inline_surfaces(&self) {
         let Ok(mut state) = self.inner.state.lock() else {
             return;
@@ -387,8 +374,7 @@ impl TuiBrokerService {
         self.inner.changes.send_replace(revision);
     }
 
-    /// Replaces virtual inline geometry with the current transcript viewport geometry.
-    /// Offscreen inline blocks remain chronological cache entries but are excluded from input.
+    /// Offscreen inline blocks stay cached but are excluded from input.
     pub fn place_inline_surfaces(
         &self,
         scene: &mut PreparedScene,
@@ -413,7 +399,6 @@ impl TuiBrokerService {
         }
     }
 
-    /// Whether the native frontend may prepare and animate this region.
     #[must_use]
     pub fn native_region_visible(&self, region: HostRegion) -> bool {
         let Ok(state) = self.inner.state.lock() else {
@@ -516,10 +501,6 @@ impl TuiRegistration {
         self.generation
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the broker is unavailable or this registration no longer owns the current generation.
     pub fn retire(self) -> Result<(), TuiBrokerError> {
         self.service.withdraw(&self.owner, self.generation)
     }

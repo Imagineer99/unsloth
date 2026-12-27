@@ -16,7 +16,6 @@ use mimir_agent::profiles::AgentToolFilter;
 
 pub(crate) struct SessionToolCatalog {
     pub(crate) catalog: mimir_tools::ToolCatalog,
-    /// Shares its provider with the registered tool.
     pub(crate) web_search: mimir_tools::web_search::WebSearchTool,
 }
 
@@ -109,7 +108,7 @@ pub(crate) fn tool_view_for_agent(
         .filtered(mimir_tools::ToolFilter::new(move |descriptor| {
             let name = descriptor.name();
             (can_ask_user || name != mimir_tools::tool_names::ASK_USER)
-                // Goals belong to the root session; children report to their parent.
+                // Goals belong to the root session.
                 && (root
                     || !matches!(
                         name,

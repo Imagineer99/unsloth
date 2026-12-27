@@ -31,12 +31,10 @@ pub(crate) struct SelectedPlugin {
     pub(crate) memory_limit: mimir_plugin::GuestMemoryLimit,
     /// `None` keeps the runtime default.
     pub(crate) activation_timeout: Option<std::time::Duration>,
-    /// Detects a rebuilt artifact without rehashing it.
     pub(crate) artifact: ArtifactStamp,
 }
 
-/// Identity of `plugin.wasm` when it was selected: size, modification time
-/// and (on Unix) inode. Any rebuild or replacement changes it.
+/// Size, modification time and (on Unix) inode of `plugin.wasm`; a rebuild or replacement changes it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ArtifactStamp {
     len: u64,
@@ -61,7 +59,6 @@ impl ArtifactStamp {
     }
 }
 
-/// Effective desired state computed from one fresh catalog and settings scan.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PluginSelectionPlan {
     selected: Vec<SelectedPlugin>,
@@ -89,7 +86,7 @@ impl PluginSelectionPlan {
         self.block_all || self.blocked_ids.contains(id)
     }
 
-    /// Desired state for the reconciler: invalid sources retain old mounts.
+    /// Invalid sources retain old mounts.
     pub(crate) fn desired(&self) -> super::host::Desired<SelectedPlugin> {
         use super::host::Retained;
         super::host::Desired {
@@ -104,13 +101,10 @@ impl PluginSelectionPlan {
     }
 }
 
-/// Plugin diagnostics, one `<plugin-id>.log` per plugin (`mimir plugin logs`).
 pub(crate) fn log_directory(agent_dir: &Path) -> PathBuf {
     agent_dir.join("logs").join("plugins")
 }
 
-/// Keep lifecycle details available for debugging without turning informational
-/// service notes into user-facing startup warnings.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "startup drains owned diagnostics into frontend-attributed messages"
@@ -168,9 +162,7 @@ where
     Value::deserialize(deserializer).map(|value| ConfigOverride(Some(value)))
 }
 
-/// Resolves the effective usage grant from current settings. This deliberately
-/// rereads both trusted sources for every authorization decision so revocation
-/// applies to already-mounted plugin activations.
+/// Rereads both trusted sources on every call so revocation applies to already-mounted plugins.
 pub(crate) fn current_plugin_usage_grant(
     store: &ConfigStore,
     cwd: &Path,
@@ -218,7 +210,6 @@ pub(crate) fn select_plugins(
 }
 
 impl PluginSelectionPlan {
-    /// Reuse a request's package discovery for desired and live projections.
     pub(crate) fn from_catalog(
         store: &ConfigStore,
         cwd: &Path,
@@ -274,9 +265,7 @@ impl PluginSelectionPlan {
         for id in &explicitly_disabled {
             blocked_ids.remove(id);
         }
-        // Settings for a plugin that is not installed stay inert until it is.
-        // Lifetime and frontend applicability are declarations, not problems:
-        // a package outside them is not part of this selection.
+        // A lifetime or frontend mismatch is a declaration, not a problem, so it gets no diagnostic.
         let mut selected = packages
             .iter()
             .filter(|package| package.lifetime == lifetime && package.frontends.contains(&frontend))
@@ -306,10 +295,7 @@ impl PluginSelectionPlan {
     }
 }
 
-/// Plugins whose `[services]` depend on each other in a loop can never settle:
-/// with `requires` none activates, with `optional` they reactivate forever.
-/// Every plugin on such a loop is left out with a diagnostic naming it, as is
-/// a second provider of a service.
+/// Drops plugins in a service loop: `requires` never activates, `optional` reactivates forever.
 fn reject_service_cycles(selected: &mut Vec<SelectedPlugin>, diagnostics: &mut Vec<String>) {
     // The first plugin (by id) to provide a service keeps it.
     let mut providers = BTreeMap::new();
@@ -391,9 +377,6 @@ fn reject_service_cycles(selected: &mut Vec<SelectedPlugin>, diagnostics: &mut V
     selected.retain(|plugin| !cyclic.contains(&plugin.package.id));
 }
 
-/// Check the effective configuration against the manifest's schema.
-/// A `configuration_schema` that does not compile is reported by check and
-/// install rather than at the first session.
 pub(crate) fn check_configuration_schema(package: &Package) -> Result<(), String> {
     package
         .configuration_schema
@@ -489,8 +472,7 @@ fn select_package(
     })
 }
 
-/// Validate and save one source envelope, preserving unrelated settings. Policy
-/// precedence remains in `select_plugins`; saving never implies live application.
+/// Saving does not apply the settings to live plugins.
 pub(crate) fn save_plugin_settings(
     store: &ConfigStore,
     cwd: &Path,
@@ -622,7 +604,6 @@ fn merge_json(base: &mut Value, overlay: &Value) {
     }
 }
 
-/// Reads as `com.example.plugin · settings: message`.
 fn attributed(subject: &str, stage: &str, message: &str) -> String {
     format!("{subject} · {stage}: {message}")
 }

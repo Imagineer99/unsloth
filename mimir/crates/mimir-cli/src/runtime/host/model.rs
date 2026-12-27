@@ -111,8 +111,7 @@ async fn current_revision(
 fn catalog_model_event_stream(
     inference: mimir_provider::CompletionStream,
 ) -> mimir_plugin::ModelEventStream {
-    // One retained owner drives and settles transport; no detached pump can
-    // survive an inference resource's cancellation or activation recovery.
+    // One retained owner drives transport, so no detached pump survives cancellation or recovery.
     let inference = Arc::new(tokio::sync::Mutex::new(Some(inference)));
     let cleanup = Arc::clone(&inference);
     mimir_plugin::ModelEventStream::new(move || {
@@ -487,9 +486,7 @@ pub(super) fn provider_catalog_service(
                             let registration = registration
                                 .as_ref()
                                 .ok_or_else(|| "provider registration is closed".to_string())?;
-                            // Keep discovery's source and publication coherent without
-                            // changing the callback's executable Arc or awaiting while
-                            // holding the metadata lock. Validation failure changes neither.
+                            // Hold the lock across both updates so discovery's source and publication stay coherent.
                             let mut source = factory
                                 .models
                                 .write()

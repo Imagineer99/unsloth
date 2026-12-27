@@ -7,9 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::ToolContext;
 
-// Local recovery inspects one directory.
 const MAX_LOCAL_ENTRIES: usize = 64;
-// Same-name recovery examines a bounded number of workspace files.
 const MAX_NAME_SEARCH_FILES: usize = 20_000;
 const MAX_NAME_SUGGESTIONS: usize = 5;
 
@@ -19,7 +17,6 @@ pub(crate) const SEARCH_PATH_DESCRIPTION: &str = "File or directory to search (d
 pub(crate) const DIRECTORY_PATH_DESCRIPTION: &str =
     "Directory to search (default the workspace), without wildcards.";
 
-/// Resolves a requested path, refusing one that leaves the working directory.
 pub(crate) fn contained_path(
     requested: &str,
     field_name: &str,
@@ -36,8 +33,7 @@ pub(crate) fn contained_path(
     ))
 }
 
-/// The session's folder of saved tool output, inserted by the runner. Results
-/// name its files for the model to read, wherever the folder is.
+/// The session's folder of saved tool output, inserted by the runner.
 #[derive(Debug, Clone)]
 pub struct SavedOutputDir(pub PathBuf);
 
@@ -81,8 +77,7 @@ pub(crate) async fn missing_path_error(
     message
 }
 
-/// Lists workspace files with the requested file name; models often guess the
-/// directory of a file whose name they know.
+/// Models often guess the directory of a file whose name they know.
 async fn append_same_name_files(message: &mut String, resolved: &Path, ctx: &ToolContext) {
     let Some(name) = resolved.file_name().filter(|name| {
         Path::new(name).extension().is_some() && !name.to_string_lossy().contains(['*', '?', '['])
@@ -136,9 +131,6 @@ pub(crate) async fn path_io_error(
     )
 }
 
-/// Renders a path for model-facing messages: workspace-relative with
-/// forward slashes when it lives under the working directory, otherwise
-/// the full forward-slashed path.
 pub(crate) fn workspace_display(path: &Path, working_dir: &Path) -> String {
     path.strip_prefix(working_dir)
         .map_or_else(|_| slash_path(path), slash_path)
@@ -300,7 +292,6 @@ mod tests {
         assert!(!result.content.contains("outside secret"), "{label}");
     }
 
-    /// Paths that all lead to `outside/<name>`.
     fn escapes(layout: &Layout, name: &str) -> Vec<(String, PathBuf)> {
         let target = layout.outside.join(name);
         let mut paths = vec![

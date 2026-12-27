@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Markdown rendering for Mimir transcript cells.
-//!
 //! Adapted from the OpenAI TUI markdown renderer, licensed Apache-2.0.
 
 use pulldown_cmark::{Alignment, BrokenLink, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
@@ -562,8 +560,7 @@ impl RenderState {
             return;
         }
         self.flush_line();
-        // The next line continues the same block, so it keeps the quote bar
-        // and hangs under the list item's text.
+        // The next line continues the same block, so it keeps the quote bar.
         self.push_quote_prefix();
         if let Some(item) = self.current_list_item() {
             self.spans
@@ -714,9 +711,6 @@ pub fn render_markdown(text: &str, width: u16) -> Vec<LinkedLine> {
     render_markdown_with_links(text, width, hyperlink::hides_destination())
 }
 
-/// One line of inline Markdown (code spans, emphasis, links) as styled spans,
-/// with `base` under each span's own style. For short model-authored text
-/// such as titles.
 pub(crate) fn render_inline(text: &str, base: Style) -> Line<'static> {
     let spans = render_markdown_with_links(text, u16::MAX, true)
         .into_iter()

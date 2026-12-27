@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Authoritative user-goal admission, shared by native commands and frontend views.
 use std::fmt::Write as _;
 
 use mimir_plugin::session_control as api;
@@ -21,9 +20,7 @@ impl SessionController {
         has_agent: bool,
         stream_goal: Option<&mimir_types::GoalId>,
     ) -> api::GoalControls {
-        // The epoch prevents idle -> busy -> idle ABA. The UUID changes on reopen,
-        // even when the saved goal has not changed. Goal mutations also retain
-        // their own controller CAS, since tools may change them concurrently.
+        // The epoch prevents idle -> busy -> idle ABA; the UUID changes on reopen even when the saved goal has not.
         let queued = self.follow_ups.ids();
         let identity = serde_json::to_vec(&(
             self.goal_control_owner.to_string(),

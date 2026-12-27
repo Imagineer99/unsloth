@@ -100,46 +100,38 @@ pub use agent::{
 };
 
 pub(crate) mod bindings;
-/// Owned types from the exact current Session Observation WIT contract.
 pub mod session_observation {
     pub use super::bindings::mimir::observations::session_observation::*;
 }
 
-/// Owned Tool Catalog values from the exact current WIT contract.
 pub mod tool_catalog {
     pub use super::bindings::mimir::tool_catalog::tool_catalog::*;
 }
 
-/// Owned Human Command descriptor values from the exact current WIT contract.
 pub mod human_commands {
     pub use super::bindings::mimir::commands::human_commands::*;
 }
 
-/// Owned values returned by guest Human Command callbacks.
 pub mod human_command_handler {
     pub use super::bindings::exports::mimir::commands::human_command_handler::{
         CommandOutcome as Outcome, CommandRequest as Request,
     };
 }
 
-/// Owned values passed to guest lazy-skill callbacks.
 pub mod prompt_context_handler {
     pub use super::bindings::exports::mimir::prompt::lazy_skill_handler::PromptRequest as Request;
 }
 
 pub use session_observation::{Observation as GuestObservation, Source as GuestObservationSource};
 
-/// Owned values from the exact Agent Interception WIT contract.
 pub mod agent_types {
     pub use super::bindings::mimir::agent::agent_types::*;
 }
 
-/// Owned Model Provider contribution values from the current WIT contract.
 pub mod provider_catalog {
     pub use super::bindings::mimir::model_provider::provider_catalog::*;
 }
 
-/// Owned values returned by guest Model Provider callbacks.
 pub mod provider_handler {
     pub use super::bindings::exports::mimir::model_provider::provider_handler::*;
 
@@ -187,7 +179,6 @@ const MAX_CORE_INSTANCES: usize = 1000;
 const MAX_MEMORIES: usize = 32;
 const MAX_TABLES: usize = 64;
 
-/// The carrier stages that can reject a package before or during mounting.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CarrierStage {
     Runtime,
@@ -208,7 +199,6 @@ impl CarrierStage {
     }
 }
 
-/// One package-attributed carrier failure.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CarrierDiagnostic {
     pub stage: CarrierStage,
@@ -274,10 +264,7 @@ impl Default for RuntimeCounters {
     }
 }
 
-/// Process-owned Wasmtime state and behaviorless compiled-artifact cache.
-///
-/// The cache key is the artifact content fingerprint. Stores, bindings,
-/// activation scopes, and instances are never inserted into it.
+/// Caches compiled artifacts by content fingerprint, never stores, bindings, or instances.
 pub struct PluginRuntime {
     cache_warning: Option<String>,
     engine: Engine,
@@ -298,7 +285,6 @@ impl fmt::Debug for PluginRuntime {
     }
 }
 
-/// A shareable, behaviorless factory for one validated compiled artifact.
 #[derive(Clone)]
 pub struct InstanceFactory {
     engine: Engine,
@@ -418,8 +404,7 @@ fn has_export(pre: &GuestPre, name: &str) -> bool {
     pre.component().get_export_index(None, name).is_some()
 }
 
-/// Generated export indices check names, but defer signature checks until
-/// after instantiation. Validate the typed callbacks before initializers run.
+/// Export indices check only names before instantiation, so check signatures before initializers run.
 fn check_export<Params, Return>(
     pre: &GuestPre,
     interface: Option<&str>,
@@ -497,19 +482,16 @@ fn validate_exports(pre: &GuestPre) -> Result<(), String> {
     Ok(())
 }
 
-/// Carrier-neutral live model events and their terminal result.
 #[derive(Debug)]
 pub struct GuestModelStream {
     pub events: tokio::sync::mpsc::Receiver<agent_types::ModelStreamEvent>,
     pub completion: tokio::sync::oneshot::Receiver<Result<(), String>>,
 }
 
-/// Once-only asynchronous authority to open the downstream model response.
 pub type GuestModelStreamNext = Box<
     dyn FnOnce() -> Pin<Box<dyn Future<Output = Result<GuestModelStream, String>> + Send>> + Send,
 >;
 
-/// Once-only asynchronous downstream authority for one tool callback.
 pub type GuestToolExecutionNext = Box<
     dyn FnOnce(
             agent_types::ToolExecution,
@@ -518,22 +500,18 @@ pub type GuestToolExecutionNext = Box<
         + Send,
 >;
 
-/// Cloneable callback handle for one mounted guest interceptor.
 #[derive(Clone)]
 pub struct GuestInterceptor {
     mount_failure: MountFailure,
     instance: Arc<Mutex<Option<driver::Driver>>>,
 }
 
-/// Durable identity of a guest-owned Human Command handler resource.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct GuestHumanCommandCallback(u32);
 
-/// Durable identity of a guest-owned lazy-skill handler resource.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct GuestLazySkillCallback(u32);
 
-/// Durable identity of a guest-owned Agent Interceptor handler resource.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct GuestAgentInterceptorCallback(u32);
 
@@ -554,8 +532,7 @@ impl GuestRecoveryEntry {
             ..
         } = self;
         async move {
-            // Constructing the inverse inside the guarded future also contains
-            // a panicking constructor to this entry.
+            // Constructing the inverse inside the guarded future also contains a panicking constructor.
             let outcome = std::panic::AssertUnwindSafe(async move { recover().await })
                 .catch_unwind()
                 .await
@@ -615,7 +592,6 @@ fn guest_skill_loader(
     })
 }
 
-/// Optional typed export domains loaded from the Activation's sole instance.
 struct GuestBindings {
     activate: bindings::exports::mimir::plugin_core::lifecycle::Guest,
     observe: Option<bindings::exports::mimir::observations::session_observer::Guest>,
@@ -660,7 +636,6 @@ impl Drop for GuestInstance {
     }
 }
 
-/// One pre-linked, pre-instantiated guest adapted into an ordinary Component.
 pub struct GuestComponent {
     plugin_id: String,
 
@@ -686,12 +661,7 @@ impl fmt::Debug for GuestComponent {
 }
 
 impl GuestComponent {
-    /// Invoke the exact currently active frontend generation. A replacement
-    /// activation can never take over this call or its consumed byte streams.
-    ///
-    /// # Errors
-    /// Returns an error if no exclusive stdio grant or active frontend is
-    /// available, or if the frontend call is cancelled or fails.
+    /// A replacement activation can never take over this call or its consumed byte streams.
     pub async fn run_frontend(
         &self,
         cancel: tokio_util::sync::CancellationToken,
@@ -737,7 +707,6 @@ impl GuestComponent {
     }
 }
 
-/// Cloneable callback handle for one mounted guest observer.
 #[derive(Clone)]
 pub struct GuestObserver {
     instance: Arc<Mutex<Option<driver::Driver>>>,

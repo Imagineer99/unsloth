@@ -68,7 +68,7 @@ impl StatsState {
     }
 
     pub fn record_turn_usage(&mut self, usage: &Usage) {
-        // Cancelled streams may have no provider usage; retain the last measured rate.
+        // Cancelled streams may have no provider usage; keep the last measured rate.
         if usage.input_tokens == 0 {
             return;
         }

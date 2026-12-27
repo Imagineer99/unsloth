@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! The only wire format here belongs to an independently packaged SDK consumer.
 #![cfg(any(unix, windows))]
 #[path = "support/process.rs"]
 mod process;
@@ -91,10 +90,7 @@ fn install(sandbox: &ProcessSandbox) {
     static PREPARED: OnceLock<()> = OnceLock::new();
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     PREPARED.get_or_init(|| {
-        // This suite must work standalone, with a cold target directory and
-        // after source commits. Rebuild current guests and the extracted-SDK
-        // consumer rather than accepting any cached Wasm merely because it
-        // exists. OnceLock gates preparation only, not concurrent scenarios.
+        // Rebuild the guests and the SDK consumer: cached Wasm may be stale.
         for (program, argument) in [
             ("cargo", "guests"),
             (
@@ -387,9 +383,7 @@ fn packaged_frontend_preserves_input_while_native_views_are_ready() {
     let second = create(&mut frontend, 2, "two", sandbox.project());
     frontend.call(3, "view", json!({"handle":"one"}));
     frontend.call(4, "view", json!({"handle":"two"}));
-    // The initial view captures can win selection while stdin has already
-    // consumed command bytes. Every pipelined command must still be answered;
-    // retries would conceal the cancellation-unsafe StreamRead regression.
+    // Retries would conceal the cancellation-unsafe StreamRead regression.
     for index in 0..32 {
         let handle = if index % 2 == 0 { "one" } else { "two" };
         frontend.send(5 + index, "state", json!({"handle":handle}));
@@ -688,8 +682,7 @@ fn sdk_commands_control_shared_sessions_and_native_tools_without_model_admission
             .contains("frontend still owns the session")
     );
     let parent = frontend.call(13, "history", json!({"handle":"parent"}));
-    // The explicitly invoked parent read_file owns a durable tool round. Only
-    // that round belongs here: command Display responses are not messages.
+    // Command Display responses are not messages.
     let entries = parent["entries"].as_array().unwrap();
     assert_eq!(
         entries.len(),
@@ -835,8 +828,7 @@ fn broken_output_and_backpressure_do_not_prevent_shutdown() {
         } else {
             child.stdout = Some(stdout);
         }
-        // Each catalog is ~1KiB: much more output than the unread native pipe
-        // can retain, but the entire input fits one read. No model work needed.
+        // The replies exceed what the unread native pipe can retain, but the input fits one read.
         let mut frames = Vec::new();
         for id in 2..102 {
             serde_json::to_writer(
@@ -891,8 +883,6 @@ fn journal(sandbox: &ProcessSandbox) -> (PathBuf, Vec<Value>) {
     (files[0].clone(), records)
 }
 
-/// Completes a turn, cancels the next mid-stream, starts manual compression,
-/// and applies `during` while its summary request is held.
 #[cfg(unix)]
 fn compress_after_midstream_cancel(
     during: impl FnOnce(&ProcessSandbox, &mut FrontendProcess),
@@ -965,7 +955,6 @@ fn compression_keeps_its_checkpoint_when_input_is_queued_during_the_summary() {
     let (sandbox, provider, mut frontend, _) =
         compress_after_midstream_cancel(|sandbox, frontend| {
             queued = Some(frontend.prompt(7, "one", QUEUED, "follow_up"));
-            // Admission durably records the queued request before the summary returns.
             assert!(journal(sandbox).1.iter().any(|record| {
                 record["type"] == "prompt_command"
                     && record["payload"]["status"] == "queued"
@@ -987,7 +976,6 @@ fn compression_keeps_its_checkpoint_when_input_is_queued_during_the_summary() {
         records[checkpoint - 1]["id"]
     );
 
-    // The queued request then runs once, on the checkpointed context.
     let next = agent_request(&provider);
     let context = next.body["messages"].to_string();
     assert!(
@@ -1015,7 +1003,6 @@ fn compression_keeps_its_checkpoint_when_input_is_queued_during_the_summary() {
 fn compression_reports_a_concurrent_history_edit_instead_of_hiding_it() {
     const EDIT: &str = "Concurrent model-visible edit.";
     let (sandbox, provider, mut frontend, _) = compress_after_midstream_cancel(|sandbox, _| {
-        // Another writer appends model history after the checkpoint's source.
         let (path, records) = journal(sandbox);
         let mut edit = records
             .iter()

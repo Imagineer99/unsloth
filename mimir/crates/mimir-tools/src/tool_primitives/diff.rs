@@ -2,13 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Text diffing primitives using the `similar` crate.
-//!
-//! Pure functions: no I/O and no async.
-
 use similar::{ChangeTag as SimilarTag, TextDiff};
 
-/// Type of change for a diff line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChangeTag {
     Added,
@@ -16,7 +11,6 @@ pub enum ChangeTag {
     Unchanged,
 }
 
-/// A single line in a structured diff.
 #[derive(Debug, Clone)]
 pub struct DiffLine {
     pub tag: ChangeTag,
@@ -26,14 +20,12 @@ pub struct DiffLine {
 }
 
 impl DiffLine {
-    /// Returns the old-side line number as `u64`.
     #[must_use]
     pub fn old_line_u64(&self) -> Option<u64> {
         self.line_number_old
             .map(|line| u64::try_from(line).unwrap_or(u64::MAX))
     }
 
-    /// Returns the new-side line number as `u64`.
     #[must_use]
     pub fn new_line_u64(&self) -> Option<u64> {
         self.line_number_new
@@ -41,9 +33,6 @@ impl DiffLine {
     }
 }
 
-/// Return a structured per-line diff grouped into hunks.
-///
-/// The `context_lines` value controls unchanged context around each change.
 #[must_use]
 pub fn hunked_line_diff(old: &str, new: &str, context_lines: usize) -> Vec<Vec<DiffLine>> {
     let diff = TextDiff::from_lines(old, new);

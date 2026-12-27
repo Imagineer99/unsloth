@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Read-only bounded context for inference separate from the main run.
-
 use super::{super::SessionController, SessionError, api};
 
 pub(super) async fn snapshot(
@@ -21,9 +19,7 @@ pub(super) async fn snapshot(
         .expect("session lifecycle mutex poisoned")
         .ensure_active()
         .map_err(|_| SessionError::Closed)?;
-    // This reads the durable active leaf and projection under the same store
-    // lock. Unlike controller.projection(), it never flushes pending cancellations.
-    // No host lock, compression, guidance consumption, or model call is involved.
+    // Unlike controller.projection(), this never flushes pending cancellations.
     let projection = controller
         .memory
         .resume_session(&controller.session_id)

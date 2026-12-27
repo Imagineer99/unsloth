@@ -25,29 +25,23 @@ pub struct ToolResult {
     pub display_content: Vec<mimir_types::DisplayContent>,
     pub retry_policy: ToolRetryPolicy,
     pub model_guidance: Option<String>,
-    /// A denial or refusal; the runner settles every other outcome when the call finishes.
+    /// Set for a denial or refusal; the runner settles every other outcome.
     pub outcome: Option<ToolOutcome>,
 }
 
-/// How the agent should treat a failed tool invocation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolRetryPolicy {
-    /// Runtime failure where retrying with adjusted context may help.
     Retryable,
-    /// Tool arguments violated the contract; do not repeat the same call.
+    /// The same call must not be repeated.
     ContractRejected,
-    /// Tool is unavailable or hidden in the current mode.
     PolicyDenied,
-    /// A policy, plugin or the user refused this one call; the tool stays
-    /// available.
+    /// A policy, plugin or the user refused this one call; the tool stays available.
     Refused,
-    /// The tool's provider is down; no call succeeds until it is back.
     Unavailable,
 }
 
 impl ToolRetryPolicy {
-    /// Stable label for traces and tool result details.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -99,7 +93,6 @@ impl ToolResult {
         }
     }
 
-    /// A call the person or a policy refused before it ran; the tool stays available.
     pub fn refused(content: impl Into<String>, outcome: ToolOutcome) -> Self {
         Self {
             retry_policy: ToolRetryPolicy::Refused,
@@ -114,21 +107,18 @@ impl ToolResult {
         self
     }
 
-    /// Stores raw shell metadata and its typed execution projection.
     #[must_use]
     pub fn with_shell_metadata(mut self, metadata: Value) -> Self {
         self.shell_execution = ShellExecutionMetadata::from_metadata(&metadata);
         self.metadata = Some(metadata);
         self
     }
-    /// Stores structured content sent to the model for this result.
     #[must_use]
     pub fn with_model_content(mut self, blocks: Vec<ContentBlock>) -> Self {
         self.model_content = Some(blocks);
         self
     }
 
-    /// Returns structured model-visible content, when present.
     #[must_use]
     pub fn model_content(&self) -> Option<&[ContentBlock]> {
         self.model_content.as_deref()
@@ -140,14 +130,12 @@ impl ToolResult {
         self
     }
 
-    /// Stores presentation metadata for transcript rendering.
     #[must_use]
     pub fn with_presentation(mut self, presentation: ToolPresentationOverride) -> Self {
         self.presentation = Some(presentation);
         self
     }
 
-    /// Stores bounded public rich content without adding it to model content.
     #[must_use]
     pub fn with_display_content(mut self, blocks: Vec<mimir_types::DisplayContent>) -> Self {
         self.display_content = mimir_types::bounded_display_content(blocks);
@@ -160,7 +148,6 @@ impl ToolResult {
         self
     }
 
-    /// Stores model-only guidance for retry and recovery behavior.
     #[must_use]
     pub fn with_model_guidance(mut self, guidance: impl Into<String>) -> Self {
         let guidance = guidance.into();

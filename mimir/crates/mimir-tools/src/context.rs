@@ -13,28 +13,22 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
 
-// ─── Tool context ────────────────────────────────────────────────────────────
-
-/// Immutable monotonic deadline granted to one tool invocation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvocationDeadline {
     deadline: Instant,
 }
 
 impl InvocationDeadline {
-    /// Creates a deadline from an absolute monotonic instant.
     #[must_use]
     pub fn new(deadline: Instant) -> Self {
         Self { deadline }
     }
 
-    /// Returns the absolute monotonic deadline.
     #[must_use]
     pub const fn instant(self) -> Instant {
         self.deadline
     }
 
-    /// Returns time remaining, saturated at zero.
     #[must_use]
     pub fn remaining(self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
@@ -59,21 +53,17 @@ pub struct ToolContext {
     pub working_dir: PathBuf,
     pub session_id: String,
     pub cancel_token: tokio_util::sync::CancellationToken,
-    /// Parent model tool-call identifier for this specific invocation.
     pub tool_call_id: Option<String>,
     /// Session-unique host identity, independent of provider call IDs.
     pub invocation_id: Option<String>,
 
-    /// Deadline granted to this invocation, when the parent run is bounded.
     pub invocation_deadline: Option<InvocationDeadline>,
-    /// Coarse mode captured for this request/tool invocation.
     pub session_mode: SessionMode,
     pub tool_runtime: ToolRuntimeState,
     pub extensions: Extensions,
 }
 
 impl ToolContext {
-    /// Emits a transient invocation update when this context has a live sink.
     pub fn report(&self, update: ToolUpdate) {
         if !self.cancel_token.is_cancelled()
             && self
@@ -104,7 +94,6 @@ impl std::fmt::Debug for ToolContext {
     }
 }
 
-/// Type-map for injecting custom data into the tool context.
 #[derive(Clone, Default)]
 pub struct Extensions {
     data: Arc<dashmap::DashMap<std::any::TypeId, Arc<dyn std::any::Any + Send + Sync>>>,
@@ -125,7 +114,6 @@ impl Extensions {
         }
     }
 
-    /// Copies the current entries into an invocation-local type map.
     #[must_use]
     pub fn fork(&self) -> Self {
         let fork = Self::default();

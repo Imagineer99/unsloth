@@ -82,7 +82,6 @@ pub(super) struct ConfigSource {
     pub(super) agent_dir: PathBuf,
     pub(super) cwd: PathBuf,
     pub(super) project_trusted: bool,
-    /// See `SessionConfig::project_trust_fallback`.
     pub(super) project_trust_fallback: Option<bool>,
 }
 

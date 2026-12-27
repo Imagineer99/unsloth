@@ -163,7 +163,6 @@ async fn session_catalog_roundtrip_preserves_native_max_reasoning_metadata() {
     for (model_id, context_window, thinking_toggle) in MODELS {
         let mut model = template.clone();
         model.id = model_id.to_string();
-        // Effective per-model context limits and reasoning controls must survive together.
         model.context_window = Some(context_window);
         model.capabilities.thinking = true;
         model.thinking_level_map = Some(
@@ -552,8 +551,6 @@ impl Provider for SummaryCaptureProvider {
     }
 }
 
-/// A parent and child built over one session tool runtime, as a session's
-/// agent tree is.
 fn tree_parent_and_child() -> (tempfile::TempDir, mimir_agent::Agent, mimir_agent::Agent) {
     let (temp, session, parent_connection, child_connection, builder, _) =
         summary_integration_fixture(None);

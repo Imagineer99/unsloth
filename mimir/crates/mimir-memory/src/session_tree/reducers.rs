@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Active branch reducers for persisted session state.
-
 use mimir_types::{Result, SessionMode};
 use std::collections::HashSet;
 
@@ -18,19 +16,9 @@ use super::transcript::SessionTranscript;
 use super::{SessionEntry, SessionFileContextRecord};
 
 impl SessionTranscript {
-    /// Returns the latest session mode on the active branch.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the active path is invalid.
     pub fn active_mode(&self, target: &SessionLeafTarget) -> Result<Option<SessionMode>> {
         Ok(active_mode_from_path(&self.active_path_entries(target)?))
     }
-    /// Returns the latest plan lifecycle on the selected branch.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the selected active path is invalid.
     pub fn latest_plan_lifecycle(
         &self,
         target: &SessionLeafTarget,
@@ -40,11 +28,6 @@ impl SessionTranscript {
         ))
     }
 
-    /// Returns queued prompt commands on the selected branch.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the selected active path is invalid.
     pub fn pending_prompt_commands(
         &self,
         target: &SessionLeafTarget,
@@ -75,8 +58,7 @@ pub(crate) fn latest_plan_lifecycle_from_path(
         .cloned()
 }
 
-/// The version of `plan`'s document after `latest` at `version`: 1 for a new
-/// plan, one more for a proposal that changed the document under review.
+/// 1 for a new plan, one more for a proposal that changed the document under review.
 pub(crate) fn next_plan_version(
     version: u32,
     latest: Option<&SessionPlanLifecycle>,
@@ -94,8 +76,7 @@ pub(crate) fn next_plan_version(
     }
 }
 
-/// The version of the last plan's document over `lifecycles` in branch order;
-/// 0 without a plan.
+/// 0 without a plan; `lifecycles` must be in branch order.
 pub(crate) fn latest_plan_version<'a>(
     lifecycles: impl Iterator<Item = &'a SessionPlanLifecycle>,
 ) -> u32 {

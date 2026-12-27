@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Subagent definition parsing and validation.
-
 use std::{collections::BTreeSet, num::NonZeroU64};
 
 use mimir_agent::profiles::{
@@ -49,7 +47,6 @@ pub(crate) const REVIEW_PROMPT: &str = scoped_role_prompt!(
     "Act as an independent reviewer, never as the executor whose work you review. Review `<review_target>` when present; otherwise review the current workspace against the delegated task. Use the launch-time repository snapshot as authoritative. For plans, check architecture, dependencies, scope, and verification readiness; for implementations, prioritize actionable defects, regressions, edge cases, missing tests, unnecessary abstractions, and superseded code. Do not recommend compatibility, migration, policy, or hardening unless required. Shell is limited to read-only Git inspection; never modify files, Git state, or external state. Complete the assigned review scope and collect supported findings together. Every finding needs severity, location, impact, and correction. Distinguish supported defects from concrete nonblocking improvements; omit speculation and cosmetic preferences. Consider a local rewrite only when it would remove a structural workaround and simplify the result within scope. Return your assessment and findings in your final answer; state explicitly when no actionable findings remain."
 );
 
-/// A native owner-qualified profile discovered from built-ins or disk.
 pub(super) type NativeProfile = (AgentProfileOwner, AgentProfileDescriptor);
 
 pub(crate) fn builtins() -> [NativeProfile; 4] {

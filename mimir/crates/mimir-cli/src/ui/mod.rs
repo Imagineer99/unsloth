@@ -344,8 +344,7 @@ fn prepare_app_layout(
     if main_width == area.width {
         return prepared;
     }
-    // Side width depends on terminal width and panel bounds, not bottom reservation.
-    // Remeasure once at that width so wrapped input reserves its actual height.
+    // Side width ignores the bottom reservation, so one remeasure at that width is enough.
     prepare_app_layout_at_width(app, area, main_width, prompt_cache)
 }
 
@@ -489,8 +488,7 @@ fn app_areas(root: Rect, scene: &mimir_plugin::PreparedScene, full_width: bool) 
     } else {
         inset(frame.input)
     };
-    // The host allocates the measured pending preview above the composer.
-    // It remains outside history and cannot consume the last transcript row.
+    // The pending preview stays outside history and cannot consume the last transcript row.
     let gap_end = frame
         .above_composer
         .y

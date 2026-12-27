@@ -2,17 +2,9 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Filesystem Git-worktree detection and async operations via the Git CLI.
-//!
-//! Worktree detection uses filesystem metadata only. CLI-backed operations use
-//! `tokio::process::Command`.
-
 use std::path::Path;
 
-/// Returns whether `path` is inside a Git worktree.
-///
-/// Both ordinary repositories (`.git` directories) and linked worktrees
-/// (`.git` files) are recognized without invoking Git.
+/// Linked worktrees have a `.git` file.
 #[must_use]
 pub fn is_git_worktree(path: &Path) -> bool {
     path.ancestors().any(|ancestor| {
@@ -21,28 +13,24 @@ pub fn is_git_worktree(path: &Path) -> bool {
     })
 }
 
-/// Git repository status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitStatus {
     pub branch: Option<String>,
     pub files: Vec<GitFileStatus>,
 }
 
-/// Status of a single file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitFileStatus {
     pub path: String,
     pub status: String, // "M", "A", "D", "??", etc.
 }
 
-/// A single git log entry.
 #[derive(Debug, Clone)]
 pub struct GitLogEntry {
     pub hash: String,
     pub message: String,
 }
 
-/// Git errors.
 #[derive(Debug)]
 pub enum GitError {
     CommandFailed(String),
@@ -83,7 +71,6 @@ async fn git_cmd(path: &Path, args: &[&str]) -> Result<String, GitError> {
     }
 }
 
-/// Get the current branch name.
 pub async fn current_branch(path: &Path) -> Option<String> {
     git_cmd(path, &["branch", "--show-current"])
         .await
@@ -91,7 +78,6 @@ pub async fn current_branch(path: &Path) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// Get the repository status (branch + changed files).
 pub async fn status(path: &Path) -> Result<GitStatus, GitError> {
     let branch = current_branch(path).await;
 
@@ -112,8 +98,6 @@ pub async fn status(path: &Path) -> Result<GitStatus, GitError> {
     Ok(GitStatus { branch, files })
 }
 
-/// Get the diff (unified format).
-/// `staged = true` shows staged changes, `false` shows unstaged.
 pub async fn diff(path: &Path, staged: bool) -> Result<String, GitError> {
     if staged {
         git_cmd(path, &["diff", "--cached"])
@@ -123,18 +107,15 @@ pub async fn diff(path: &Path, staged: bool) -> Result<String, GitError> {
     .await
 }
 
-/// Get the canonical repository root.
 pub async fn repository_root(path: &Path) -> Result<std::path::PathBuf, GitError> {
     let root = git_cmd(path, &["rev-parse", "--show-toplevel"]).await?;
     Ok(std::path::PathBuf::from(root))
 }
 
-/// Get the current HEAD object identity.
 pub async fn head(path: &Path) -> Result<String, GitError> {
     git_cmd(path, &["rev-parse", "HEAD"]).await
 }
 
-/// Get compact diff statistics for staged or unstaged changes.
 pub async fn diff_stat(path: &Path, staged: bool) -> Result<String, GitError> {
     if staged {
         git_cmd(path, &["diff", "--cached", "--stat"])
@@ -144,7 +125,6 @@ pub async fn diff_stat(path: &Path, staged: bool) -> Result<String, GitError> {
     .await
 }
 
-/// Get recent log entries.
 pub async fn log(path: &Path, n: usize) -> Result<Vec<GitLogEntry>, GitError> {
     let output = git_cmd(path, &["log", "--oneline", &format!("-{n}")]).await?;
     let entries = output
@@ -159,5 +139,3 @@ pub async fn log(path: &Path, n: usize) -> Result<Vec<GitLogEntry>, GitError> {
         .collect();
     Ok(entries)
 }
-
-// ─── Tests ─────────────────────────────────────────────────────────────────

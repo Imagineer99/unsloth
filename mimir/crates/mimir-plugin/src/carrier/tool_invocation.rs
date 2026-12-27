@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Callback-scoped tool snapshots, independent of contribution registration.
-
 use std::{future::Future, pin::Pin, sync::Arc};
 use wasmtime::component::{Accessor, HasSelf, Resource};
 
@@ -23,7 +21,6 @@ type Invoke = dyn Fn(
     + Send
     + Sync;
 
-/// Context inherited by a tool snapshot acquired on an owned session.
 pub struct ToolCallContext {
     pub plugin_id: String,
     pub command_invocation: Option<Arc<str>>,
@@ -32,7 +29,6 @@ pub struct ToolCallContext {
     pub parent: Option<mimir_tools::ToolContext>,
 }
 
-/// One pinned catalog and its session's existing invocation path.
 #[derive(Clone)]
 pub struct ToolInvocation {
     snapshot: mimir_tools::ToolCatalogSnapshot,
@@ -70,7 +66,6 @@ const ROW_GROUP_LABEL_CHARS: usize = 60;
 const ROW_GROUP_ITEM_CHARS: usize = 80;
 
 impl GuestStore {
-    /// The admitted, still-running tool execution that `context` identifies.
     fn updatable_tool_call(
         &self,
         context: &CallContext,
@@ -136,7 +131,6 @@ fn row_style(
     })
 }
 
-/// Converts a guest-described worker run.
 #[must_use]
 pub fn subagent_run_from_wit(
     value: presentation::SubagentRunPresentation,
@@ -172,7 +166,7 @@ pub fn subagent_run_from_wit(
     }
 }
 
-/// A live run report: its texts render as single transcript lines.
+/// A live run report's texts render as single transcript lines.
 fn reported_run(
     run: presentation::SubagentRunPresentation,
 ) -> Result<mimir_types::SubagentRunPresentation, String> {

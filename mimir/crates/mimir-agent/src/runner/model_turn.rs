@@ -52,8 +52,7 @@ fn request_token_usage(
     )
 }
 
-/// The size of a request if what is new in it is as dense as what the provider
-/// counted. A large window goes by the plain estimate, which can be a third low.
+/// Request size if its new part is as dense as what the provider counted. The plain estimate of a large window can be a third low.
 fn dense_input_tokens(usage: PromptTokenUsage, local_tokens: u64) -> u64 {
     let new = u64::try_from(usage.estimated_tail_tokens).unwrap_or(0);
     let counted = usage.confirmed_prompt_tokens;
@@ -214,8 +213,7 @@ async fn activate_request_frame(
         ContextWindow::of(&request_bundle.model_selection.model),
     );
     fit_request_output_budget_or_error(request_bundle, prompt.used_prompt_tokens, context_window)?;
-    // open_stream owns graceful versus hard cancellation outcomes. Do not
-    // publish a new update when cancellation already won admission.
+    // Do not publish a new update when cancellation already won admission.
     if !tool_state.tool_ctx.cancel_token.is_cancelled()
         && let Some(update) = super::retained_context::effective_update(
             &runtime_messages,
@@ -223,9 +221,7 @@ async fn activate_request_frame(
             &request_bundle.request.messages,
         )?
     {
-        // Await the canonical append even if cancellation arrives during I/O.
-        // The store reports durable prefixes; a retry reconstructs from those,
-        // never from a speculative in-memory context cache.
+        // Await the append even if cancellation arrives during I/O; retries rebuild from durable prefixes.
         super::history::append_messages_with_outcome(agent, vec![update], event_tx)
             .await
             .map_err(|failure| failure.source)?;
@@ -263,9 +259,7 @@ async fn activate_request_frame(
     Ok(())
 }
 
-/// With no known context window the output budget cannot be refit, so only a
-/// smaller input can make a request that overflowed fit; resending one that did
-/// not shrink fails the same way.
+/// Without a known context window, only a smaller input can make an overflowed request fit.
 fn overflow_repeats_unreduced(before_tokens: u64, after_tokens: u64, context_window: u64) -> bool {
     context_window == 0 && after_tokens >= before_tokens
 }
@@ -368,8 +362,7 @@ async fn checkpoint_and_rebuild_after_overflow(
     };
     let (mut request_bundle, mut analysis, context_window) =
         build_request_frame(agent, request_guidance, *mode, prompt_context, execution)?;
-    // Nothing to fold, as when the first result alone is too large: show the
-    // part that fits.
+    // Nothing to fold, as when the first result alone is too large: show the part that fits.
     if nothing_folded
         && (context_window == 0
             || fit_assembled_request(
@@ -464,7 +457,6 @@ struct ModelTurnState {
     empty_replies: u32,
 }
 
-/// Times one request is sent again when its reply holds nothing at all.
 const EMPTY_REPLY_LIMIT: u32 = 2;
 
 fn is_empty_reply(response: &CompletionResponse) -> bool {
@@ -548,8 +540,7 @@ fn initial_cancellation(
         .then(|| ModelTurnPreparation::Complete(Box::new(request::cancelled_response(model)))))
 }
 
-/// `refused`: the provider did not take this request, so it holds at least a
-/// whole window, whatever the estimate says.
+/// `refused`: the provider rejected this request, so it holds at least a whole window despite the estimate.
 async fn fit_assembled_request(
     agent: &Agent,
     event_tx: &crate::SessionEventEmitter,
@@ -559,8 +550,7 @@ async fn fit_assembled_request(
     refused: bool,
 ) -> Result<()> {
     let uncounted = if refused {
-        // How much more than a window it holds is not known. Without a reserve
-        // that would cover it, a sixteenth.
+        // The excess over the window is unknown: a sixteenth, unless a reserve covers it.
         let more = match context_safety_tokens(window_of(request_bundle, context_window)) {
             0 => (context_window / 16).min(4_096),
             _ => 0,
@@ -582,9 +572,7 @@ async fn fit_assembled_request(
         let required_chars = usize::try_from(required_tokens.saturating_mul(4))
             .unwrap_or(usize::MAX)
             .saturating_add(16);
-        // When no oversized file read is left, checkpointing could not get
-        // below the window: shorten the oldest tool outputs in this request
-        // instead of failing.
+        // Without an oversized file read left, shorten the oldest tool outputs to avoid failing.
         let compaction = match tool_output::project_largest_file_read_for_pressure(
             &mut request_bundle.request.messages,
             agent.runtime.tools.artifact_filesystem.as_ref(),
@@ -631,9 +619,7 @@ async fn fit_assembled_request(
     }
 }
 
-/// A request with little room for the reply accepts any reduction, as provider
-/// overflow recovery does; otherwise the reply is cut short, the turn fails
-/// before it is sent, or old output is shortened anew in each request.
+/// With little room for the reply any reduction counts, or the reply is cut short, the turn fails, or old output is shortened each time.
 fn checkpoint_cut(
     input_tokens: u64,
     dense_tokens: u64,
@@ -903,7 +889,7 @@ async fn advance_model_turn(
         ModelAttemptOutcome::Complete(response)
             if is_empty_reply(&response) && state.empty_replies < EMPTY_REPLY_LIMIT =>
         {
-            // The same request again: it is still in the server's prompt cache.
+            // The identical request is still in the server's prompt cache.
             state.empty_replies += 1;
             record_auxiliary_usage_event(agent, event_tx, &response.usage).await;
             Ok(None)
@@ -1348,10 +1334,7 @@ fn attach_request_token_anchor(
     }
 }
 
-/// Persists the prompt cache key the request asked for beside the provider's
-/// cache decision, so a later miss can be attributed to a changed prompt,
-/// tool set, model, or workspace key. Providers may clamp or omit the key
-/// under their cache-hint policy; this records Mimir's request.
+/// Records the key Mimir requested; providers may clamp or omit it.
 fn attach_prompt_cache_key(response: &mut CompletionResponse, request: &CompletionRequest) {
     let (Some(key), mimir_types::Message::Assistant(message)) = (
         request.options.cache_affinity.prompt_cache_key.as_deref(),
@@ -1379,11 +1362,9 @@ mod tests {
 
     #[test]
     fn an_overflow_is_not_resent_when_compression_did_not_shrink_it() {
-        // Unknown window: a request that grew or stayed put overflows again.
         assert!(overflow_repeats_unreduced(17_477, 18_029, 0));
         assert!(overflow_repeats_unreduced(17_477, 17_477, 0));
         assert!(!overflow_repeats_unreduced(17_477, 9_000, 0));
-        // Known window: the output budget refit decides instead.
         assert!(!overflow_repeats_unreduced(17_477, 18_029, 16_384));
         let error = unreduced_context_overflow(
             &MimirError::Provider("HTTP 400: exceed_context_size".into()),
@@ -1403,8 +1384,7 @@ mod tests {
             estimated_tail_tokens: new,
             provider_confirmed: counted > 0,
         };
-        // 57,500 estimated, 82,800 counted, then files of 36,000 estimated:
-        // 118,800 by the plain count, but the server counts more than 131,072.
+        // 57,500 estimated, 82,800 counted, then 36,000 estimated: 118,800 by the plain count, over 131,072 for the server.
         assert_eq!(dense_input_tokens(usage(82_800, 36_000), 93_500), 134_640);
         // Text with fewer tokens than estimated is not scaled down.
         assert_eq!(dense_input_tokens(usage(40_000, 10_000), 60_000), 50_000);

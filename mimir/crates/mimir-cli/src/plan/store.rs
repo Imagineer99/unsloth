@@ -39,7 +39,6 @@ impl PlanStore {
         PlanArtifactSnapshot::from_identity(session_id, &self.root, identity)
     }
 
-    /// Saves a new plan artifact from the model's proposed Markdown.
     pub fn save_proposed(
         &self,
         session_id: &str,
@@ -66,7 +65,7 @@ impl PlanStore {
         unreachable!("unbounded suffix search should return before usize overflow");
     }
 
-    /// Replaces the plan under review with a revised proposal at the same path.
+    /// Overwrites the plan under review at its existing path.
     pub fn save_revision(
         &self,
         current: &PlanDocument,
@@ -165,7 +164,6 @@ impl PlanStore {
     }
 }
 
-/// Why an owned plan file could not be read as a plan.
 #[derive(Debug)]
 pub struct PlanLoadError {
     path: PathBuf,

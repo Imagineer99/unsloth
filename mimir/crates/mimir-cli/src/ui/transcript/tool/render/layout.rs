@@ -162,7 +162,6 @@ fn append_heading_summary(
     status: ToolStatus,
 ) {
     match summary {
-        // A failed call's summary explains the failure in the error tone.
         ToolHeadingSummary::Colon(summary) if status == ToolStatus::Error => {
             spans.push(Span::styled(": ", theme::error_style()));
             spans.push(Span::styled(summary.clone(), theme::error_style()));
@@ -247,7 +246,6 @@ pub(super) fn styled_body_lines(
         .collect()
 }
 
-/// Keep two head and two tail rows after wrapping; clipping never invents a total.
 pub(in crate::ui::transcript::tool) fn preview_output_rows(
     lines: &mut Vec<LinkedLine>,
     width: u16,
@@ -259,8 +257,7 @@ pub(in crate::ui::transcript::tool) fn preview_output_rows(
         return false;
     }
     let at = if clipped {
-        // The bounded prefix has no true tail. Showing its last two rows can
-        // disguise arbitrary middle output as the outcome; keep the lead instead.
+        // A clipped prefix has no true tail; its last rows could pass for the outcome.
         lines.truncate(4);
         lines.len()
     } else if omitted > 0 {

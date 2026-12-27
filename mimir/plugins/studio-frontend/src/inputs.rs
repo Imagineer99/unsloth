@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! The bounded Studio DTO to native input boundary. No skill bodies are loaded.
 use crate::protocol::{Error, MAX_PATH};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use mimir_plugin_sdk::raw::{input, session_control as api};
@@ -54,7 +53,7 @@ pub struct FileMention {
 pub struct Image {
     pub mime_type: String,
     pub data: String,
-    // Optional display metadata is not a filesystem source or native identity.
+    // Display metadata only, not a filesystem source.
     pub name: Option<String>,
 }
 
@@ -86,7 +85,6 @@ fn image_limit() -> Error {
     )
 }
 
-/// Safe discovery projection. Keep native canonical names, including qualifiers.
 pub fn skills(descriptions: Vec<api::SkillDescription>) -> Value {
     json!({"skills": descriptions.into_iter().map(|skill| json!({
         "name":skill.name,"qualified_name":skill.name,"description":skill.description,
@@ -241,8 +239,7 @@ pub fn native_input(
         limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
         limits.max_alloc = Some(64 * 1024 * 1024);
         reader.limits(limits);
-        // Validate the payload, not just its extension or magic/header. Native
-        // owns subsequent provider-specific preparation and vision capability.
+        // Decode the whole payload: a valid extension or header does not prove a valid image.
         reader.decode().map_err(|_| image_error())?;
         native_images.push(input::Image {
             media_type: image.mime_type,

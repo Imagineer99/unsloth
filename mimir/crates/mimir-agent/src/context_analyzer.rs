@@ -2,24 +2,17 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Context analyzer: token breakdown by category.
-
 use mimir_types::{ContentBlock, Message, MessageContent, RequestTokenAnchor, ToolResultContent};
 
-// The fallback estimator uses a chars/4 heuristic when provider usage is
-// unavailable. Keep Mimir aligned so fallback estimates do not trigger
-// compaction far earlier than provider-reported usage would.
+// Fallback when provider usage is missing; a lower value would trigger compaction early.
 const APPROX_CHARS_PER_TOKEN: u64 = 4;
 
-// Provider image tokenization varies substantially. A fixed upper-biased estimate keeps context
-// pressure useful without coupling the core analyzer to provider or model naming conventions.
+// Deliberately high: provider image tokenization varies substantially.
 const CONSERVATIVE_IMAGE_TOKENS: u64 = 8_192;
 
 const CONTEXT_SAFETY_TOKENS: u64 = 4_096;
 
-/// A context window and whether the running server reported it itself. Such a
-/// window is filled to the end, as it was while it was unknown: the server
-/// counts every request, and one it refuses is compacted and sent again.
+/// `measured`: the running server reported it. Such a window fills to the end: a refused request is compacted and sent again.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ContextWindow {
     pub(crate) tokens: u64,
@@ -38,8 +31,7 @@ impl ContextWindow {
         is_small_window(self.tokens)
     }
 
-    /// Whether every digit and the density the provider reported count: where a
-    /// wrong estimate has no room, and where a window is filled to its end.
+    /// Whether every digit and the provider's density count: in windows with no room for a wrong estimate.
     pub(crate) const fn counts_closely(self) -> bool {
         self.is_small() || (self.measured && self.tokens > 0)
     }
@@ -54,10 +46,7 @@ impl From<u64> for ContextWindow {
     }
 }
 
-/// Reserve shared by request admission and proactive history checkpoints. A
-/// small window and one the server reported are filled to the end: what the
-/// server counted is exact, and only text it has not seen can be off, see
-/// `UNSEEN_SHARE`.
+/// Reserve shared by request admission and proactive checkpoints. Small and server-reported windows fill to the end, see `UNSEEN_SHARE`.
 pub(crate) fn context_safety_tokens(window: impl Into<ContextWindow>) -> u64 {
     let window = window.into();
     if window.tokens == 0 || window.is_small() || window.measured {
@@ -67,12 +56,10 @@ pub(crate) fn context_safety_tokens(window: impl Into<ContextWindow>) -> u64 {
     }
 }
 
-/// In a small window text the server has not counted yet is taken for a tenth
-/// more than its estimate.
+/// In a small window, text the server has not counted is taken for a tenth more than its estimate.
 const UNSEEN_SHARE: u64 = 10;
 
-/// Windows below this have no room for a wrong estimate, so they count more
-/// closely. From here up the plain estimate and reserve hold.
+/// Windows below this have no room for a wrong estimate, so they count more closely.
 pub(crate) const SMALL_WINDOW: u64 = 65_536;
 
 pub(crate) const fn is_small_window(context_window: u64) -> bool {
@@ -89,9 +76,6 @@ pub fn local_token_accounting(context_window: impl Into<ContextWindow>) -> &'sta
     }
 }
 
-// ─── Context analysis ────────────────────────────────────────────────────────
-
-/// Token count breakdown of the current context.
 #[derive(Debug, Clone, Default)]
 pub struct ContextAnalysis {
     pub system_prompt_tokens: u64,
@@ -110,7 +94,6 @@ pub struct PromptTokenUsage {
     pub provider_confirmed: bool,
 }
 
-/// Reconciles a fully assembled local prompt with a matching provider-confirmed boundary.
 #[must_use]
 pub fn reconcile_prompt_tokens(
     messages: &[Message],
@@ -134,7 +117,6 @@ pub fn reconcile_prompt_tokens(
     )
 }
 
-/// Reconciles a persisted message projection when its anchor has known local provenance.
 #[must_use]
 pub fn reconcile_projected_prompt_tokens(
     messages: &[Message],
@@ -182,9 +164,7 @@ fn reconcile_prompt_tokens_from_anchor(
             provider_confirmed: false,
         };
     };
-    // Text denser than the estimate stays that dense: scale what changed since
-    // by what the provider counted, so a page of numbers is not taken for half
-    // its size.
+    // Text denser than the estimate stays dense: scale the change by the provider's count.
     let counted = i128::from(anchor.confirmed_prompt_tokens);
     let estimated = i128::from(anchor.local_prompt_tokens);
     let mut delta = i128::from(local_tokens) - i128::from(anchor_tokens(anchor));
@@ -209,8 +189,7 @@ fn reconcile_prompt_tokens_from_anchor(
 
 // ─── Analysis ────────────────────────────────────────────────────────────────
 
-/// Many tokenizers give every digit its own token, so a table of numbers or a
-/// log has about two characters a token, not four.
+/// Many tokenizers give every digit its own token, so numbers and logs have about two characters a token, not four.
 pub(crate) fn estimate_tokens(text: &str, context_window: impl Into<ContextWindow>) -> u64 {
     let digits = if context_window.into().counts_closely() {
         text.bytes().filter(u8::is_ascii_digit).count()
@@ -223,7 +202,6 @@ pub(crate) fn estimate_tokens(text: &str, context_window: impl Into<ContextWindo
         .saturating_add(count(digits))
 }
 
-/// Analyze context window usage by category.
 #[must_use]
 pub fn analyze_context(
     system_prompt: Option<&str>,
@@ -311,8 +289,6 @@ fn estimate_content_block_tokens(block: &ContentBlock, context_window: ContextWi
     }
 }
 
-// ─── Tests ───────────────────────────────────────────────────────────────────
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,8 +322,7 @@ mod tests {
             let page = Message::tool_result("c", "read_file", page.clone(), false);
             reconcile_prompt_tokens(&[answer, page], local, "p", "m", window).used_prompt_tokens
         };
-        // 8,000 estimated tokens came since, which are 16,000: with the old
-        // count of 24,000 the request went out and passed the 32k window.
+        // 8,000 estimated tokens came since, really 16,000: counted as 24,000, the request passed the 32k window.
         let used = |local| used_in(32_768, local);
         // A tenth is added for what the provider has not counted.
         assert_eq!(used(16_000), 32_000 + 1_600);
@@ -359,8 +334,7 @@ mod tests {
         assert_eq!(used_in(65_536, 16_000), 24_000);
     }
 
-    /// What a large window counts and when it compacts must not change with what
-    /// small windows need: these are the numbers from before they were tuned.
+    /// The numbers from before small windows were tuned: that must not change a large one.
     #[test]
     fn a_large_window_compacts_where_it_always_did() {
         let call = ContentBlock::ToolCall {
@@ -383,8 +357,7 @@ mod tests {
                 local_messages_tokens: 15_000,
             }));
         }
-        // Dense numbers, a written file, and a provider that counted twice the
-        // estimate: each of them once moved the start.
+        // Dense numbers, a written file and a provider that counted double each once moved the start.
         let page = "2025-04-01,12.50\n".repeat(1_000);
         let history = [reply, Message::tool_result("c", "read_file", page, false)];
         for (window, start) in [
@@ -399,8 +372,7 @@ mod tests {
             assert_eq!(used.used_prompt_tokens, 40_000 + local);
             assert!(!checkpoint_input_pressure(start - 1, window));
             assert!(checkpoint_input_pressure(start, window));
-            // A window the server reported was unknown before and filled up
-            // until the server refused.
+            // A server-reported window was unknown before and filled up until the server refused.
             let measured = ContextWindow {
                 tokens: window,
                 measured: true,
@@ -426,8 +398,7 @@ mod tests {
             assert!(!checkpoint_input_pressure(input - 1, window));
             assert!(checkpoint_input_pressure(input, window));
         }
-        // Pressure starts with the whole output room, and from half of it on
-        // any saving counts.
+        // Pressure starts with the whole output room; from half of it on, any saving counts.
         for (window, input) in [(8_192, 7_700), (32_768, 32_300)] {
             assert!(checkpoint_input_pressure(input, window));
             assert!(keeps_half_output_room(input, window));

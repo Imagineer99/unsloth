@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-//! What a person with a local model meets: no model yet, a server that is not
-//! ready or refuses, a stopped answer, a headless run in a terminal.
+//! What a person with a local model meets: no model, a server not ready or refusing, a stopped answer, a headless run.
 
 use std::{
     io::{Read, Write},
@@ -173,9 +172,7 @@ fn help_and_new_say_what_they_did() {
 
 const COMPRESSING: &str = "Compressing older messages to make room";
 
-/// A session whose second answer nearly fills the window, so that its first
-/// answer is folded before the third question. Returns with the request for
-/// the summary still open.
+/// The second answer nearly fills the window, so the first is folded before the third question. Returns with the summary request open.
 fn full_window(
     first_answer: usize,
 ) -> (ProviderServer, ProcessSandbox, PtyProcess, ProviderRequest) {
@@ -245,8 +242,7 @@ fn a_compression_that_saves_too_little_leaves_no_trace_in_the_status() {
     tui.wait_for_screen("WENT_ON");
 }
 
-/// Refuses like a server that loads its model until it was asked `refusals`
-/// times, then lists the model with its window and answers.
+/// Refuses `refusals` times like a server loading its model, then lists the model with its window and answers.
 struct LoadingServer {
     address: String,
     stop: Arc<AtomicBool>,

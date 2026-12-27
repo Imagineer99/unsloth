@@ -6,7 +6,7 @@ use super::super::*;
 
 use super::support::*;
 
-// Replay the host's chronological patches; old plan state in history is not current.
+// Plan state in history may be stale.
 fn current_runtime_context(messages: &[Message]) -> String {
     let texts = messages
         .iter()

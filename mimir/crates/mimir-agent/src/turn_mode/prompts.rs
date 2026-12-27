@@ -2,14 +2,12 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-/// Build prompt switches derived from the visible Mimir tool surface.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BuildPromptContext {
     pub update_status_available: bool,
     pub subagents_available: bool,
 }
 
-/// Returns the active Build contract.
 #[must_use]
 pub fn build_mode_contract(context: BuildPromptContext) -> String {
     let workflow = build_workflow(context);
@@ -25,7 +23,6 @@ pub fn build_mode_contract(context: BuildPromptContext) -> String {
 
 const SUBAGENT_GUIDANCE: &str = "\nSubagents: work directly by default and honor explicit delegation requests. Delegate only a large, independent investigation or review that can run while you do other work, within the concurrency limit. Give each child a bounded scope, the context it needs, the expected result and how to verify it, and do not duplicate work a child owns. Wait once for required results instead of polling, then integrate and verify them yourself.";
 
-/// Returns response-format guidance for Build mode.
 #[must_use]
 pub fn build_response_format() -> &'static str {
     "When the work is done, answer for a reader who has not seen the tool calls: lead with the result, then the important changes and why, the verification you ran or that none ran, and anything left undone. A small change needs one to three sentences without headers or bullets; larger work may use a few one-line bullets. Cite paths and decisive command results instead of pasting code or full output. Do not narrate your steps. Match the user's language."

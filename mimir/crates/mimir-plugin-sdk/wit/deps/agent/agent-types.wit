@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-/// Shared agent values used by callbacks and host operations. These types have
-/// one identity across both directions of the public contract.
 interface agent-types {
     enum point {
         turn-input,
@@ -68,10 +66,7 @@ interface agent-types {
     }
     variant message-content { text(string), blocks(list<content-block>) }
     variant tool-result-content { text(string), blocks(list<content-block>) }
-    /// How a tool call ended. `denied`: the person declined it, with what
-    /// they typed, if anything. `refused`: a plugin's pre-execution deny, a
-    /// shell launch refusal or Mimir's approval guard refused it before it
-    /// ran, with the reason given. `cancelled`: a stop ended it.
+    /// `denied`: the person declined, with any typed text; `refused`: a plugin or Mimir blocked it before it ran.
     variant tool-outcome { completed, failed, denied(option<string>), refused(string), cancelled }
     record usage {
         input-tokens: u64,
@@ -106,8 +101,7 @@ interface agent-types {
         content: tool-result-content,
         is-error: bool,
         details: json-value,
-        /// Optional projection of the exact persisted output profile.
-        /// Absent for old/unprofiled output; generic details remain intact.
+        /// Absent for old or unprofiled output.
         output-profile: option<tool-output-profile>,
         /// Absent in journals written before Mimir recorded outcomes.
         outcome: option<tool-outcome>,
@@ -217,7 +211,6 @@ interface agent-types {
         error(provider-failure),
         ping,
     }
-    /// A live response and its independently observable terminal result.
     record model-response-stream {
         events: stream<model-stream-event>,
         completion: future<result<_, string>>,
@@ -246,9 +239,7 @@ interface agent-types {
         tool-name: string,
         input: json-value,
     }
-    /// `policy-denied`: the tool is unavailable in the current mode or policy.
-    /// `refused`: a policy, plugin or the user refused this one call; the
-    /// tool stays available.
+    /// `policy-denied`: unavailable in this mode or policy; `refused`: only this call, the tool stays available.
     enum tool-retry-policy { retryable, contract-rejected, policy-denied, refused }
     record tool-result {
         content: string,
@@ -290,7 +281,6 @@ interface agent-types {
     variant turn-stopping-outcome { continue, stop, steer(string) }
 
     enum mode { build, plan }
-    /// One native shell command about to start.
     record shell-launch {
         tool-call-id: string,
         command: string,
@@ -298,8 +288,7 @@ interface agent-types {
         working-directory: string,
         mode: mode,
     }
-    /// A trusted program that starts the command. Mimir runs
-    /// `program arguments... <shell> <shell-arguments...>`.
+    /// Mimir runs `program arguments... <shell> <shell-arguments...>`.
     record shell-launcher {
         program: string,
         arguments: list<string>,

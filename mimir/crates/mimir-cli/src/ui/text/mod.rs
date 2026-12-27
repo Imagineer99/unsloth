@@ -7,8 +7,6 @@ pub mod width;
 pub mod wrap;
 pub(crate) use terminal::terminal_text;
 
-/// Format cache reads as a share of total input without implying a full hit or
-/// miss when rounding hides a small difference.
 pub(crate) fn cache_hit_percent(read: u64, input: u64) -> Option<String> {
     if input == 0 || read > input {
         return None;

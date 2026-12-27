@@ -2,9 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Lossless tool-call argument conversion shared by provider adapters.
-
-/// Preserve a valid JSON object and any other argument text, exactly, separately.
 pub(crate) fn parse_tool_arguments(json: &str) -> (serde_json::Value, Option<String>) {
     match serde_json::from_str::<serde_json::Value>(json) {
         Ok(value)
@@ -16,9 +13,7 @@ pub(crate) fn parse_tool_arguments(json: &str) -> (serde_json::Value, Option<Str
     }
 }
 
-// A valid JSON colon outside a string introduces exactly one object property.
-// Comparing with the parsed value detects duplicate keys, including duplicate
-// containers whose descendants would otherwise disappear during parsing.
+// A count mismatch with the parsed value reveals duplicate keys lost in parsing.
 fn json_property_count(json: &str) -> usize {
     let (mut quoted, mut escaped, mut count) = (false, false, 0);
     for ch in json.chars() {
@@ -49,10 +44,7 @@ fn value_property_count(value: &serde_json::Value) -> usize {
     }
 }
 
-/// Replay the original provider argument text, never execution repairs, while
-/// it is one JSON object. Providers reject history whose call arguments are
-/// anything else, so other malformed text replays as `{}`; the call's error
-/// result already tells the model what it sent.
+/// Providers reject history whose call arguments are not one JSON object.
 pub(crate) fn tool_arguments_json(arguments: &serde_json::Value, raw: Option<&str>) -> String {
     match raw {
         Some(text) if replayable_object(text).is_some() => text.to_owned(),
@@ -61,7 +53,6 @@ pub(crate) fn tool_arguments_json(arguments: &serde_json::Value, raw: Option<&st
     }
 }
 
-/// JSON-only history transports replay the same object, or `{}`.
 pub(crate) fn tool_arguments_value(
     arguments: &serde_json::Value,
     raw: Option<&str>,

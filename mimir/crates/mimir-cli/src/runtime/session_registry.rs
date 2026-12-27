@@ -30,8 +30,7 @@ struct SessionEntry {
     completed: tokio::sync::watch::Sender<Option<Result<(), String>>>,
 }
 
-/// Owning frontend or plugin attachment. Internal tasks retain the controller,
-/// so finishing a task cannot accidentally extend this attachment's lifetime.
+/// Internal tasks hold the controller, so they cannot extend this attachment's lifetime.
 pub(crate) struct SessionAttachment {
     pub(crate) controller: Arc<SessionController>,
     id: String,
@@ -55,7 +54,6 @@ pub(crate) enum IdleRetirement {
 }
 
 impl SessionAttachment {
-    /// Registry ownership and native admission are checked at one boundary.
     pub(crate) fn prepare_idle_retirement(
         self: &Arc<Self>,
         epoch: u64,
@@ -109,8 +107,7 @@ impl SessionAttachment {
             return Ok(());
         };
         attachment.retire_on_drop = false;
-        // An existing retirement owns its own drain. Waiting on it from a
-        // retiring plugin could create a cycle through the same session.
+        // Waiting on an existing retirement from a retiring plugin could create a cycle.
         if let Some((completed, true)) = attachment
             .registry
             .retire(&attachment.id, Some(&attachment.controller))
@@ -174,16 +171,13 @@ impl SessionOpening {
             closing
         };
         if closing {
-            // An open reserved before shutdown remains tracked, but its returned
-            // attachment must never admit work while the drain wakes to retire it.
+            // An open reserved before shutdown must never admit work during the drain.
             attachment.controller.retire();
         }
         attachment
     }
 
-    /// Hands the controller of a failed opening to retry-only retirement. The
-    /// reservation becomes its retiring entry, so the identity stays taken
-    /// until a cleanup attempt completes.
+    /// The reservation becomes a retiring entry, so the identity stays taken until a cleanup attempt completes.
     pub(crate) async fn abandon(self, controller: Arc<SessionController>) -> Result<(), String> {
         let (completed, cleanup) = tokio::sync::watch::channel(None);
         let entry = SessionEntry {
@@ -216,7 +210,6 @@ impl Drop for SessionOpening {
 }
 
 impl LiveSessions {
-    /// Borrow the published incarnation without acquiring attachment ownership.
     pub(crate) fn current(
         &self,
         id: &str,
@@ -226,7 +219,6 @@ impl LiveSessions {
         if state.opening.contains(id) && !state.closed {
             return Err(SessionError::NotReady);
         }
-        // Closing runtime, no live incarnation, or a retiring one: all closed.
         let entry = state
             .actor(id)
             .filter(|entry| !state.closed && entry.attachment.strong_count() > 0)
@@ -234,8 +226,6 @@ impl LiveSessions {
         Ok(Arc::downgrade(&entry.controller))
     }
 
-    /// Every published incarnation that is not retiring, without acquiring
-    /// attachment ownership.
     pub(crate) fn live(&self) -> Vec<Arc<SessionController>> {
         let state = self.state.lock().expect("session registry mutex poisoned");
         if state.closed {
@@ -295,10 +285,7 @@ impl LiveSessions {
         .await
     }
 
-    /// A runtime frontend's all-hosted-conversation maintenance boundary.
-    /// Retain every idle guard until all incarnations pass: a failed admission
-    /// releases the guards without cancelling or retiring any owner. The same
-    /// registry lock excludes new opens while we inspect and seal controllers.
+    /// Idle guards are held until all pass; failure releases them, retiring none. Registry lock excludes new opens.
     pub(crate) async fn drain(
         self: &Arc<Self>,
         idle_only: bool,
@@ -328,8 +315,7 @@ impl LiveSessions {
                             .map_err(SessionError::Busy)?,
                     );
                 }
-                // No await, cancellation, or partial retirement before every
-                // native root/queue/child/tool/MCP owner has reserved idle.
+                // No await or cancellation before every owner has reserved idle.
                 state.closed = true;
                 for (_, guard) in &guards {
                     guard.seal();
@@ -349,9 +335,7 @@ impl LiveSessions {
                 .collect::<Vec<_>>();
             (ids, controllers)
         };
-        // Cancel existing hosted work before waiting on opening reservations.
-        // Admission was sealed under the registry lock, so retained adapters
-        // cannot queue successor work in this gap. Cancellation runs outside it.
+        // Cancel hosted work before waiting on opening reservations, outside the registry lock.
         for controller in controllers {
             controller.retire();
         }
@@ -361,9 +345,7 @@ impl LiveSessions {
     }
 
     pub(crate) async fn shutdown(self: &Arc<Self>) -> Result<(), String> {
-        // Close admission before waiting for existing opens. Their reservation
-        // guards notify us after activation or rollback, so no controller can
-        // appear after the final cleanup snapshot.
+        // Close admission first so no controller can appear after the final cleanup snapshot.
         let ids = loop {
             let changed = self.changed.notified();
             tokio::pin!(changed);
@@ -463,11 +445,7 @@ struct Retirement {
     in_flight: bool,
 }
 
-/// Session ownership state; failed retirement remains retry-only.
-///
-/// Opening reservations and retiring actors are deliberately distinct. Once an
-/// actor enters `retiring`, it can only be acquired for another cleanup attempt
-/// or removed after cleanup succeeds; it can never become active again.
+/// A `retiring` actor can never become active again; only cleanup may be retried.
 #[derive(Default)]
 struct RegistryState {
     closed: bool,

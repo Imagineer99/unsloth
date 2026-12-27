@@ -2,11 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Google GoogleGenerativeAi provider: native GoogleGenerativeAi API client with streaming support.
-//!
-//! Uses Google's `generateContent` API directly rather than the OpenAI Chat Completions
-//! shim, enabling access to native GoogleGenerativeAi features like safety settings,
-//! grounding, and proper multimodal support.
+//! Uses the native `generateContent` API, not the OpenAI shim, for safety settings, grounding and multimodal input.
 
 use crate::registry::{HeaderSpec, ResolvedModel, ThinkingLevelMap};
 use crate::*;
@@ -15,8 +11,6 @@ use tokio::sync::mpsc;
 
 mod request;
 mod stream;
-
-// ─── GoogleGenerativeAi provider ────────────────────────────────────────────────────────
 
 pub struct GoogleGenerativeAi {
     auth: Auth,
@@ -81,10 +75,7 @@ impl Provider for GoogleGenerativeAi {
             &self.body_params,
         );
 
-        // SECURITY: never put the API key in the URL. Use the
-        // `x-goog-api-key` header so that reqwest's error `Display` (which
-        // prints the URL) cannot leak the secret into logs or error-wrapped
-        // output.
+        // SECURITY: never put the API key in the URL; reqwest errors print the URL and would leak it.
         let url = format!(
             "{}/models/{}:streamGenerateContent?alt=sse",
             self.base_url, model

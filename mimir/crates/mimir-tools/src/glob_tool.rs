@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! `search_paths_by_glob` tool: find files by pattern.
-
 use crate::tool_primitives::search as psearch;
 use crate::{
     PermissionLevel, RetrievalAnchor, RetrievalProfile, Tool, ToolContext, ToolDisplayKind,
@@ -180,7 +178,6 @@ impl Tool for GlobTool {
     }
 }
 
-/// Suggests the next pattern for a search that matched nothing.
 fn no_match_hint(pattern: &str, requested_path: &str) -> String {
     let pattern = pattern.trim_end_matches('/');
     let last = pattern.rsplit('/').next().unwrap_or(pattern);
@@ -209,7 +206,6 @@ fn no_match_hint(pattern: &str, requested_path: &str) -> String {
     }
 }
 
-/// Summarizes paths past the limit by directory so the next pattern can narrow.
 fn hidden_summary(hidden: &[PathBuf], working_dir: &Path) -> Option<String> {
     const MAX_DIRECTORIES: usize = 8;
     if hidden.is_empty() {

@@ -2,8 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! A question is answered inside the broker, so its waiting guest never needs
-//! to re-enter its own Activation actor to receive keyboard or pointer input.
+//! A question is answered in the broker, so its waiting guest never re-enters its own Activation actor.
 use super::{
     Arc, Emphasis, InputHandlerId, InputKey, Ordering, PointerAction, ResponsiveScenes, SceneBlock,
     SceneBounds, SceneCallback, SceneLine, SceneSnapshot, SceneSpan, SurfaceContribution,
@@ -36,10 +35,6 @@ pub struct QuestionHandle {
 }
 
 impl QuestionHandle {
-    /// Wait for an answer while the broker continues processing input.
-    ///
-    /// # Errors
-    /// Returns an error if the broker closes before delivering an answer.
     pub async fn receive(&mut self) -> Result<QuestionAnswer, oneshot::error::RecvError> {
         (&mut self.answer).await
     }
@@ -295,10 +290,6 @@ fn wrapped(
 }
 
 impl TuiBrokerService {
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the question cannot be validated, committed, or presented by the broker.
     pub fn begin_question(
         &self,
         owner: TuiOwner,

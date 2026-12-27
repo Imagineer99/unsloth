@@ -23,7 +23,7 @@ use super::{
 pub(super) const SEARCH_THREADS: usize = 2;
 const SEARCH_LIMIT: usize = 20;
 const TICK_TIMEOUT_MS: u64 = 10;
-// ponytail: one-frame debounce; tune only if fast typing still flickers.
+// Debounce against flicker.
 const QUERY_UPDATE_DELAY_MS: u64 = 40;
 
 pub(super) struct SearchInner {

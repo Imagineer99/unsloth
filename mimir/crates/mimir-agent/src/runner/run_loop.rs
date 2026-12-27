@@ -37,11 +37,9 @@ use super::{
 };
 
 const POST_RUN_HISTORY_PREPARATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-/// Goal rounds in a row without a tool call before the goal pauses; the round
-/// before the limit gets a firmer continuation request.
+/// Consecutive goal rounds without a tool call before the goal pauses.
 const GOAL_IDLE_ROUND_LIMIT: u32 = 3;
 
-/// Run the agent without streaming (blocking until complete).
 pub async fn run_agent(agent: &Agent, input: RunInput) -> Result<AgentOutput> {
     let event_tx = agent.event_emitter().new_activity();
     let (_control_tx, control_rx) = mpsc::channel(64);
@@ -100,7 +98,6 @@ impl Drop for GoalExtensionScope {
     }
 }
 
-/// Core agentic loop with streaming events.
 pub async fn run_agent_streaming(
     agent: &Agent,
     input: RunInput,
@@ -475,9 +472,7 @@ async fn finish_streaming_run(
     execution: &ExecutionController,
     result: Result<AgentOutput>,
 ) -> Result<AgentOutput> {
-    // A response cancelled mid-stream ends the run with a cancelled output
-    // rather than an error; either way cancellation stops the retained
-    // processes this request launched, never those an earlier request left.
+    // On cancellation, stop only the retained processes this request launched, never those an earlier one left.
     let cancelled = match &result {
         Ok(output) => output.stop_reason == StopReason::Cancelled,
         Err(error) => matches!(error, MimirError::Cancelled),
@@ -507,9 +502,7 @@ async fn finish_streaming_run(
     .await;
     lifecycle_result?;
     if run_lifecycle_status(&result) == RunLifecycleStatus::Completed {
-        // Preparation is best effort and retries from persisted history on the
-        // next run. It must not indefinitely delay the terminal event after the
-        // completed run has already been recorded.
+        // Best effort: the next run retries, so this must not delay the terminal event indefinitely.
         if tokio::time::timeout(
             POST_RUN_HISTORY_PREPARATION_TIMEOUT,
             agent.runtime.history_compression.prepare_after_run(agent),
@@ -538,8 +531,7 @@ async fn emit_execution_error(
     .await;
 }
 
-/// Applies queued steering and boundary input, marked with the running
-/// mode (`run_mode`) rather than a mode the user switched to mid-run.
+/// Marks input with the running mode, not a mode the user switched to mid-run.
 async fn apply_pending_steering(
     agent: &Agent,
     event_tx: &crate::SessionEventEmitter,
@@ -619,8 +611,7 @@ async fn append_boundary_input(
     if let mimir_types::Message::User(user) = &mut message
         && !input.subagent_completions().is_empty()
     {
-        // In-run deliveries have no prompt-command entry. Persist the same typed
-        // public completion record here, never reconstruct it from model text.
+        // In-run deliveries have no prompt-command entry, so persist the typed completion record here.
         let mut details = user.details.as_object().cloned().unwrap_or_default();
         details.insert(
             mimir_types::USER_SUBAGENT_COMPLETIONS_KEY.into(),
@@ -636,7 +627,6 @@ async fn append_boundary_input(
     Ok(())
 }
 
-/// Frontends show one row per delivered notice at the boundary that delivered it.
 async fn emit_plugin_notices(
     agent: &Agent,
     event_tx: &crate::SessionEventEmitter,
@@ -663,7 +653,6 @@ struct StreamingRunState {
     tool_calls: Vec<FinishedTool>,
     last_stop_reason: StopReason,
     goal_round_start_pending: bool,
-    /// Consecutive goal rounds that ended without a substantive tool call.
     goal_idle_rounds: u32,
     /// `tool_calls` length when the current goal round began.
     goal_round_first_tool_call: usize,
@@ -840,8 +829,7 @@ async fn activate_mode_for_run(
     input: &RunInput,
     mode: SessionMode,
 ) -> Result<()> {
-    // Hidden boundary updates continue the existing run without recording a
-    // redundant mode change. Visible requests still expose their effective mode.
+    // Hidden boundary updates continue the run without recording a redundant mode change.
     if input.prompt_intent() == PromptIntent::Continue
         && input.visible_text().is_empty()
         && input.has_boundary_updates()
@@ -955,7 +943,6 @@ async fn load_context_for_run(
     )
     .await?;
     if let Some(snapshot) = stage_status {
-        // The accepted plan's stages replace any earlier task list.
         mimir_tools::status_update::attach_status_snapshot(&mut user_message, &snapshot);
         agent.runtime.tools.tool_runtime.set_status_update(snapshot);
     } else if status_boundary {
@@ -1198,8 +1185,7 @@ async fn handle_stop_reason_base(
             handle_tool_use_stop(agent, event_tx, state, turn, response, execution).await
         }
         StopReason::MaxTokens if response.message.has_tool_call() => {
-            // The reply ended while its last block was being written. Calls
-            // before a cut call are complete and run.
+            // Calls before a cut call are complete and run.
             let cut_last_call = matches!(
                 response.message.content_blocks().last(),
                 Some(mimir_types::ContentBlock::ToolCall { .. })
@@ -1214,7 +1200,6 @@ async fn handle_stop_reason_base(
                 cut_last_call,
             )
             .await?;
-            // Complete calls ran, so the reply got somewhere.
             let only_a_cut_call =
                 cut_last_call && response.message.get_tool_call_blocks().len() == 1;
             if !only_a_cut_call {

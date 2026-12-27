@@ -76,13 +76,11 @@ fn sessions_frame(sessions: &SessionsOverlay) -> FamilyFrame {
     }
 }
 
-/// Rows the open list, or its details view, shows in `area`, for paging.
 pub(super) fn page_rows(sessions: &SessionsOverlay, area: Rect) -> usize {
     family_layout(&sessions_frame(sessions), area)
         .map_or(0, |layout| usize::from(layout.body.height))
 }
 
-/// One-line title and time rows with the highlighted session's metadata in the band below.
 pub(super) fn render_sessions_overlay(
     sessions: &SessionsOverlay,
     area: Rect,
@@ -199,7 +197,7 @@ fn session_line(
     )
 }
 
-/// Metadata of the highlighted session from its listing projection; history is never read here.
+/// Uses only the listing projection; history is never read here.
 fn render_band(
     sessions: &SessionsOverlay,
     selected: Option<&SessionListItem>,
@@ -280,7 +278,6 @@ fn excerpt_spans(excerpt: &str, query: &str) -> Vec<Span<'static>> {
     spans
 }
 
-/// `cwd · model · N messages`, omitting fields the listing does not know.
 fn session_summary(session: &SessionListItem, width: usize) -> String {
     let messages = format!(
         "{} message{}",

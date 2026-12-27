@@ -159,8 +159,6 @@ fn interface_path(resolve: &Resolve, id: InterfaceId) -> String {
 }
 
 // Runtime resources and streams have ownership, not a serialized representation.
-// Follow the canonical type graph so new data records work with ordinary Serde
-// without a second SDK model hierarchy or hand-maintained conversion functions.
 fn is_data(resolve: &Resolve, ty: Type) -> bool {
     let Type::Id(id) = ty else {
         return true;

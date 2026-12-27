@@ -146,8 +146,6 @@ fn is_read_metadata_line(line: &str) -> bool {
     line.starts_with("[Lines:")
 }
 
-/// The code of a numbered row; other lines, such as continuation hints, stay
-/// as they are.
 fn read_body_line(line: &str) -> String {
     let code = mimir_tools::source_rows::split_numbered_row(line).map_or(line, |(_, code)| code);
     normalize_tool_output_line(code)

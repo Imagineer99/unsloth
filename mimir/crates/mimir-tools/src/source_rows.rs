@@ -2,31 +2,19 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Numbered source rows: the row formats of the file tools, bounded
-//! previews, and pagination guidance.
-//!
-//! Read and edit rows are `N<TAB>line`; grep rows are `N:line` for matches
-//! and `N-line` for context. The number and mark are not file content;
-//! `edit_file` strips them when a model copies them into its strings.
+//! Row number and mark are not file content; `edit_file` strips them when a model copies them into strings.
 
 pub(crate) const MAX_PREVIEW_CHARS: usize = 16 * 1024;
 pub(crate) const MAX_PREVIEW_LINES: usize = 240;
 pub(crate) const PREVIEW_METADATA_RESERVE: usize = 256;
-/// Grep and edit-error rows longer than this many characters show their
-/// start and length instead of their content; read pages hide only a row too
-/// long for the page.
+/// Applies to grep and edit-error rows; read pages hide only a row too long for the page.
 pub(crate) const MAX_ROW_CHARS: usize = 2_000;
-/// Characters of a hidden row's start that its marker quotes.
 const HIDDEN_ROW_START_CHARS: usize = 30;
 
-/// What follows the number of a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RowMark {
-    /// `\t`, in read and edit rows.
     Read,
-    /// `:`, a grep match.
     Match,
-    /// `-`, a grep context line.
     Context,
 }
 
@@ -40,8 +28,6 @@ impl RowMark {
     }
 }
 
-/// The row for 1-based line `number`, or its start and length when the line
-/// is longer than [`MAX_ROW_CHARS`].
 pub(crate) fn row(number: usize, mark: RowMark, line: &str) -> String {
     if line.len() > MAX_ROW_CHARS && line.chars().count() > MAX_ROW_CHARS {
         hidden_row(number, mark, line)
@@ -50,9 +36,7 @@ pub(crate) fn row(number: usize, mark: RowMark, line: &str) -> String {
     }
 }
 
-/// The row for 1-based line `number` with its length and quoted start in
-/// place of its text. The quotes escape the start, so the marker is never
-/// mistaken for the line.
+/// Quoting escapes the start, so the marker is never mistaken for the line.
 fn hidden_row(number: usize, mark: RowMark, line: &str) -> String {
     let start = line
         .chars()
@@ -66,7 +50,6 @@ fn hidden_row(number: usize, mark: RowMark, line: &str) -> String {
     )
 }
 
-/// Whether the text of a row is the marker shown in place of a long line.
 #[must_use]
 pub fn is_hidden_line(text: &str) -> bool {
     let Some(rest) = text.strip_prefix("[line of ") else {
@@ -80,7 +63,6 @@ pub fn is_hidden_line(text: &str) -> bool {
             .is_some_and(|quoted| serde_json::from_str::<String>(quoted).is_ok())
 }
 
-/// The number, mark and text of `line`, when it is a row.
 pub(crate) fn split_row(line: &str) -> Option<(usize, RowMark, &str)> {
     let digits = line.bytes().take_while(u8::is_ascii_digit).count();
     if digits == 0 || digits > 9 {
@@ -95,7 +77,6 @@ pub(crate) fn split_row(line: &str) -> Option<(usize, RowMark, &str)> {
     Some((line[..digits].parse().ok()?, mark, &line[digits + 1..]))
 }
 
-/// The line number and text of a read row.
 #[must_use]
 pub fn split_numbered_row(line: &str) -> Option<(usize, &str)> {
     match split_row(line)? {
@@ -141,10 +122,7 @@ impl SourcePreview {
     }
 }
 
-/// Render complete numbered rows within both the line and character budgets.
-///
-/// A row that cannot fit is represented by a marker; it is never clipped into
-/// something that could be mistaken for the line's text.
+/// A row that cannot fit becomes a marker; it is never clipped.
 pub(crate) fn bounded_source_preview(
     lines: &[String],
     start_index: usize,
@@ -173,8 +151,7 @@ pub(crate) fn bounded_source_preview(
             continue;
         }
         if !rendered.is_empty() {
-            // The next page has a fresh budget. Do not consume an unseen row
-            // merely because the preceding rows filled this page.
+            // The next page has a fresh budget, so leave this row unconsumed.
             truncated = true;
             break;
         }
@@ -182,6 +159,7 @@ pub(crate) fn bounded_source_preview(
         if marker.len() <= max_chars {
             rendered.push(marker);
         }
+        // The next page has a fresh budget: do not consume a row nobody has seen.
         truncated = true;
         break;
     }
@@ -195,7 +173,6 @@ pub(crate) fn bounded_source_preview(
     }
 }
 
-/// Inclusive line windows around edited ranges, merged and in file order.
 pub(crate) fn updated_windows(
     line_count: usize,
     ranges: &[UpdatedRange],
@@ -226,7 +203,6 @@ pub(crate) fn updated_windows(
     merged
 }
 
-/// Numbered rows of the edited windows, within one preview budget.
 pub(crate) fn updated_context(lines: &[String], windows: &[(usize, usize)]) -> String {
     let mut remaining_lines = MAX_PREVIEW_LINES;
     let mut remaining_chars = MAX_PREVIEW_CHARS.saturating_sub(128);

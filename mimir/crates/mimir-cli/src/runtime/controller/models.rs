@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Live-session model inventory. Discovery never owns or replaces an engine.
-
 use super::{SessionController, SessionUpdate};
 use crate::runtime::config;
 use mimir_plugin::session_control::{self as api, SessionError};
@@ -20,8 +18,7 @@ fn inventory(
     usable_choices(settings, providers, &credentials)
 }
 
-/// Visible, authenticated choices for pickers. This is local inventory and
-/// credential state only: no endpoint is probed, so it is safe on async workers.
+/// Probes no endpoint, so it is safe on async workers.
 pub(super) fn usable_choices(
     settings: &crate::session::SessionConfig,
     providers: Vec<config::ProviderChoice>,
@@ -133,8 +130,7 @@ impl SessionController {
                 "Model settings could not be refreshed; previous choices retained.".into(),
             ));
         }
-        // Reload only inventory policy/metadata. Effective project trust, prompts,
-        // tools, launch context and the exact request override remain unchanged.
+        // Trust, prompts, tools, launch context and request override must stay unchanged.
         next.settings.custom_providers = loaded.custom_providers;
         next.settings.hidden_models = loaded.hidden_models;
         next.settings.default_thinking_effort = loaded.thinking_effort;
@@ -165,14 +161,12 @@ impl SessionController {
             .ensure_active()
             .map_err(|_| SessionError::Closed)?;
         if execution_stale {
-            // The existing agent retains its primary factory/metadata pin through
-            // tool continuation. Re-resolve only at the next native boundary.
+            // The running agent keeps its model pin through tool continuation.
             self.refresh_capabilities();
         }
         next.providers = config::provider_choices(&next.settings);
         next.reconcile_preservation();
-        // Discovery may explain a withdrawal but never implicitly retries a
-        // previously unavailable selection, even if it has reappeared.
+        // Never implicitly retry an unavailable selection, even if it has reappeared.
         let inventory = inventory(self, &next.settings, next.providers.clone());
         if let Some((provider, model)) = next
             .selected

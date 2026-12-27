@@ -12,7 +12,6 @@ use crate::{
 #[derive(Debug, Default)]
 pub(in crate::headless) struct RunState {
     run: EventRunState,
-    /// The plan saved for the latest proposal; `None` when it was not saved.
     plan: Option<PlanDocument>,
     cancel_requested: bool,
     completion: Option<mimir_types::StopReason>,
@@ -41,8 +40,7 @@ impl RunState {
         self.run.record_outcome(outcome, mode);
     }
 
-    /// Receipt completion is authoritative even when presentation events lag,
-    /// or when queued cancellation/steering never produced an agent output.
+    /// Receipt completion is authoritative even when presentation events lag.
     pub(in crate::headless) fn complete(&mut self, reason: mimir_types::StopReason) {
         self.completion = Some(reason);
     }
@@ -120,8 +118,7 @@ impl RunState {
         if let Some(reason) = &self.completion {
             return *reason == mimir_types::StopReason::Cancelled;
         }
-        // A signal may arrive after a deadline/provider failure was observed.
-        // Preserve that authoritative cause instead of relabelling it.
+        // A signal may arrive after a deadline or provider failure: keep that cause.
         if self.error().is_some()
             || self.execution().is_some_and(|execution| {
                 matches!(

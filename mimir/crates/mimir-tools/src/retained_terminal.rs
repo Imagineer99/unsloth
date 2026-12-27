@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Retained shell-session lifecycle and server-owned unread-output state.
-
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -53,28 +51,18 @@ impl RetainedTerminalStatus {
     }
 }
 
-/// Why a retained terminal stopped running. Where someone stopped it, the
-/// code names who.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TerminationReason {
-    /// The process exited with status zero.
     Completed,
-    /// The process exited with a failure status.
     Failed,
-    /// Its exit status could not be read.
     WaitFailed,
-    /// Its lifetime ran out.
     Timeout,
-    /// Its process tree could not be stopped.
     CleanupFailed,
     /// The shell call that launched it was cancelled before it returned.
     Cancelled,
-    /// Its request was cancelled or its session closed.
     SessionTerminated,
-    /// The agent that owns it terminated it with the shell tool.
     StoppedByAgent,
-    /// The person stopped it.
     StoppedByUser,
 }
 
@@ -94,7 +82,6 @@ impl TerminationReason {
         }
     }
 
-    /// How the owning agent's model reads it.
     pub(crate) const fn for_model(self) -> &'static str {
         match self {
             Self::Completed => "the process exited successfully",
@@ -110,7 +97,6 @@ impl TerminationReason {
     }
 }
 
-/// Shell-state changes observed when a retained command completes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct RetainedShellState {
     pub new_cwd: Option<String>,
@@ -121,7 +107,6 @@ pub(crate) struct RetainedShellState {
     pub stopped_background: bool,
 }
 
-/// Retained shell process and server-owned unread-output position.
 #[derive(Clone)]
 pub(crate) struct RetainedTerminal {
     pub session_id: u32,
@@ -135,16 +120,14 @@ pub(crate) struct RetainedTerminal {
         )
     )]
     pub pid: u32,
-    /// Exact guardian identity remains attached across yield/inspect/cancellation.
     #[cfg_attr(
         not(target_os = "linux"),
         expect(dead_code, reason = "other platforms end the process tree by `pid`")
     )]
     pub retirement: Option<process_control::ShellRetirement>,
-    /// The existing per-launch drain lock also identifies snapshots across ID reuse.
+    /// Also identifies this launch when session IDs are reused.
     pub drain_lock: Arc<tokio::sync::Mutex<()>>,
-    /// Cancelled once termination is requested, bounding output collection
-    /// even when an escaped process still holds the pipes.
+    /// Cancelled when stop is requested, to bound output collection if an escaped process still holds the pipes.
     pub stop: tokio_util::sync::CancellationToken,
     /// Accepted request that was current at launch; `None` outside a request.
     pub owner: Option<Arc<str>>,
@@ -157,8 +140,7 @@ pub(crate) struct RetainedTerminal {
     pub duration_ms: Option<u64>,
     pub shell_state: RetainedShellState,
     pub termination_reason: Option<TerminationReason>,
-    /// Why someone asked it to stop. The exit that stop causes reports this
-    /// reason, whichever task records the outcome first.
+    /// The exit a requested stop causes reports this reason, whichever task records the outcome first.
     pub requested_stop: Option<TerminationReason>,
     pub timeout: RetainedTerminalTimeout,
 }
@@ -198,7 +180,6 @@ impl RetainedTerminal {
     }
 }
 
-/// Lifetime policy retained with one shell process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct RetainedTerminalTimeout {
     pub requested_seconds: u64,
@@ -206,13 +187,10 @@ pub(crate) struct RetainedTerminalTimeout {
     pub deadline_limited: bool,
 }
 
-/// Host-facing retained-terminal state without runtime-private paths or offsets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetainedTerminalSnapshot {
     pub session_id: u32,
-    /// Opaque identity of this launch, independent of recycled numeric IDs.
     pub launch_id: uuid::Uuid,
-    /// Unix milliseconds when it was launched.
     pub started_at_ms: u64,
     pub cwd: String,
     pub command: String,
@@ -220,15 +198,13 @@ pub struct RetainedTerminalSnapshot {
     pub exit_code: Option<i32>,
     pub duration_ms: u64,
     pub termination_reason: Option<TerminationReason>,
-    /// Output the model has not read yet; presentation (`/ps`, tails) never
-    /// consumes it.
+    /// Presentation (`/ps`, tails) never consumes unread output.
     pub has_unread_output: bool,
 }
 
 struct RetainedTerminalEntry {
     terminal: RetainedTerminal,
     output_changed: Arc<tokio::sync::Notify>,
-    /// The task that waits for the process and records its outcome.
     supervisor: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -273,7 +249,6 @@ impl Drop for RetainedTerminalStore {
 }
 
 impl ToolRuntimeState {
-    /// Retained processes and their settlement remain native busy work after a tool returns.
     #[must_use]
     pub fn has_unsettled_shell(&self) -> bool {
         let registry = self.retained_terminals.registry.lock();
@@ -287,7 +262,6 @@ impl ToolRuntimeState {
                         .is_some_and(|task| !task.is_finished())
             })
     }
-    /// Reserves a short process session ID that is unique among retained entries.
     pub(crate) fn allocate_terminal_session_id(&self) -> Option<u32> {
         use rand::Rng as _;
 
@@ -319,7 +293,6 @@ impl ToolRuntimeState {
         Some(candidate)
     }
 
-    /// Releases an ID reserved for a command that failed before registration.
     pub(crate) fn release_terminal_session_id(&self, session_id: u32) {
         self.retained_terminals
             .registry
@@ -328,9 +301,7 @@ impl ToolRuntimeState {
             .remove(&session_id);
     }
 
-    /// Tracks a retained shell process using a previously reserved session ID.
-    /// The tracked record, not the caller's handle, is attributed to the
-    /// current accepted request.
+    /// The tracked record, not the caller's handle, is attributed to the current accepted request.
     pub(crate) fn track_retained_terminal(&self, mut terminal: RetainedTerminal) -> bool {
         let mut registry = self.retained_terminals.registry.lock();
         if !registry.reserved_ids.remove(&terminal.session_id)
@@ -350,8 +321,7 @@ impl ToolRuntimeState {
         true
     }
 
-    /// Hands a launch's supervisor to the store, which settles it with the
-    /// launch. A launch already cleared gets its supervisor stopped at once.
+    /// The store settles the supervisor with the launch; an already cleared launch gets it stopped at once.
     pub(crate) fn attach_retained_supervisor(
         &self,
         terminal: &RetainedTerminal,
@@ -368,7 +338,6 @@ impl ToolRuntimeState {
         }
     }
 
-    /// Returns the per-session signal used by output-aware long polls.
     pub(crate) fn terminal_output_signal(
         &self,
         session_id: u32,
@@ -382,7 +351,7 @@ impl ToolRuntimeState {
             .map(|entry| Arc::clone(&entry.output_changed))
     }
 
-    /// Refreshes only the originally admitted launch, never a reused numeric ID.
+    /// Refreshes only the launch first admitted, never a reused numeric ID.
     pub(crate) fn retained_terminal_state(
         &self,
         terminal: &RetainedTerminal,
@@ -396,14 +365,12 @@ impl ToolRuntimeState {
             .map(|entry| entry.terminal.clone())
     }
 
-    /// Wakes an inspection waiting for output or a state transition.
     pub(crate) fn notify_terminal_output(&self, session_id: u32) {
         if let Some(signal) = self.terminal_output_signal(session_id) {
             signal.notify_one();
         }
     }
 
-    /// Records the shell-state changes produced by a completed process.
     pub(crate) fn update_retained_terminal_shell_state(
         &self,
         terminal: &RetainedTerminal,
@@ -420,9 +387,7 @@ impl ToolRuntimeState {
         entry.terminal.shell_state = shell_state;
     }
 
-    /// Records a running process's outcome, preserved for inspection. The
-    /// first outcome wins; after a requested stop it is that stop's, with no
-    /// exit code, unless cleanup failed.
+    /// The first outcome wins; after a requested stop it is that stop's, unless cleanup failed.
     pub(crate) fn finish_retained_terminal(
         &self,
         terminal: &RetainedTerminal,
@@ -473,7 +438,6 @@ impl ToolRuntimeState {
         );
     }
 
-    /// Returns the next unread output range without advancing it.
     pub(crate) fn terminal_output_window(
         &self,
         terminal: &RetainedTerminal,
@@ -491,7 +455,7 @@ impl ToolRuntimeState {
         Some((terminal.clone(), start, len))
     }
 
-    /// Advances the unread position exactly once after a successful drain.
+    /// Call exactly once, after a successful drain.
     pub(crate) fn advance_terminal_output(
         &self,
         terminal: &RetainedTerminal,
@@ -513,7 +477,6 @@ impl ToolRuntimeState {
         true
     }
 
-    /// Removes one terminal record and its retained log.
     pub(crate) fn remove_retained_terminal(
         &self,
         terminal: &RetainedTerminal,
@@ -530,15 +493,12 @@ impl ToolRuntimeState {
         Some(terminal)
     }
 
-    /// Attributes later launches to `request_id` until that request settles.
-    /// Launches outside any request belong to the conversation.
+    /// Later launches belong to `request_id` until it settles; those outside any request to the conversation.
     pub fn begin_request_shells(&self, request_id: &str) {
         self.retained_terminals.registry.lock().request = Some(Arc::from(request_id));
     }
 
-    /// Settles `request_id`'s launch attribution. A cancelled request stops the
-    /// processes it launched; a completed one leaves them to the conversation,
-    /// so no later request's cancellation selects them.
+    /// A completed request leaves its processes running, and no later request's cancellation selects them.
     pub async fn settle_request_shells(&self, request_id: &str, cancelled: bool) {
         {
             let mut registry = self.retained_terminals.registry.lock();
@@ -552,16 +512,13 @@ impl ToolRuntimeState {
         }
     }
 
-    /// Stops what the current request launched when its run is cancelled.
-    /// Outside a request scope, as in a child's own runtime, that is every
-    /// unattributed launch.
+    /// Outside a request scope, as in a child's own runtime, this stops every unattributed launch.
     pub async fn terminate_request_shells(&self) {
         let request = self.retained_terminals.registry.lock().request.clone();
         self.terminate_matching(|owner| owner == request.as_deref())
             .await;
     }
 
-    /// Terminates retained shell processes during explicit session cleanup.
     pub async fn terminate_shell_processes(&self) {
         self.terminate_matching(|_| true).await;
     }
@@ -605,7 +562,6 @@ impl ToolRuntimeState {
         }
     }
 
-    /// Returns retained shell sessions started by this runtime.
     #[must_use]
     pub(crate) fn retained_terminals(&self) -> Vec<RetainedTerminal> {
         self.retained_terminals
@@ -617,7 +573,6 @@ impl ToolRuntimeState {
             .collect()
     }
 
-    /// Returns bounded prompt-facing terminal snapshots, prioritizing live sessions.
     #[must_use]
     pub fn retained_terminal_snapshots(&self, limit: usize) -> Vec<RetainedTerminalSnapshot> {
         let now = unix_time_millis();
@@ -658,9 +613,7 @@ impl ToolRuntimeState {
             .collect()
     }
 
-    /// Reads a bounded recent tail without advancing the model's unread cursor.
-    /// Opening under the registry lock binds the file to this exact launch, even
-    /// if its numeric ID or log path is reused after eviction.
+    /// Opening under the registry lock binds the file to this exact launch, even if its ID or log path is reused.
     pub fn retained_terminal_tail(
         &self,
         launch_id: uuid::Uuid,
@@ -697,9 +650,7 @@ impl ToolRuntimeState {
         Ok(Some(text[first..].to_string()))
     }
 
-    /// Stops one running launch, awaits its process tree and records the first
-    /// stop's reason. `Some(false)` when it had already ended; `None` when it
-    /// is not retained.
+    /// `Some(false)` when it had already ended; `None` when it is not retained.
     pub async fn stop_retained_terminal(
         &self,
         launch_id: uuid::Uuid,
@@ -730,9 +681,7 @@ impl ToolRuntimeState {
         Ok(Some(true))
     }
 
-    /// Marks a running launch as stopping, keeping the first stop's `reason`;
-    /// false once it ended. Every caller that finds it running awaits its
-    /// termination, so a later stop also waits for, or retries, an earlier one.
+    /// Keeps the first stop's `reason`; every caller that finds it running awaits or retries its termination.
     fn request_stop(&self, terminal: &RetainedTerminal, reason: TerminationReason) -> bool {
         let mut registry = self.retained_terminals.registry.lock();
         registry
@@ -748,7 +697,6 @@ impl ToolRuntimeState {
             })
     }
 
-    /// Returns one retained shell session by its numeric identifier.
     #[must_use]
     pub(crate) fn retained_terminal(&self, session_id: u32) -> Option<RetainedTerminal> {
         self.retained_terminals
@@ -760,8 +708,7 @@ impl ToolRuntimeState {
             .map(|entry| entry.terminal.clone())
     }
 
-    /// Retires every launch and stops its supervisor. The returned handles
-    /// let an async owner await the supervisors before reusing the runtime.
+    /// Await the returned handles before reusing the runtime.
     pub(crate) fn clear_retained_terminals(&self) -> Vec<tokio::task::JoinHandle<()>> {
         let (entries, settling) = {
             let mut registry = self.retained_terminals.registry.lock();
@@ -967,7 +914,6 @@ mod tests {
             assert!(state.track_retained_terminal(terminal.clone()));
             originals.push(terminal);
         }
-        // The 33rd admission evicts a completed record, not its successor.
         let reserved = state.allocate_terminal_session_id().unwrap();
         assert!(!originals[0].log_path.exists());
         assert!(

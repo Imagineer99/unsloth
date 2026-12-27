@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Resolve prebuilt sources to an ordinary local package. Never executes package code.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use color_eyre::eyre::{Result, bail, eyre};
 use mimir_plugin::{INSTALL_RECEIPT_FILE_NAME, InstallReceipt, MANIFEST_FILE_NAME};
@@ -262,7 +261,7 @@ async fn download(client: &reqwest::Client, url: &url::Url, limit: usize) -> Res
 }
 
 fn verify_integrity(bytes: &[u8], integrity: &str) -> Result<()> {
-    // Prefer the strongest supported SRI algorithm; don't fall back after a mismatch.
+    // Do not fall back to a weaker algorithm after a mismatch.
     for algorithm in ["sha512", "sha256"] {
         let candidates: Vec<_> = integrity
             .split_whitespace()

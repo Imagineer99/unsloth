@@ -8,14 +8,10 @@ use ratatui::buffer::CellWidth;
 
 use super::text::width::truncate_to_width;
 
-/// Formats a working directory for compact UI display, replacing the user's
-/// home directory with `~` when possible.
 pub(super) fn format_cwd(path: &Path) -> String {
     format_cwd_with_home(path, dirs::home_dir().as_deref())
 }
 
-/// Formats a path like [`format_cwd`], then shortens its middle with `…` so it
-/// fits `max_width` cells while keeping the start and the file name.
 pub(super) fn format_path(path: &Path, max_width: usize) -> String {
     truncate_middle(&format_cwd(path), max_width)
 }

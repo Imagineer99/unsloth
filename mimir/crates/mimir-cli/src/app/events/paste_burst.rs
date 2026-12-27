@@ -11,8 +11,7 @@ use ratatui::termina::{
 
 const BURST_GAP: Duration = Duration::from_millis(8);
 
-/// Raw pastes use Enter for line breaks. Delay only an Enter after a fast
-/// character burst until the next event distinguishes a paste from submission.
+/// An Enter after a fast burst waits: it may be a pasted line break.
 #[derive(Default)]
 pub(super) struct PasteBurst {
     last_character: Option<Instant>,

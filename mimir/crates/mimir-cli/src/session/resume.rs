@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Startup session selection for `--continue` and `--resume`.
-
 use std::path::Path;
 
 use mimir_memory::{JsonlSessionStore, SessionDiscovery, SessionListRequest, SessionListing};
@@ -54,7 +52,6 @@ pub(crate) async fn resolve(
     }
 }
 
-/// Sessions with history in every folder, newest first.
 pub(crate) async fn list_all_sessions(
     discovery: &SessionDiscovery,
     cancellation: &CancellationToken,

@@ -23,7 +23,6 @@ pub(super) fn interrupt_publication(point: &str) {
     }
 }
 
-/// Host-written provenance, not a second package manifest or compatibility gate.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct InstallReceipt {
@@ -33,10 +32,6 @@ pub struct InstallReceipt {
 }
 
 impl InstallReceipt {
-    /// Reads optional provenance from an installed package.
-    ///
-    /// # Errors
-    /// Returns malformed receipt or filesystem errors.
     pub fn read(package: &Path) -> Result<Option<Self>, String> {
         match fs::read(package.join(INSTALL_RECEIPT_FILE_NAME)) {
             Ok(bytes) => serde_json::from_slice(&bytes)
@@ -71,9 +66,7 @@ pub(super) fn catalog_lock(root: &Path) -> Result<fs::File, String> {
     Ok(file)
 }
 
-/// Resolves a manifest identity while the caller holds the catalog lock.
-/// Known identities with invalid artifacts can still be removed or repaired;
-/// unknown directories and ambiguous identities must never be claimed by name.
+/// The caller holds the catalog lock; unknown or ambiguous identities are never claimed by name.
 pub(super) fn installed_package_path(root: &Path, id: &str) -> Result<Option<PathBuf>, String> {
     let scan = CatalogScan::scan_locked(root);
     let mut paths = BTreeSet::new();
@@ -117,7 +110,6 @@ pub(super) fn prepare_receipt(
     Ok(())
 }
 
-/// Static admission result. Runtime service availability still depends on the frontend and lifetime.
 #[derive(Debug)]
 pub struct PackageCheck {
     pub package: Package,
@@ -126,10 +118,7 @@ pub struct PackageCheck {
 }
 
 impl PluginRuntime {
-    /// Validates and prelinks a directory without instantiation or activation.
-    ///
-    /// # Errors
-    /// Returns the same admission diagnostics as installation.
+    /// Does not instantiate or activate.
     pub fn check_package(&self, directory: &Path) -> Result<PackageCheck, String> {
         let package = validated_package(directory)?;
         let factory = self.compile(&package).map_err(|e| e.attributed())?;
@@ -141,9 +130,6 @@ impl PluginRuntime {
     }
 
     /// Removes package bytes only; state and user configuration are untouched.
-    ///
-    /// # Errors
-    /// Returns invalid or duplicate identity, missing package, or filesystem errors.
     pub fn remove_package(&self, id: &str, root: &Path) -> Result<(), String> {
         if !valid_plugin_id(id) {
             return Err("invalid plugin ID".into());

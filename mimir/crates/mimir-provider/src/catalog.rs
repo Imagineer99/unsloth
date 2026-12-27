@@ -2,10 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Lifecycle-owned catalog for native and component model-provider factories.
-//!
-//! One admitted inference is pinned to the exact provider generation it resolved.
-//! Catalog mutation never holds a lock while discovering models or invoking a provider.
+//! One inference stays pinned to the provider generation it resolved; no lock is held during discovery or calls.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -26,10 +23,8 @@ use crate::{
     CompletionRequest, CompletionStream, Provider, ProviderCacheHintPolicy, ProviderCapabilities,
 };
 const CLEANUP_SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
-/// Stable model metadata published by one provider generation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelDescriptor {
-    /// Provider-local model identity. Qualified catalog identities are `provider/model`.
     pub id: String,
     pub name: Option<String>,
     pub context_window: Option<u64>,
@@ -38,15 +33,11 @@ pub struct ModelDescriptor {
     pub context_window_measured: bool,
     pub max_output_tokens: Option<u32>,
     pub capabilities: ProviderCapabilities,
-    /// Provider-specific labels for supported reasoning levels.
     pub thinking_level_map: Option<crate::registry::ThinkingLevelMap>,
-    /// Whether requests use a boolean thinking toggle in addition to effort labels.
     pub thinking_toggle: bool,
-    /// Automatic request cache hints safe for this model's exact provider generation.
     pub cache_hints: ProviderCacheHintPolicy,
 }
 
-/// A discoverable model with its stable qualified identity.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogModel {
     pub id: String,
@@ -58,10 +49,7 @@ pub struct CatalogModel {
     pub model: ModelDescriptor,
 }
 
-/// Host-only authority for one provider invocation.
-///
-/// This value is deliberately separate from [`CompletionRequest`], so native HTTP
-/// request serializers cannot accidentally put workspace or session identity on the wire.
+/// Kept out of [`CompletionRequest`] so serializers cannot put workspace or session identity on the wire.
 #[derive(Clone, Debug)]
 pub struct InvocationContext {
     pub workspace: PathBuf,
@@ -73,7 +61,6 @@ pub struct InvocationContext {
     pub cancellation: CancellationToken,
 }
 
-/// Native and guest providers share this one factory boundary.
 #[async_trait]
 pub trait ProviderFactory: std::any::Any + Send + Sync {
     /// Whether existing pins can continue executing on the previous factory.
@@ -81,12 +68,10 @@ pub trait ProviderFactory: std::any::Any + Send + Sync {
         false
     }
 
-    /// Provider label for discovery. The stable ID is used when absent.
     fn display_name(&self) -> Option<&str> {
         None
     }
 
-    /// Refresh the complete provider-local model snapshot.
     async fn discover(&self) -> Result<Vec<ModelDescriptor>>;
 
     /// Start exactly one inference. Implementations must observe context cancellation.
@@ -97,7 +82,6 @@ pub trait ProviderFactory: std::any::Any + Send + Sync {
     ) -> Result<CompletionStream>;
 }
 
-/// Adapts an existing native [`Provider`] without changing its request wire format.
 pub struct NativeProviderFactory {
     models: Vec<(ModelDescriptor, Arc<dyn Provider>)>,
 }
@@ -185,8 +169,7 @@ impl ProviderFactory for NativeProviderFactory {
     }
 }
 
-/// One agent-generation execution snapshot. It does not register an engine or
-/// keep a retired provider admissible; only discovery metadata is pinned.
+/// Does not keep a retired provider admissible; only discovery metadata is pinned.
 #[derive(Clone)]
 pub struct PinnedModel {
     descriptor: CatalogModel,
@@ -201,11 +184,7 @@ impl PinnedModel {
         &self.descriptor
     }
 
-    /// Validate executable lifetime without rejecting metadata-only changes.
-    /// Resolution and inference both fail closed after retirement/replacement.
-    ///
-    /// # Panics
-    /// Panics if the provider snapshot lock is poisoned.
+    /// Metadata-only changes pass; retirement or factory replacement fails closed.
     pub fn validate(&self) -> Result<()> {
         if !self.entry.accepting.load(Ordering::Acquire) {
             return Err(MimirError::Provider(format!(
@@ -227,7 +206,6 @@ impl PinnedModel {
         Ok(())
     }
 
-    /// Execute against the original factory after metadata-only rediscovery.
     pub async fn infer(
         &self,
         request: CompletionRequest,
@@ -375,7 +353,6 @@ impl Drop for Lease {
     }
 }
 
-/// The process/runtime-owned provider catalog used by built-ins and guest contributions.
 #[derive(Clone, Default)]
 pub struct ModelProviderCatalog {
     state: Arc<Mutex<CatalogState>>,
@@ -404,8 +381,7 @@ impl ModelProviderCatalog {
         }
     }
 
-    /// Create a session-scoped catalog that dynamically projects runtime providers
-    /// while keeping native configuration local to this session.
+    /// Runtime providers are projected dynamically; native configuration stays local to this session.
     #[must_use]
     pub fn scoped(parent: Self) -> Self {
         Self {
@@ -415,7 +391,7 @@ impl ModelProviderCatalog {
         }
     }
 
-    /// Register a provider identity. Identity collisions are always rejected.
+    /// Identity collisions are always rejected.
     pub async fn register(
         &self,
         owner: impl Into<String>,
@@ -426,15 +402,7 @@ impl ModelProviderCatalog {
         self.register_models(owner, provider_id, factory, models)
     }
 
-    /// Register a factory with an already discovered model snapshot.
-    ///
-    /// Native composition uses this synchronous boundary because its registry has
-    /// already resolved the complete metadata. Inference is still admitted and
-    /// executed exclusively through this catalog.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the catalog lock was poisoned by another thread.
+    /// Synchronous because the native registry already resolved the metadata; inference is still admitted only here.
     pub fn register_models(
         &self,
         owner: impl Into<String>,
@@ -490,10 +458,6 @@ impl ModelProviderCatalog {
     }
 
     #[must_use]
-    ///
-    /// # Panics
-    ///
-    /// Panics if a catalog or provider snapshot lock was poisoned by another thread.
     pub fn models(&self) -> Vec<CatalogModel> {
         let mut models = self
             .parent
@@ -533,12 +497,7 @@ impl ModelProviderCatalog {
         models
     }
 
-    /// The registration owner, even when its last discovery snapshot is empty.
-    /// Inventory withdrawal must not surrender an externally owned identity to
-    /// a second native engine assembled from same-named settings.
-    ///
-    /// # Panics
-    /// Panics if a provider catalog lock is poisoned.
+    /// Answers even when the last snapshot is empty, so a second native engine cannot claim the identity.
     #[must_use]
     pub fn provider_owner(&self, provider_id: &str) -> Option<String> {
         let owner = self
@@ -555,7 +514,6 @@ impl ModelProviderCatalog {
         })
     }
 
-    /// Resolve the current metadata and exact generation for one qualified model.
     #[must_use]
     pub fn model(&self, qualified_model: &str) -> Option<CatalogModel> {
         self.models()
@@ -563,7 +521,6 @@ impl ModelProviderCatalog {
             .find(|model| model.id == qualified_model)
     }
 
-    /// Resolve and admit the current provider generation, with no fallback.
     pub async fn infer(
         &self,
         qualified_model: &str,
@@ -574,7 +531,6 @@ impl ModelProviderCatalog {
             .await
     }
 
-    /// Resolve and admit only the expected provider generation.
     pub async fn infer_exact(
         &self,
         qualified_model: &str,
@@ -652,12 +608,7 @@ impl ModelProviderCatalog {
         start_inference(entry, lease, factory, model_id, request, context).await
     }
 
-    /// Pin a model's metadata and current factory without registering another
-    /// provider. Rediscovery does not alter this execution generation. Factory
-    /// replacement/retirement invalidates future calls; retirement cancels admitted calls.
-    ///
-    /// # Panics
-    /// Panics if a provider catalog or snapshot lock is poisoned.
+    /// Rediscovery keeps the pin valid; factory replacement or retirement invalidates future calls.
     pub fn pin_model(&self, qualified_model: &str) -> Result<PinnedModel> {
         let (provider_id, _) = split_qualified_model(qualified_model)?;
         let local = self
@@ -693,13 +644,7 @@ impl ModelProviderCatalog {
         })
     }
 
-    /// Refresh all visible provider snapshots, including empty registrations and
-    /// parent scopes, without acquiring or replacing any registration. Discovery
-    /// and validation finish before publication; any error leaves all snapshots
-    /// unchanged. Inferences already admitted retain their exact factory/lease.
-    ///
-    /// # Panics
-    /// Panics if a provider catalog or snapshot lock is poisoned.
+    /// Any discovery or validation error leaves all snapshots unchanged.
     pub async fn refresh_discovery(&self) -> Result<()> {
         let mut entries = Vec::new();
         let mut scope = Some(self);
@@ -887,7 +832,6 @@ impl ModelProviderCatalog {
     }
 }
 
-/// Exact inverse for one catalog contribution.
 pub struct ProviderRegistration {
     catalog: ModelProviderCatalog,
     provider_id: String,
@@ -906,7 +850,6 @@ impl ProviderRegistration {
         self.generation
     }
 
-    /// Atomically replace model metadata after successful discovery and validation.
     /// A failed refresh leaves the prior snapshot visible.
     pub async fn refresh(&self) -> Result<Vec<CatalogModel>> {
         self.catalog
@@ -914,12 +857,7 @@ impl ProviderRegistration {
             .await
     }
 
-    /// Publish callback-provider metadata without replacing its executable
-    /// lifetime. Existing primary pins retain their descriptor and factory.
-    /// Invalid metadata or a retired registration leaves the prior snapshot intact.
-    ///
-    /// # Panics
-    /// Panics if a provider catalog or snapshot lock is poisoned.
+    /// Existing pins keep their descriptor and factory; invalid metadata leaves the prior snapshot intact.
     pub fn replace_models(&self, models: Vec<ModelDescriptor>) -> Result<()> {
         let models = validate_models(models)?;
         let current = self.catalog.exact(&self.provider_id, self.generation)?;
@@ -939,9 +877,7 @@ impl ProviderRegistration {
         Ok(())
     }
 
-    /// Atomically replace a provider's model snapshot and executable factory.
-    /// Already admitted calls finish against the old factory, but subsequent
-    /// inferences (including old-agent continuations) fail closed on stale pins.
+    /// Already admitted calls finish on the old factory; later inferences on stale pins fail closed.
     pub async fn replace_factory(
         &self,
         factory: Arc<dyn ProviderFactory>,

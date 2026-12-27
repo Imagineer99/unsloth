@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Bounded reads of immutable journal cuts: the public transcript, never model context.
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -21,7 +20,6 @@ const MAX_ENTRIES: u32 = 4096;
 const MAX_BYTES: u32 = 4 * 1024 * 1024;
 /// Room for any oversized-entry header, so every page can make progress.
 const MIN_PAGE_BYTES: u32 = 1024;
-/// Follows a bounded model projection shown because the exact output is gone.
 const ARTIFACT_UNAVAILABLE: &str = "Full output unavailable: its saved artifact is missing or unreadable. Showing the bounded model projection.";
 
 pub(super) async fn read(
@@ -91,8 +89,7 @@ pub(super) async fn read(
                 (api::PageEntry::Entry(entry), size)
             };
             if bytes + size > u64::from(selection.max_bytes) {
-                // Only an oversized header can lead a page and not fit; host
-                // entry IDs keep it far below the minimum budget.
+                // Only an oversized header can fail to fit first; host entry IDs keep it far below the minimum budget.
                 if selected.is_empty() {
                     return Err(SessionError::Failed(
                         "an entry header exceeds the page budget".into(),
@@ -240,7 +237,6 @@ impl Write for ContentWriter {
     }
 }
 
-/// Checks the session is open and, for a child journal, that this session owns the child.
 fn ensure_readable(
     controller: &SessionController,
     journal: &api::JournalRef,
@@ -256,7 +252,6 @@ fn ensure_readable(
     Ok(())
 }
 
-/// Reads a cut of this session's own journals: its root, or a child it owns.
 async fn read_cut<T>(
     controller: &SessionController,
     cut: &api::JournalCut,
@@ -285,7 +280,6 @@ async fn read_cut<T>(
     cut
 }
 
-/// Where tool results saved on `journal` keep their raw output artifacts.
 fn artifact_root(controller: &SessionController, journal: &api::JournalRef) -> Option<PathBuf> {
     let root = controller.tool_output_artifact_dir.as_deref()?;
     match journal {
@@ -296,12 +290,7 @@ fn artifact_root(controller: &SessionController, journal: &api::JournalRef) -> O
     }
 }
 
-/// A tool result with no public display list shows its output as the host
-/// restores it for its own transcript: the verified raw artifact, else the
-/// persisted display, else the bounded model projection followed by an
-/// explicit notice. A nonempty display list is already public and stays as
-/// it is; when the content is itself the display, nothing changes. Saved
-/// messages are never modified.
+/// Prefers the verified raw artifact, then the persisted display, then the model projection with a notice.
 fn public_message<'a>(message: &'a Message, artifacts: Option<&Path>) -> Cow<'a, Message> {
     let Message::ToolResult(result) = message else {
         return Cow::Borrowed(message);
@@ -343,8 +332,7 @@ fn ensure_active(controller: &SessionController) -> Result<(), SessionError> {
         .map_err(|_| SessionError::Closed)
 }
 
-/// One public entry. Tool results resolve their output against `artifacts`,
-/// the artifact directory of the journal they were saved on.
+/// `artifacts` is the artifact directory of the journal the entry was saved on.
 pub(super) fn display_entry(
     entry: &SessionDisplayEntry,
     artifacts: Option<&Path>,

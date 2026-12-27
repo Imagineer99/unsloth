@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Semantic session-tree browser projection.
-
 use std::collections::{HashMap, HashSet};
 
 use mimir_types::{ContentBlock, Message, Result, StopReason};
@@ -13,7 +11,6 @@ use super::{
     transcript::SessionTranscript,
 };
 
-/// A selectable semantic point in the persisted session tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionTreeRow {
     pub entry_id: String,
@@ -22,7 +19,6 @@ pub struct SessionTreeRow {
     pub content: SessionTreeRowContent,
 }
 
-/// Semantic content rendered and searched by the session browser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionTreeRowContent {
     User {
@@ -47,7 +43,6 @@ pub enum SessionTreeRowContent {
         text: String,
     },
 }
-/// One invocation represented by a semantic tool row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionTreeToolInvocation {
     pub name: String,
@@ -94,7 +89,6 @@ impl SessionTreeRowContent {
     }
 }
 
-/// Coarse semantic category used for browser filtering and color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionTreeRowKind {
     User,
@@ -106,11 +100,7 @@ pub enum SessionTreeRowKind {
 }
 
 impl SessionTranscript {
-    /// Returns semantic rows in stable persisted/source order.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the target cannot be resolved to a valid active path in the session tree.
+    /// Rows keep the persisted source order.
     pub fn tree_rows(&self, target: &SessionLeafTarget) -> Result<Vec<SessionTreeRow>> {
         let active_path = self.active_path_entries(target)?;
         Ok(tree_rows_from_entries(&self.entries, &active_path))

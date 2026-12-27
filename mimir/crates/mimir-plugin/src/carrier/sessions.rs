@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Session resources carry live attachments across guest callbacks.
-
 use std::sync::Arc;
 
 use wasmtime::component::{Access, Accessor, HasSelf, Resource, StreamReader};
@@ -27,7 +25,6 @@ fn operation(store: &GuestStore, context: &CallContext) -> Result<OperationConte
     Ok(operation)
 }
 
-/// Capture the querying tool's request mode before releasing the store borrow.
 fn executing_mode(
     store: &GuestStore,
     context: &CallContext,
@@ -52,8 +49,7 @@ fn project_executing_mode(
     configuration: &mut wit::Configuration,
     executing: Option<(String, wit::Mode)>,
 ) {
-    // Queued settings remain authoritative for ordinary inspection and other
-    // sessions. Only the querying tool's own session exposes its executing mode.
+    // Only the querying tool's own session exposes its executing mode.
     if let Some((_, mode)) = executing.filter(|(session_id, _)| session_id == id) {
         configuration.mode = mode;
     }
@@ -403,8 +399,7 @@ impl wit::HostSessionWithStore<GuestStore> for HasSelf<GuestStore> {
             operation(store, &context)?;
             let session = session(store, &handle)?;
             let (sender, completed) = tokio::sync::watch::channel(None);
-            // The store retains the actual conditional close through cancellation
-            // of a guest waiter. A refusal/error keeps its resource retry-owned.
+            // The store retains the conditional close even if the guest waiter is cancelled.
             store.track_retirement(async move {
                 let result = session.close_if_quiescent(epoch).await;
                 sender.send_replace(Some(result));
@@ -445,8 +440,7 @@ impl wit::HostSessionWithStore<GuestStore> for HasSelf<GuestStore> {
         let cancel = tokio_util::sync::CancellationToken::new();
         let _cancel_on_drop = cancel.clone().drop_guard();
         let command = session.command(name, tail, cancel.clone());
-        // In-flight callbacks pin only execution, not attachment ownership. Close
-        // must be able to release the last owner and cancel this same command.
+        // Close must be able to release the last owner and cancel this same command.
         drop(session);
         tokio::pin!(command);
         tokio::select! {
@@ -585,8 +579,7 @@ impl wit::HostSessionWithStore<GuestStore> for HasSelf<GuestStore> {
                     else {
                         unreachable!("the entry was open")
                     };
-                    // The store owns release, so a cancelled close still finishes it
-                    // and activation retirement awaits it.
+                    // The store owns release, so a cancelled close still finishes it.
                     store.track_retirement(async move {
                         let result = session.release().await;
                         sender.send_replace(Some(result.clone()));
@@ -633,8 +626,7 @@ impl wit::HostSessionWithStore<GuestStore> for HasSelf<GuestStore> {
             let operation = operation(store, &context)?;
             let (sender, reply) = tokio::sync::oneshot::channel();
             let (claimed, claim) = tokio::sync::oneshot::channel();
-            // Register ownership before admission can spawn work. Driver retirement
-            // drains this same JoinSet after dropping guest callbacks/their replies.
+            // Register ownership before admission can spawn work.
             store.track_retirement(async move {
                 let admission = session.attach_mcp(servers, cancel.clone());
                 tokio::pin!(admission);
@@ -677,8 +669,7 @@ impl wit::HostSessionWithStore<GuestStore> for HasSelf<GuestStore> {
                 .checked_add(1)
                 .ok_or_else(|| SessionError::Failed("MCP identity exhausted".into()))?;
             store.mcp_attachments.insert(rep, attachment);
-            // No await separates publication and acknowledgment. If the hostcall
-            // vanished beforehand, its unclaimed result is closed by the owned task.
+            // If the hostcall vanished before this, the owned task closes the unclaimed result.
             let _ = claimed.send(());
             Ok(Resource::new_own(rep))
         })

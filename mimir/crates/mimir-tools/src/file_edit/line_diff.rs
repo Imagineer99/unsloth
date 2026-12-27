@@ -2,24 +2,19 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! A tolerant match applied as a line diff of `old_string` against
-//! `new_string`, so it never rewrites text the model did not mean to change.
+//! A tolerant match is applied as a line diff so it never rewrites text the model did not mean to change.
 
 use super::matching::fold;
 use super::{Document, Span, lines_of, places};
 
-/// A tolerant match applied as a line diff.
 pub(super) struct AppliedLines {
     pub(super) lines: Vec<String>,
     pub(super) reindented: bool,
 }
 
-/// Why a line-by-line match cannot be applied: a line of `old_string` the
-/// edit changes differs from the file.
 pub(super) struct ChangedLine {
     /// 0-based line of `old_string`.
     index: usize,
-    /// Whether the edit rewrites the line, rather than only removing it.
     rewritten: bool,
 }
 
@@ -45,17 +40,7 @@ impl ChangedLine {
     }
 }
 
-/// Applies the line diff of `old` against `new` to `block`, the file text
-/// `old` matched line for line.
-///
-/// Lines both strings keep are copied from the file. A model may misremember
-/// context, never the lines it changes: lines the diff rewrites must equal
-/// their file lines apart from whitespace at their ends, so no character the
-/// file has there is silently retyped, and lines it only removes must equal
-/// them apart from what [`fold`] ignores. New lines take the file's
-/// indentation when every one of them maps onto it, and keep their own
-/// otherwise; a line rewritten one for one keeps trailing whitespace the
-/// model dropped when it copied the line.
+/// Lines the diff rewrites must equal the file apart from end whitespace, so nothing is silently retyped.
 pub(super) fn apply_lines(block: &str, old: &str, new: &str) -> Result<AppliedLines, ChangedLine> {
     let block_lines = block.split('\n').collect::<Vec<_>>();
     let old_lines = lines_of(old);
@@ -70,7 +55,6 @@ pub(super) fn apply_lines(block: &str, old: &str, new: &str) -> Result<AppliedLi
         "a line-by-line match spans old_string's lines"
     );
     let indents = IndentMap::new(&old_lines, &block_lines);
-    // New lines as given, and as re-indented while every one maps.
     let mut given = Vec::with_capacity(new_lines.len());
     let mut placed = Some(Vec::with_capacity(new_lines.len()));
     let mut reindented = false;
@@ -140,18 +124,12 @@ pub(super) fn apply_lines(block: &str, old: &str, new: &str) -> Result<AppliedLi
     })
 }
 
-/// Leading spaces and tabs.
 fn indent_of(line: &str) -> &str {
     &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
 }
 
-/// How `old_string`'s indentation maps onto the file's, learned from the
-/// lines a tolerant match paired.
 struct IndentMap<'a> {
-    /// Indentation of each `old_string` line and of its file line, when
-    /// both have text.
     lines: Vec<Option<(&'a str, &'a str)>>,
-    /// The distinct pairs among `lines`.
     pairs: Vec<(&'a str, &'a str)>,
 }
 
@@ -174,8 +152,6 @@ impl<'a> IndentMap<'a> {
         Self { lines, pairs }
     }
 
-    /// The file's indentation for a new line indented `indent`, which
-    /// replaces the `old_string` line `paired`, if any.
     fn map(&self, indent: &str, paired: Option<usize>) -> Option<String> {
         if let Some(Some((old, file))) = paired.map(|index| self.lines[index])
             && old == indent
@@ -196,7 +172,6 @@ impl<'a> IndentMap<'a> {
         self.shifted(indent).or_else(|| self.by_levels(indent))
     }
 
-    /// `indent` shifted by the prefix every pair adds or removes.
     fn shifted(&self, indent: &str) -> Option<String> {
         let (old, file) = self.pairs.first()?;
         if let Some(added) = file.strip_prefix(old)
@@ -218,9 +193,7 @@ impl<'a> IndentMap<'a> {
         None
     }
 
-    /// `indent` converted by indentation level, when each side indents in
-    /// one unit (tabs, or a number of spaces) and every pair is the same
-    /// number of levels apart.
+    /// Needs one indent unit per side and every pair the same number of levels apart.
     fn by_levels(&self, indent: &str) -> Option<String> {
         let old_unit = IndentUnit::of(self.pairs.iter().map(|(old, _)| *old))?;
         let file_unit = IndentUnit::of(self.pairs.iter().map(|(_, file)| *file))?;
@@ -241,7 +214,6 @@ impl<'a> IndentMap<'a> {
     }
 }
 
-/// One level of indentation: a tab, or a number of spaces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct IndentUnit {
     ch: char,
@@ -249,7 +221,6 @@ struct IndentUnit {
 }
 
 impl IndentUnit {
-    /// The unit all of `indents` are made of, if they share one.
     fn of<'a>(indents: impl Iterator<Item = &'a str>) -> Option<Self> {
         let mut unit: Option<Self> = None;
         for indent in indents.filter(|indent| !indent.is_empty()) {
@@ -267,7 +238,6 @@ impl IndentUnit {
         unit
     }
 
-    /// How many units `indent` is, if it is made of whole units.
     fn levels(self, indent: &str) -> Option<usize> {
         (indent.chars().all(|ch| ch == self.ch) && indent.len().is_multiple_of(self.width))
             .then(|| indent.len() / self.width)

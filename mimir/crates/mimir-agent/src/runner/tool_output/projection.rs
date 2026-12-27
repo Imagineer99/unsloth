@@ -23,11 +23,9 @@ use crate::{ArtifactFilesystem, ToolExecutionRuntime};
 
 pub(super) const MAX_MODEL_TEXT_CHARS: usize = 20_000;
 const MIN_PRESSURE_READ_BODY_CHARS: usize = 2_000;
-/// Why a model-visible result differs from the exact tool output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OutputReductionKind {
-    /// A hard safety limit produced a transparent head/tail excerpt.
     GenericExcerpt,
 }
 
@@ -38,7 +36,6 @@ impl OutputReductionKind {
     }
 }
 
-/// Provenance for one hard output bound.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutputReduction {
     pub kind: OutputReductionKind,
@@ -74,7 +71,6 @@ impl OutputReduction {
         self.original_bytes.saturating_sub(self.reduced_bytes)
     }
 }
-/// Availability of the rich transcript projection after session restore.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolDisplayAvailability {
@@ -83,14 +79,12 @@ pub enum ToolDisplayAvailability {
     CanonicalMessage,
 }
 
-/// User-facing tool output, independent from the model projection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolDisplayProjection {
     pub text: String,
     pub availability: ToolDisplayAvailability,
 }
 
-/// Complete transient projection for one raw tool execution result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolOutputProjection {
     pub display: ToolDisplayProjection,
@@ -110,7 +104,6 @@ struct PersistedToolOutputProjection {
     retention: ToolRetentionFacts,
 }
 
-/// Source selected while restoring rich transcript output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RestoredToolDisplaySource {
     RawArtifact,
@@ -118,7 +111,6 @@ pub enum RestoredToolDisplaySource {
     ModelProjection,
 }
 
-/// Resolved transcript text plus explicit fallback provenance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RestoredToolDisplay {
     pub text: String,
@@ -152,7 +144,6 @@ impl ToolOutputProjection {
         })
     }
 
-    /// Persists projection metadata without duplicating canonical model content.
     pub fn write_to_details(&self, details: &mut serde_json::Value) {
         if !details.is_object() {
             *details = serde_json::json!({});
@@ -182,7 +173,6 @@ impl ToolOutputProjection {
         }
     }
 
-    /// Resolves rich restored display text, preferring the exact artifact when valid.
     #[must_use]
     pub fn restored_display_text(&self, artifact_root: Option<&Path>) -> RestoredToolDisplay {
         let root = artifact_root.and_then(|path| ContainedDir::open(path, false).ok().flatten());
@@ -306,7 +296,6 @@ pub(in crate::runner) async fn project_tool_output_with_runtime(
         retention,
     }
 }
-/// The tool kept the parts of its output it shows; the whole goes to a file.
 fn shortened_by_tool_projection(
     raw: &str,
     full: &str,
@@ -510,8 +499,6 @@ fn file_heading(line: &str) -> Option<&str> {
         .and_then(|line| line.strip_suffix(" ---"))
 }
 
-/// Where to read on after the rows of a file read that are still shown, and
-/// which of its files are not shown.
 fn read_on_note(shown: &str, cut: &str) -> Option<String> {
     let mut path = None;
     let mut last = None;
@@ -542,7 +529,6 @@ fn read_on_note(shown: &str, cut: &str) -> Option<String> {
     Some(note)
 }
 
-/// An output saved to a file, and the line that names the file.
 fn split_saved_output_hint(text: &str) -> Option<(&str, &str)> {
     let at = text.rfind(SAVED_OUTPUT_HINT)?;
     let (output, hint) = text.split_at(at);
@@ -550,7 +536,7 @@ fn split_saved_output_hint(text: &str) -> Option<(&str, &str)> {
         .then(|| (output.trim_end(), hint))
 }
 
-/// The first and the last lines of an output, as an error is often at its end.
+/// Keeps the last lines as well, as an error is often at the end.
 fn both_ends(output: &str, savings: usize) -> Option<String> {
     const GAP: &str = "[... lines not shown ...]";
     const SMALLEST: usize = 400;
@@ -568,10 +554,7 @@ fn both_ends(output: &str, savings: usize) -> Option<String> {
     Some(format!("{head}\n{GAP}\n{tail}"))
 }
 
-/// Last resort when a request still exceeds the window after checkpointing:
-/// shortens the oldest text tool output to its first lines plus a note, or to
-/// both ends when a file holds the whole output. Only this request changes;
-/// history keeps the full output.
+/// Last resort after checkpointing; changes only this request, history keeps the full output.
 pub(in crate::runner) fn clear_oldest_tool_output_for_pressure(
     messages: &mut [mimir_types::Message],
     required_tokens: u64,
@@ -655,14 +638,11 @@ pub(in crate::runner) fn clear_oldest_tool_output_for_pressure(
     None
 }
 
-/// Stands where the start of a long reply was left out of a request.
 const REPLY_START_NOTE: &str = "[...] ";
 /// The end of a reply that always stays, so the model can go on from it.
 const REPLY_TAIL_BYTES: usize = 1_024;
 
-/// When no tool output is left to shorten: leaves out the start of the oldest
-/// long reply, as after replies cut at the end of a small window. Only this
-/// request changes; history keeps the full reply.
+/// Used when no tool output is left to shorten; changes only this request, history keeps the full reply.
 pub(in crate::runner) fn shorten_oldest_reply_for_pressure(
     messages: &mut [mimir_types::Message],
     required_tokens: u64,
@@ -798,8 +778,7 @@ fn generic_excerpt(content: &str, target: usize) -> String {
     let tail_chars = content_budget.saturating_sub(head_chars);
     let mut head_end = byte_index_after_chars(content, head_chars);
     let mut tail_start = byte_index_after_chars(content, total_chars.saturating_sub(tail_chars));
-    // Cut at line breaks when one is near, so a row such as `12:line` is kept
-    // whole or not at all.
+    // Cut at a nearby line break so a row such as `12:line` is kept whole or not at all.
     if let Some(newline) = content[..head_end].rfind('\n')
         && newline >= head_end / 2
     {
@@ -820,7 +799,6 @@ fn generic_excerpt(content: &str, target: usize) -> String {
     excerpt
 }
 
-/// Keeps the leading complete rows of a file read.
 fn file_read_excerpt(content: &str, target: usize) -> String {
     const NOTICE: &str =
         "[Remaining rows omitted; call read_file with the needed line range to see them.]";
@@ -841,8 +819,7 @@ fn file_read_excerpt(content: &str, target: usize) -> String {
         output.push('\n');
         remaining -= cost;
     }
-    // A prefix keeps every row under its own file header; a detached tail
-    // would show rows under the last header of the head instead.
+    // Keep only a prefix: a detached tail would show rows under the head's last file header.
     output.push_str(NOTICE);
     output
 }

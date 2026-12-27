@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Per-plugin log files. Every plugin diagnostic (guest stdout/stderr and
-//! `call-context.emit-diagnostic`) is appended to `<directory>/<plugin-id>.log`.
 use std::{
     fmt::Write as _,
     fs::{self, OpenOptions},
@@ -14,10 +12,8 @@ use std::{
 
 use crate::FoundationDiagnostic;
 
-/// A full log is renamed to `<plugin-id>.log.1`, replacing the previous one.
 const ROTATE_BYTES: u64 = 8 * 1024 * 1024;
 
-/// The log file of `plugin_id` under a plugin log directory.
 #[must_use]
 pub fn plugin_log_path(directory: &Path, plugin_id: &str) -> PathBuf {
     directory.join(format!("{plugin_id}.log"))
@@ -37,7 +33,7 @@ impl PluginLogs {
         }
     }
 
-    /// Best effort: logging never fails the plugin operation that produced it.
+    /// Best effort: logging never fails the plugin operation.
     pub(crate) fn append(&self, diagnostic: &FoundationDiagnostic) {
         let timestamp = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%.3f");
         let mut text = String::new();

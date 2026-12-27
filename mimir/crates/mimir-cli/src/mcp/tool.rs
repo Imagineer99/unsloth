@@ -601,8 +601,6 @@ fn call_result(
     tool_result
 }
 
-/// Converts one embedded MCP resource into the model text, model-visible image
-/// content when the model supports vision, and redacted display content.
 fn push_embedded_resource(
     resource: ResourceContents,
     model_supports_vision: bool,

@@ -13,7 +13,6 @@ pub(super) struct RuntimePlugins {
     context: mimir_runtime::Context,
     foundation: Arc<mimir_plugin::FoundationHost>,
     loader: super::plugin_reconcile::PluginLoader,
-    /// Present while `mimir::resources` debug logging is enabled.
     resources: Option<resources::ResourceLog>,
 }
 
@@ -64,8 +63,7 @@ impl RuntimeHost {
         }
     }
 
-    /// Launch without creating an otherwise unused conversation. The plugin owns
-    /// framing and EOF; main always awaits the ordinary runtime shutdown path.
+    /// The plugin owns framing and EOF; main always awaits the ordinary runtime shutdown path.
     pub(crate) async fn run_frontend(&self, id: &str) -> Result<()> {
         let cwd = std::env::current_dir()?;
         let interrupt = tokio::signal::ctrl_c();
@@ -99,8 +97,6 @@ impl RuntimeHost {
         }
     }
 
-    /// Mount process plugins once at frontend startup, independently of any
-    /// session they create or which happens to invoke one of their commands.
     pub(crate) async fn start_plugins(&self, cwd: &std::path::Path) -> Result<Vec<String>> {
         self.start_plugins_with_frontend(cwd, None).await
     }
@@ -136,8 +132,7 @@ impl RuntimeHost {
         {
             warnings.push(warning.to_string());
         }
-        // Publish ownership before mounting: cancelled startup still has a
-        // process-owned Context to drain during shutdown.
+        // Publish ownership before mounting: cancelled startup still has a Context to drain during shutdown.
         let foundation = Arc::new(
             mimir_plugin::FoundationHost::for_runtime(
                 self.config_store.agent_dir().join("plugin-state"),
@@ -185,9 +180,7 @@ impl RuntimeHost {
                 mimir_plugin::session_control::SessionControlService(Arc::new(self.clone())),
             )))
             .await?;
-        // Runtime-scoped plugins contribute Agent Runtime profiles into the
-        // process catalog, which sessions inherit when they open. Runs,
-        // observations, and interception only exist inside sessions.
+        // Sessions inherit profiles from the process catalog when they open; runs and interception exist only in sessions.
         let contribute_profile =
             super::agent_adapter::guest_agent_profile_contribution(self.agent_profiles.clone());
         plugins
@@ -268,9 +261,7 @@ impl RuntimeHost {
         outcome
     }
 
-    /// Inspect the shared runtime root against a runtime-lifetime selection.
-    /// None means startup or reconciliation currently prevents observation.
-    /// Never waits behind recovery or acquires a session execution lease.
+    /// None means startup or reconciliation currently prevents observation; never waits behind recovery.
     pub(crate) async fn process_plugin_snapshot(
         &self,
         selection: &super::PluginSelectionPlan,
@@ -307,7 +298,6 @@ impl RuntimeHost {
             .map_err(|error| eyre!("{error}"))
     }
 
-    /// Closes a session and retries resources still retiring within it.
     pub(crate) async fn close_session(&self, host: &mut SessionHost) -> SessionHostShutdownOutcome {
         let mut outcome = Box::pin(host.shutdown()).await;
         if !outcome.completed() {
@@ -324,15 +314,13 @@ impl RuntimeHost {
         let _ = activity.wait_for(|active| *active == 0).await;
     }
 
-    /// Drains sessions owned by plugins before the process runtime exits.
     pub(crate) async fn shutdown(&self) -> Result<()> {
         let _operation = self.plugin_operation.lock().await;
         self.shutdown_locked().await
     }
 
     async fn shutdown_locked(&self) -> Result<()> {
-        // Stop runtime services first: their owned session handles settle before
-        // closing session admission and draining any remaining native owners.
+        // Stop runtime services first: their owned session handles settle before session admission closes.
         let mut errors = Vec::new();
         let plugins = self.process_plugins.lock().await;
         if let Some(plugins) = plugins.as_ref() {

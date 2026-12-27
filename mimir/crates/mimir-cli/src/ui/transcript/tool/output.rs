@@ -8,8 +8,7 @@ use crate::state::ToolCall;
 
 use super::ToolOutputMode;
 
-// Keep previews compact. Full agent responses use the model-delivered bounds;
-// other tool output retains a terminal rendering guardrail.
+// Full agent responses use the model-delivered bounds; other tool output keeps a terminal rendering guardrail.
 pub(super) const PREVIEW_MAX_CHARS: usize = 600;
 const PREVIEW_MAX_LINES: usize = 40;
 const READ_PREVIEW_MAX_CHARS: usize = 2_000;
@@ -64,8 +63,7 @@ fn preview_bounds(kind: ToolDisplayKind) -> (usize, usize) {
 }
 
 fn source_text(tool: &ToolCall, kind: ToolDisplayKind) -> String {
-    // Explicit public content is the tool owner's presentation, not its model report.
-    // Preserve mixed MCP resources as well as plain text; never append model-only data.
+    // Explicit public content is the owner's presentation; never append model-only data.
     if !tool.display_content.is_empty() {
         return tool
             .display_content
@@ -163,7 +161,7 @@ pub(super) fn bounded_text(
         }
     }
 
-    // Preserve genuine final blank rows while `.lines()` consumes one terminator.
+    // `.lines()` drops one terminator; keep a genuine final blank row.
     if !truncated && value.ends_with('\n') {
         content.push('\n');
     }

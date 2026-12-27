@@ -24,9 +24,7 @@ const TRACE_ENV: &str = "MIMIR_AGENT_TRACE";
 const HOST_LOG_ENV: &str = "MIMIR_LOG";
 const HOST_LOG_ROTATE_BYTES: u64 = 8 * 1024 * 1024;
 
-/// Route host `tracing` events to `<agent_dir>/logs/mimir.log` at the level
-/// named by `MIMIR_LOG` (`off`, `error`, `warn`, `info` (default), `debug`,
-/// `trace`). Best effort: a missing log never stops Mimir.
+/// Best effort: a missing log never stops Mimir.
 pub(crate) fn install_host_log(agent_dir: &std::path::Path) {
     let level = std::env::var(HOST_LOG_ENV)
         .ok()
@@ -45,8 +43,7 @@ pub(crate) fn install_host_log(agent_dir: &std::path::Path) {
     else {
         return;
     };
-    // Mimir's crates log at `level`; dependencies (wasmtime, hyper, ...) only
-    // their warnings, so debug and trace stay readable.
+    // Dependencies log at most warnings, so debug and trace stay readable.
     let filter = tracing_subscriber::filter::Targets::new()
         .with_target("mimir", level)
         .with_default(level.min(tracing::level_filters::LevelFilter::WARN));

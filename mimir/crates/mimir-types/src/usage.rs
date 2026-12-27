@@ -2,17 +2,12 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Token usage and provider usage accounting.
-
 mod cache_telemetry;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Canonical provider usage for one completed model request.
-///
-/// `input_tokens` is the complete assembled prompt, including cached input.
-/// `output_tokens` excludes reasoning so each output token is represented once.
+/// `input_tokens` includes cached input; `output_tokens` excludes reasoning.
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct Usage {
     pub input_tokens: u64,
@@ -25,23 +20,18 @@ pub struct Usage {
     pub cache_write_tokens: u64,
     #[serde(default)]
     pub total_tokens: u64,
-    /// Provider usage metadata retained for diagnostics and telemetry availability.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub provider_usage: Value,
 }
 
 impl Usage {
-    /// Whether cache reads were reported, including an explicit zero.
-    /// Older persisted records retain explicit zeroes in provider metadata.
-    /// A raw positive count with a zero canonical count was not normalized by
-    /// its writer; treat it as unknown rather than claiming a measured miss.
+    /// A raw positive count with a zero canonical count is treated as unknown.
     #[must_use]
     pub fn cache_read_reported(&self) -> bool {
         self.cache_read_tokens > 0 || cache_telemetry::from_value(&self.provider_usage)
     }
 
-    /// Tests cache telemetry in validated, borrowed provider JSON without allocating
-    /// the provider's diagnostic payload. Uses the same policy as `cache_read_reported`.
+    /// Same policy as `cache_read_reported`, without allocating the provider's diagnostic payload.
     #[must_use]
     pub fn cache_read_reported_from_json(
         cache_read_tokens: u64,
@@ -86,7 +76,7 @@ impl Usage {
             );
             self.provider_usage = Value::Object(providers);
         }
-        // Preserve reported zeroes even when later stream snapshots omit usage.
+        // Keep reported zeroes when later snapshots omit usage.
         if cache_read_reported {
             if !self.provider_usage.is_object() {
                 self.provider_usage = Value::Object(serde_json::Map::default());

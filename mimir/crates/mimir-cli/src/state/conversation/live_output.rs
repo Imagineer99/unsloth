@@ -15,9 +15,7 @@ pub(crate) const SHOWN_MAX_LINES: usize = 2_000;
 const HEADER_LINES: usize = 2;
 const HEADER_CHARS: usize = 1_000;
 
-/// The part of a saved output that can ever be shown. The file holds the rest,
-/// which would stay in memory for the whole session. With terminal sequences the
-/// text is kept whole, as they are taken out before it is measured.
+/// The part of a saved output that can be shown, or all of it with terminal sequences: those go before it is measured.
 pub(super) fn shown_part(text: String) -> String {
     let mut chars = 0_usize;
     let mut lines = 0_usize;

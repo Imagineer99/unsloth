@@ -48,7 +48,6 @@ struct DiscoveredNativeSkill {
 }
 
 impl NativePromptContext {
-    /// Compare disk candidates with the bodies actually retained by this owner.
     pub(crate) fn pending_skill_names(
         &self,
         cwd: &Path,
@@ -94,8 +93,7 @@ impl NativePromptContext {
         self.refresh_policy(store, &session.cwd, trusted)
     }
 
-    /// Apply only selection policy at the caller's quiescent configuration boundary.
-    /// Existing snapshots retain their skills and exact generations.
+    /// Call at a quiescent configuration boundary; existing snapshots keep their skills.
     fn refresh_policy(
         &self,
         store: &ConfigStore,
@@ -304,8 +302,7 @@ async fn read_skill_document(
         .map_err(|error| format!("Failed to read skill doc: {error}"))
 }
 
-/// A skill people can pick. `meta` keeps the canonical identity a selection
-/// submits; `label` is the catalog's short name, the one the model sees.
+/// `meta` keeps the canonical identity a selection submits; `label` is the name the model sees.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SkillChoice {
     pub(crate) meta: mimir_tools::skills::SkillMeta,

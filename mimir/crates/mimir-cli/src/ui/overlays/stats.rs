@@ -38,8 +38,7 @@ fn cache_hit_label(cache: mimir_memory::CacheTotals) -> String {
     }
 }
 
-/// Input not read from cache per conversation turn, averaged over the turns
-/// that reported cache telemetry: the per-request cost the ratio hides.
+/// Averaged over the turns that reported cache telemetry.
 fn uncached_per_turn_label(cache: mimir_memory::CacheTotals) -> String {
     if cache.requests > 0 && cache.cache_read_reported_requests == 0 {
         return "Unknown".to_string();
@@ -163,7 +162,6 @@ fn navigation_line(stats: &StatsOverlay, width: u16) -> Line<'static> {
         ["All", "Session", "Week", "Month"],
         ["A", "D", "W", "M"],
     ];
-    // Padded labels one column apart, as the tab strip lays them out.
     let natural = |labels: &[&str]| {
         labels
             .iter()
@@ -176,8 +174,7 @@ fn navigation_line(stats: &StatsOverlay, width: u16) -> Line<'static> {
         .iter()
         .find(|periods| natural(&PAGES) + 1 + natural(periods.as_slice()) <= available)
         .unwrap_or(&PERIODS[2]);
-    // When even the shortest periods leave too little room, the page tabs
-    // scroll instead, so every period stays visible.
+    // When space is short the page tabs scroll, so every period stays visible.
     let periods_width = u16::try_from(natural(periods))
         .unwrap_or(u16::MAX)
         .min(width);

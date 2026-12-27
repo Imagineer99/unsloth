@@ -19,11 +19,7 @@ pub(super) fn guest_agent_brief(
     .normalize()
 }
 
-/// Profile-contribution adapter shared by the session and process mounts.
-///
-/// Each scope owns an `AgentProfileCatalog`; contributions stay owned by the
-/// guest (plugin, activation) identity, stay hidden until the activation's
-/// publication gate settles, and retire with exactly the admitted generation.
+/// Contributions stay hidden until the activation's publication gate settles.
 pub(super) fn guest_agent_profile_contribution(
     catalog: mimir_agent::profiles::AgentProfileCatalog,
 ) -> impl Fn(

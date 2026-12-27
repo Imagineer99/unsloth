@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! `update_status` tool: structured task status management.
-
 use crate::{
     PermissionLevel, Tool, ToolContext, ToolContract, ToolPresentation, ToolResult,
     ToolRuntimeState,
@@ -18,7 +16,6 @@ pub const STATUS_SNAPSHOT_DETAILS_KEY: &str = "status_snapshot";
 
 const STATUS_BOUNDARY_DETAILS_KEY: &str = "status_boundary";
 
-/// One model-supplied status item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StatusItem {
@@ -29,7 +26,6 @@ pub struct StatusItem {
     pub blocked_by: Vec<usize>,
 }
 
-/// Status item state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StatusItemStatus {
@@ -42,14 +38,12 @@ pub enum StatusItemStatus {
 }
 
 impl StatusItemStatus {
-    /// Returns whether no further work is expected for this item.
     #[must_use]
     pub const fn is_terminal(self) -> bool {
         matches!(self, Self::Completed | Self::Cancelled | Self::Failed)
     }
 }
 
-/// Complete status snapshot stored for a session.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StatusSnapshot {
@@ -60,13 +54,11 @@ pub struct StatusSnapshot {
     pub next_step: Option<String>,
 }
 
-/// Get the current status snapshot.
 #[must_use]
 pub fn get_status(state: &ToolRuntimeState) -> Option<StatusSnapshot> {
     state.get_status_update()
 }
 
-/// Clear the current status snapshot.
 pub fn clear_status(state: &ToolRuntimeState) {
     state.clear_status_update();
 }
@@ -93,7 +85,6 @@ pub fn attach_status_snapshot(message: &mut Message, snapshot: &StatusSnapshot) 
     user.details[STATUS_SNAPSHOT_DETAILS_KEY] = serde_json::json!(snapshot);
 }
 
-/// Rebuild the latest status snapshot from session messages.
 #[must_use]
 pub fn latest_status_from_messages(messages: &[Message]) -> Option<StatusSnapshot> {
     let mut latest = None;
@@ -126,11 +117,7 @@ pub fn latest_status_from_messages(messages: &[Message]) -> Option<StatusSnapsho
     latest
 }
 
-/// The snapshot reported by the latest successful `update_status` result in
-/// `messages`: the status the model can read from its own tool round. Unlike
-/// [`latest_status_from_messages`], which rebuilds the session's current
-/// status (host seeds and resets included), this answers whether a request
-/// already shows the model its status, so the runtime section can omit it.
+/// Unlike [`latest_status_from_messages`], ignores host seeds and resets: only what the model can read.
 #[must_use]
 pub fn latest_reported_status(messages: &[Message]) -> Option<StatusSnapshot> {
     messages
@@ -233,10 +220,7 @@ impl Tool for StatusUpdateTool {
     }
 }
 
-/// Parses, normalizes, and validates one complete model-supplied status snapshot.
-///
-/// Frontends use the same boundary as the tool so an invalid update is never
-/// presented as accepted before execution reports its error.
+/// Frontends must validate here too, so an invalid update is never presented as accepted.
 pub fn validated_snapshot(input: Value) -> std::result::Result<StatusSnapshot, String> {
     let mut snapshot = serde_json::from_value::<StatusSnapshot>(input)
         .map_err(|error| format!("Invalid input: {error}"))?;

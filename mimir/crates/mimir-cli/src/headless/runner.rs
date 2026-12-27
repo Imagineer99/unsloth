@@ -49,8 +49,7 @@ pub(crate) async fn run(runtime: RuntimeHost, args: RunArgs) -> Result<()> {
     session_config.trace.dir.clone_from(&args.trace_dir);
 
     let deadline_session = session_config.clone();
-    // Poll this before opening a host, and retain it through close_session so
-    // Ctrl+C never bypasses owned-resource cleanup with the OS default action.
+    // Poll before opening a host and keep through close_session, so Ctrl+C never skips cleanup.
     let interrupt = async {
         #[cfg(windows)]
         {
@@ -145,8 +144,7 @@ pub(crate) async fn run(runtime: RuntimeHost, args: RunArgs) -> Result<()> {
         &mut interrupted,
     )
     .await;
-    // A display-only command can succeed after the monitor consumed Ctrl+C.
-    // Do not poll that completed future again or wait for another interruption.
+    // The monitor may have consumed Ctrl+C: never poll that completed future again.
     if result.is_ok() && !interrupted {
         tokio::select! {
             biased;
@@ -246,8 +244,7 @@ async fn run_prepared_headless(
         _ => {}
     }
     if args.output != OutputFormat::Text {
-        // The outer request includes every integration attempt, including an
-        // error before a later RunEvent::Complete can be emitted.
+        // The outer request includes errors raised before a later RunEvent::Complete can be emitted.
         state.refresh_primary_result();
     }
     let mut summary = summary_record(&session, output.mode, &connection, &state);
@@ -264,9 +261,7 @@ async fn run_prepared_headless(
         summary["interaction"] =
             json!({ "kind": kind, "question": question, "command": "/goal resume" });
     }
-    // Native completion retains admission through presentation. Submitted
-    // completion retains the exact controller and records its own receipt result
-    // without holding up other session-owned work.
+    // Native completion holds admission through presentation; submitted completion does not block other work.
     let trace = completed.record_run_finished(&summary).await;
     if let Err(error) = &trace {
         summary["cleanup_error"] = Value::String(error.to_string());
@@ -430,9 +425,7 @@ async fn read_prompt(source: &PromptSource) -> Result<String> {
     let prompt = match source {
         PromptSource::Text(prompt) => prompt.clone(),
         PromptSource::Stdin => {
-            // Tokio's stdin uses an uncancellable blocking-pool read, which
-            // prevents runtime shutdown after Ctrl+C on an open pipe. This sole
-            // input thread owns no session resources and does not hold Tokio open.
+            // Tokio's stdin read is uncancellable and would block runtime shutdown after Ctrl+C on an open pipe.
             let (send, receive) = tokio::sync::oneshot::channel();
             std::thread::Builder::new()
                 .name("headless-stdin".into())

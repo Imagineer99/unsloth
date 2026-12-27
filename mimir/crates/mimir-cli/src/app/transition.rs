@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Frontend-owned loading tasks. Runtime operations retain their existing ownership.
 use std::{
     future::Future,
     sync::{
@@ -43,7 +42,6 @@ pub(super) struct PendingTransition {
 pub(crate) enum TransitionResult {
     Configured {
         message: String,
-        /// Diagnostics for the warnings store, kept out of `message`.
         warnings: Vec<String>,
         model: bool,
         feedback: bool,
@@ -215,7 +213,6 @@ impl App {
             .map(|intent| intent.label.as_str())
     }
 
-    /// Starts the single pending transition and returns its identity.
     pub(super) fn start_transition(
         &mut self,
         operation: impl Future<Output = Result<TransitionResult, String>> + Send + 'static,
@@ -235,8 +232,7 @@ impl App {
     ) -> PendingTransition {
         let id = self.next_background_request_id();
         let sender = self.events.sender();
-        // The loading task owns accepted management work until it settles;
-        // rendering stays responsive and old-session teardown cannot race it.
+        // The loading task owns accepted management work until it settles, so old-session teardown cannot race it.
         let extension_tasks = std::mem::take(&mut self.extension_tasks);
         let stream_cancellations = std::mem::take(&mut self.stream_cancellation_tasks);
         let task = tokio::spawn(async move {
@@ -277,8 +273,7 @@ impl App {
         });
     }
 
-    /// Configures the session first, then saves the global default. A failed save keeps the
-    /// active connection and is reported, never rolled back.
+    /// A failed save of the global default keeps the active connection and is reported, never rolled back.
     pub(super) fn connect_in_background(
         &mut self,
         connection: Option<Connection>,
@@ -429,14 +424,11 @@ impl App {
         self.pending_session_open = Some(pending);
     }
 
-    /// Whether the open model picker is waiting on transition `id`. Late results for a picker
-    /// the user already closed never reopen it.
+    /// Late results for a picker the user already closed never reopen it.
     fn model_picker_waits_on(&self, id: u64) -> bool {
         matches!(&self.state.view.overlay, Overlay::Model(model) if model.is_pending(id))
     }
 
-    /// A model picker waiting on transition `id` returns to browsing with the failure, keeping
-    /// its query and highlight; any other failure is reported in the transcript.
     fn report_transition_failure(&mut self, id: u64, error: &str) {
         match &mut self.state.view.overlay {
             Overlay::Model(model) if model.is_pending(id) => {
@@ -538,8 +530,7 @@ impl App {
             {
                 discard_unused_session(&memory, &id).await;
             }
-            // The retired session's history is freed by now, often after the new
-            // session's first frame already trimmed.
+            // The retired session's history is freed by now, often after the new session's first frame already trimmed.
             super::release_freed_heap();
             if let Err(error) = &result {
                 let _ = sender.send(Event::App(AppEvent::SessionCleanupFailed(error.clone())));
@@ -774,8 +765,7 @@ impl App {
     }
 }
 
-/// Drops a session nobody wrote to, with its lock files; the store keeps the
-/// lock files of a deleted session, but nothing will ever open this one again.
+/// The store keeps a deleted session's lock files, but nothing will ever open this one again.
 async fn discard_unused_session(memory: &mimir_memory::JsonlSessionStore, session_id: &str) {
     let unused = memory
         .session_info(session_id)

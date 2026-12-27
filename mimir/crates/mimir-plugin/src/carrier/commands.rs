@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Owned Human Command registrations.
-
 use super::{
     Arc, AtomicBool, Future, GuestHumanCommandCallback, GuestInterceptor, GuestStore, Pin,
     Resource, ServiceKey, human_commands,
@@ -76,8 +74,7 @@ impl GuestStore {
                 &activation.recovery_ledger,
                 Some("command registration has no recovery"),
             )?;
-        // Starting recovery removes admission synchronously. The owned task
-        // drives its drain even if the guest cancels a close wait or drops it.
+        // The owned task drives the drain even if the guest cancels or drops its close wait.
         if started {
             self.track_retirement(completion.clone());
         }
@@ -147,7 +144,6 @@ impl human_commands::HostRegistrationWithStore<GuestStore>
     }
 }
 
-/// Session service through which guests contribute Human Commands.
 pub const HUMAN_COMMANDS_SERVICE: ServiceKey<HumanCommandsService> =
     ServiceKey::new("mimir.human-commands");
 
@@ -156,7 +152,6 @@ pub use human_commands::{
     Descriptor as HumanCommandDescriptor,
 };
 
-/// Host-assigned identity and authority for one accepted command callback.
 #[derive(Clone, Debug)]
 pub struct HumanCommandInvocation {
     pub id: Arc<str>,

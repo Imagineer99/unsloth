@@ -2,9 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! `mimir plugin new` scaffolds a plugin project; `mimir plugin dev` builds,
-//! installs and rebuilds it on every change. Running sessions reload installed
-//! plugins at their next idle moment, so an edit shows up between turns.
+//! Running sessions reload installed plugins at their next idle moment, so an edit shows up between turns.
 
 use std::{
     path::{Path, PathBuf},
@@ -185,8 +183,7 @@ async fn build_and_install(
     Ok(package.id)
 }
 
-/// Cargo's own report of the component it built for this directory's package,
-/// so workspaces with several plugins and renamed crates resolve correctly.
+/// Uses Cargo's own report so workspaces with several plugins and renamed crates resolve correctly.
 async fn build(directory: &Path, locked: bool) -> Result<PathBuf> {
     let mut command = tokio::process::Command::new("cargo");
     command.args([
@@ -214,7 +211,6 @@ async fn build(directory: &Path, locked: bool) -> Result<PathBuf> {
         .ok_or_else(|| eyre!("{} built no cdylib component", manifest.display()))
 }
 
-/// The `.wasm` among the compiler artifacts of the package at `manifest`.
 fn component_artifact(messages: &str, manifest: &Path) -> Option<PathBuf> {
     messages
         .lines()
@@ -243,7 +239,6 @@ fn target_installed(directory: &Path) -> bool {
         })
 }
 
-/// A Cargo package name: lowercase words joined by `-`, not starting with a digit.
 fn slug(name: &str) -> String {
     let slug = name
         .chars()

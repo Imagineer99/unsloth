@@ -5,7 +5,6 @@
 use mimir_agent::{HistoryCheckpointEvent, HistoryCheckpointPhase};
 use mimir_memory::{SessionCompactionDisplay, SessionCompactionTrigger, SessionProjectionSnapshot};
 
-/// User-visible state for a history checkpoint.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HistoryCheckpointNotice {
     pub checkpoint_id: Option<String>,

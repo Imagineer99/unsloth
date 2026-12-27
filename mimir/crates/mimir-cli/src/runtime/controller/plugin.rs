@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Plugin access to the same owned sessions and prompt driver used by frontends.
-
 mod children;
 mod context;
 mod entries;
@@ -75,7 +73,6 @@ pub(super) fn selected_skill_from_selection(
     ))
 }
 
-/// One adapter for explicitly owned and non-owning live session access.
 pub(crate) enum SessionAccess {
     Owned(OwnedAccess),
     Ambient(std::sync::Weak<super::SessionController>),
@@ -371,9 +368,7 @@ impl PluginSession for SessionAccess {
         }))
         .map_err(|_| SessionError::Invalid("invalid session MCP declarations".into()))?;
         let _cancel_on_drop = cancel.clone().drop_guard();
-        // Keep the admission transaction owned through rollback, even when a
-        // guest callback is cancelled. Cancellation stops connection attempts;
-        // the task then drains staged connections before releasing the session.
+        // Spawned so a cancelled guest callback cannot interrupt rollback before staged connections drain.
         tokio::spawn(async move {
             let grant = mcp::McpGrant::new(owner);
             match controller
@@ -720,8 +715,7 @@ impl PluginSession for SessionAccess {
         plugin_name: &str,
         notice: api::Notice,
     ) -> Result<(), SessionError> {
-        // After `controller()`, only the notice itself (its fields or its
-        // plugin's undelivered-key limit) can be rejected.
+        // After `controller()`, only the notice itself (fields or its plugin's undelivered-key limit) can be rejected.
         self.controller()?
             .notify(
                 plugin,
@@ -817,10 +811,7 @@ impl PluginSession for SessionAccess {
     }
 }
 
-/// Public answer metadata comes from the native waiter's retained correlation
-/// and structured response, not the tool's final success status. A later listener
-/// failure or Stop can mark the result as an error without undoing acceptance.
-/// Never expose private details.
+/// Ignore final tool status: a later failure or Stop does not undo acceptance. Never expose private details.
 pub(super) fn accepted_answer(
     name: &str,
     details: &serde_json::Value,
@@ -868,7 +859,6 @@ fn validate_submission_key(key: &str) -> Result<(), SessionError> {
     }
 }
 
-/// Host-confirmed control metadata plus live admission state.
 pub(super) fn view_state(
     controller: &super::SessionController,
     projection: &mimir_memory::SessionControlSnapshot,
@@ -1429,8 +1419,6 @@ impl SessionControl for RuntimeHost {
 }
 
 impl RuntimeHost {
-    /// Catalog and executable opens share native directory admission and exactly
-    /// one effective configuration/trust resolver before loading project resources.
     async fn plugin_session_config(
         &self,
         cwd: PathBuf,
@@ -1439,9 +1427,7 @@ impl RuntimeHost {
         summary: SummaryDefault,
     ) -> Result<SessionConfig, SessionError> {
         let directory = session_directory(cwd.clone()).await?;
-        // Saved headers already contain the canonical folder identity. A path
-        // replaced by a symlink must not retarget that saved session, including
-        // live reuse, or load the replacement folder's trusted resources.
+        // A saved folder replaced by a symlink must not retarget the session or load that folder's trusted resources.
         if restore && directory != cwd {
             return Err(SessionError::Invalid(
                 "saved session working directory resolves to a different folder".into(),
@@ -1469,9 +1455,7 @@ impl RuntimeHost {
         Ok(config)
     }
 
-    /// Resolve an initial selection without ambient access to native credentials.
-    /// Setup registrations survive until assembly owns the replacement catalog;
-    /// they admit no inference or model protection.
+    /// The returned registrations must survive until assembly owns the replacement catalog.
     async fn plugin_initial_connection(
         &self,
         config: &mut SessionConfig,
@@ -1539,8 +1523,7 @@ impl RuntimeHost {
                 config.thinking_effort = reasoning;
             }
             let (connection, _selection_registrations) = if restore {
-                // The journal's exact saved selection is resolved under the
-                // execution lease by open_controller, not today's default.
+                // `open_controller` resolves the journal's saved selection under the execution lease.
                 (None, Vec::new())
             } else {
                 self.plugin_initial_connection(&mut config).await?
@@ -1563,10 +1546,7 @@ impl RuntimeHost {
                 settings: config.clone(),
                 selected: config::EffectiveConfig {
                     preserve_thinking: None,
-                    // Resolve the implicit selection through select_model below
-                    // so its reasoning begins at the native model default, not
-                    // an unsupported global effort. Explicit changes still pass
-                    // strict validation before opening or restoring the session.
+                    // Left unset so `select_model` below starts reasoning at the model's native default.
                     provider: None,
                     model: None,
                     reasoning: config.thinking_effort,
@@ -1613,8 +1593,7 @@ async fn session_cwd(cwd: PathBuf) -> Result<PathBuf, SessionError> {
         .map_err(|error| SessionError::Failed(format!("folder lookup failed: {error}")))
 }
 
-/// Native OS access, not a frontend allowlist or project-trust grant, decides
-/// whether a folder can be used. Listings alone may retain removed folders.
+/// Native OS access, not a frontend allowlist or project trust, decides whether a folder can be used.
 async fn session_directory(cwd: PathBuf) -> Result<PathBuf, SessionError> {
     tokio::task::spawn_blocking(move || {
         let invalid = |error: std::io::Error| {
@@ -1630,9 +1609,7 @@ async fn session_directory(cwd: PathBuf) -> Result<PathBuf, SessionError> {
                 cwd.display()
             )));
         }
-        // Opening an iterator checks directory read access without reading any
-        // project files. Looking up `.` requires search access to the directory
-        // itself on Unix, which metadata of the directory alone does not prove.
+        // Looking up `.` proves search access on Unix, which metadata of the directory alone does not.
         let _reader = std::fs::read_dir(&canonical).map_err(invalid)?;
         std::fs::metadata(canonical.join(".")).map_err(invalid)?;
         Ok(mimir_memory::session_cwd(&canonical))
@@ -1641,8 +1618,7 @@ async fn session_directory(cwd: PathBuf) -> Result<PathBuf, SessionError> {
     .map_err(|error| SessionError::Failed(format!("folder lookup failed: {error}")))?
 }
 
-/// A closed session already failed `controller()`, so an invalid state is a
-/// run or an opening that blocks the request.
+/// A closed session already failed `controller()`, so an invalid state means a blocking run or opening.
 fn configuration_error(error: crate::runtime::config::ConfigurationError) -> SessionError {
     use crate::runtime::config::ConfigurationError as Error;
     match error {

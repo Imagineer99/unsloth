@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Actual production `ShellTool` under abrupt OS-owner loss, without a model/provider.
 use super::ShellTool;
 use crate::{Tool, ToolContext, ToolRuntimeState};
 use nix::libc;
@@ -15,8 +14,7 @@ use std::{
 const HELPER: &str = "shell::owner_loss_tests::owner_loss_helper";
 const ROOT_ENV: &str = "MIMIR_OWNER_LOSS_FIXTURE";
 
-// The subreaper flag is process-wide. A concurrent fixture restoring it can
-// orphan another fixture's stopped group, which Linux resumes with SIGCONT.
+// The subreaper flag is process-wide: a concurrent fixture restoring it can orphan another's stopped group.
 static SUBREAPER_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 #[test]
@@ -129,10 +127,8 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = self.owner.kill();
         let _ = self.owner.wait();
-        // Only exact process identities captured from this tool's private group are signalled.
         for original in &self.identities {
-            // Open before revalidating identity, then signal the stable handle:
-            // /proc validation followed by kill(pid) can race with PID reuse.
+            // Open the pidfd before revalidating identity: kill(pid) can race with PID reuse.
             unsafe {
                 let fd = libc::syscall(libc::SYS_pidfd_open, original.pid, 0);
                 if let Ok(fd) = libc::c_int::try_from(fd)
@@ -495,15 +491,11 @@ fn review_cancellation_retires_shell_after_actual_thirty_second_yield() {
     assert!(running(&unrelated));
 }
 
-/// A leader still running when its lifetime expires is a genuine timeout,
-/// even while its guardian is stopped.
 #[test]
 fn review2_stopped_guardian_cannot_outlive_total_timeout() {
     stopped_guardian_retires_within_bound(2, false, "terminated timedOut=true");
 }
 
-/// Retirement after leader exit is bounded, not stretched to the command
-/// lifetime, and forcing that cleanup keeps the leader's successful result.
 #[test]
 fn stopped_guardian_retirement_is_bounded_under_long_command_lifetime() {
     stopped_guardian_retires_within_bound(86_400, true, "completed timedOut=false");

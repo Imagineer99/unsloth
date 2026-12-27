@@ -9,7 +9,6 @@ use mimir_types::PlanProposal;
 use super::frontmatter::normalize_markdown;
 use super::{PlanArtifactSnapshot, PlanDocument, PlanStore};
 
-/// The Markdown of a minimal proposed plan titled `name`.
 pub(crate) fn plan_markdown(name: &str) -> String {
     format!(
         "# {name}\n\n## Requirements\n\nShip the requested behavior.\n\n## Delivery Plan\n\n### 1. Verify\n\nImplement and run focused tests.\n"
@@ -20,7 +19,6 @@ pub(crate) fn proposal(name: &str) -> PlanProposal {
     PlanProposal::from_markdown(&plan_markdown(name)).unwrap()
 }
 
-/// Renders a structured plan as the Markdown a model would propose.
 pub(crate) fn markdown_for(plan: &PlanProposal) -> String {
     let mut markdown = format!("# {}\n", plan.name);
     for tab in &plan.tabs {
@@ -41,7 +39,6 @@ pub(crate) fn markdown_for(plan: &PlanProposal) -> String {
     markdown
 }
 
-/// The event the agent emits for a proposed plan.
 pub(crate) fn proposed(
     id: impl Into<String>,
     session_id: impl Into<String>,

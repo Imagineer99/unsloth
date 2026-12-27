@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Shared OpenAI Responses request conversion.
-
 use crate::multimodal::{responses_tool_result_output, responses_user_message_item};
 use crate::tool_args::tool_arguments_json;
 use crate::tool_names::ProviderToolNameMapper;
@@ -33,9 +31,7 @@ pub(crate) fn input_items(
     } else {
         "system"
     };
-    // Host updates later in the conversation use the developer channel where
-    // the model has one and user text otherwise, never a mid-conversation
-    // `system` item.
+    // Never send a mid-conversation `system` item; use user text without a developer channel.
     let update_role = if conversion.developer_role {
         "developer"
     } else {

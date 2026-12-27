@@ -11,7 +11,6 @@ use std::cell::Cell;
 
 use mimir_plugin_sdk::{BusProvider, CallContext, Plugin, serde_json::Value};
 
-/// Provides `counter`: `add(n)` returns the running total.
 struct Counter {
     total: Cell<u64>,
 }

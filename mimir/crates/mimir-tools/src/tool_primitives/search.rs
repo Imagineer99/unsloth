@@ -2,14 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! In-process file search shared by grep and glob.
-//!
-//! Both walk with one policy: `.gitignore`, `.ignore`, and git excludes are
-//! respected unless `include_ignored` is set, hidden files are included,
-//! `.git` is always skipped, and directory symlinks are not followed.
-//! Walks are sorted, bounded, and stop at the next file once
-//! the caller's cancellation token fires. Grep numbers lines exactly as
-//! `read_file` does.
+//! Grep and glob share one walk policy; grep numbers lines exactly as `read_file` does.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -17,16 +10,12 @@ use tokio_util::sync::CancellationToken;
 
 use crate::text::split_file_text;
 
-/// Largest file content search reads.
 const MAX_SEARCH_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Matches counted before a search stops early and reports a lower bound.
 const MAX_COUNTED_MATCHES: usize = 100_000;
 
-/// Paths a glob collects before it stops early and reports a lower bound.
 const MAX_GLOB_PATHS: usize = 100_000;
 
-/// One matching line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchMatch {
     pub file: PathBuf,
@@ -34,26 +23,20 @@ pub struct SearchMatch {
     pub line_content: String,
 }
 
-/// A content search request.
 #[derive(Debug, Clone)]
 pub struct GrepRequest {
     pub pattern: String,
     /// `None` selects smart case: insensitive unless the pattern has an uppercase letter.
     pub case_sensitive: Option<bool>,
-    /// Empty or whitespace-only filters mean no file filter.
     pub glob: Option<String>,
-    /// Include files excluded by ignore files and git excludes.
     pub include_ignored: bool,
-    /// Matches kept with their line content; the rest are only counted.
+    /// Matches kept with line content; the rest are only counted.
     pub keep: usize,
 }
 
-/// Result of a content search.
 #[derive(Debug, Clone, Default)]
 pub struct GrepMatches {
-    /// First `keep` matches in path and line order.
     pub matches: Vec<SearchMatch>,
-    /// Match count per file, in path order.
     pub per_file: Vec<(PathBuf, usize)>,
     pub total: usize,
     pub files_searched: usize,
@@ -65,7 +48,6 @@ pub struct GrepMatches {
     pub case_sensitive: bool,
 }
 
-/// Candidate paths a search could not read as text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Skipped {
     pub binary: usize,
@@ -96,17 +78,13 @@ impl std::fmt::Display for Skipped {
     }
 }
 
-/// Result of a path search.
 #[derive(Debug, Clone, Default)]
 pub struct GlobMatches {
     pub paths: Vec<PathBuf>,
-    /// Directories and files the walk could not read.
     pub unreadable: usize,
-    /// The search stopped at its path cap, so the count is a lower bound.
     pub capped: bool,
 }
 
-/// Search errors.
 #[derive(Debug)]
 pub enum SearchError {
     InvalidPattern(String),
@@ -126,7 +104,6 @@ impl std::fmt::Display for SearchError {
 
 impl std::error::Error for SearchError {}
 
-/// Path filter matched against a path relative to the search root or the workspace.
 struct PathFilter {
     matcher: globset::GlobMatcher,
     root: PathBuf,
@@ -155,8 +132,6 @@ impl PathFilter {
         })
     }
 
-    /// Matches the path relative to the search root or the workspace, its
-    /// file name, or the whole path for an absolute pattern.
     fn matches(&self, path: &Path) -> bool {
         let relative = |base: &Path| path.strip_prefix(base).ok().map(Path::to_path_buf);
         self.matcher.is_match(path)
@@ -168,13 +143,10 @@ impl PathFilter {
     }
 }
 
-/// Normalizes an optional content-search file filter for matching and display.
 pub(crate) fn nonblank_glob(pattern: Option<&str>) -> Option<&str> {
     pattern.map(str::trim).filter(|pattern| !pattern.is_empty())
 }
 
-/// Walks the regular files under `root` (or `root` itself) in path order and
-/// returns how many entries could not be read.
 fn walk_files(
     root: &Path,
     include_ignored: bool,
@@ -200,7 +172,6 @@ fn walk_files(
         if cancel.is_cancelled() {
             return Err(SearchError::Cancelled);
         }
-        // The root was checked above; an unreadable child is counted and skipped.
         let Ok(entry) = entry else {
             unreadable += 1;
             continue;
@@ -214,8 +185,6 @@ fn walk_files(
     Ok(unreadable)
 }
 
-/// Finds files named `name` under `root`, examining at most `max_files` files so
-/// the cost and the answer stay bounded and deterministic.
 pub(crate) async fn find_by_name(
     root: &Path,
     name: std::ffi::OsString,
@@ -239,7 +208,7 @@ pub(crate) async fn find_by_name(
     .unwrap_or_default()
 }
 
-/// Runs blocking search work, stopping it when the caller is cancelled or dropped.
+/// Cancels the blocking work when the caller is cancelled or dropped.
 async fn run_blocking<T: Send + 'static>(
     cancel: &CancellationToken,
     work: impl FnOnce(CancellationToken) -> Result<T, SearchError> + Send + 'static,
@@ -251,9 +220,6 @@ async fn run_blocking<T: Send + 'static>(
         .map_err(|error| SearchError::Traversal(error.to_string()))?
 }
 
-/// Returns true when a pattern should match case-sensitively under smart case:
-/// it has an uppercase letter outside escapes such as `\W` and `\p{Lu}`, and
-/// no inline `(?i)` flag already chose.
 fn smart_case_sensitive(pattern: &str) -> bool {
     if pattern.contains("(?i") {
         return false;
@@ -275,8 +241,7 @@ fn smart_case_sensitive(pattern: &str) -> bool {
     false
 }
 
-/// Whether every line match is also a whole-file match. Text anchors (`\A`,
-/// `\z`) and an inline flag group turning multi-line mode off are not.
+/// False for `\A`, `\z` and inline `-m` flags: their line matches may not match in the whole file.
 fn prefilter_safe(pattern: &str) -> bool {
     let disables_multi_line = pattern.match_indices("(?").any(|(start, _)| {
         let flags = &pattern[start + 2..];
@@ -288,11 +253,6 @@ fn prefilter_safe(pattern: &str) -> bool {
     !(disables_multi_line || pattern.contains("\\A") || pattern.contains("\\z"))
 }
 
-/// Searches file contents line by line.
-///
-/// # Errors
-///
-/// Returns an error for an invalid glob, an unreadable root, or cancellation.
 pub async fn grep(
     request: GrepRequest,
     root: &Path,
@@ -321,12 +281,10 @@ pub async fn grep(
                 (source, regex, Some(error.to_string()))
             }
         };
-        // Any line match is also a match in the whole file, so a file without
-        // one is skipped before it is split into lines.
+        // Any line match is also a match in the whole file, so a file without one is skipped before line splitting.
         let prefilter = prefilter_safe(&source)
             .then(|| build(&source, true).ok())
             .flatten();
-        // File names are matched without regard to case, whatever the pattern's case.
         let filter = nonblank_glob(request.glob.as_deref())
             .map(|glob| PathFilter::new(glob, true, &root, &workspace))
             .transpose()?;
@@ -401,7 +359,6 @@ enum Skip {
     Unreadable,
 }
 
-/// Reads a searchable text file; binary and oversized files are skipped.
 fn read_text(path: &Path) -> Result<String, Skip> {
     let metadata = std::fs::metadata(path).map_err(|_| Skip::Unreadable)?;
     if metadata.len() > MAX_SEARCH_FILE_BYTES {
@@ -416,12 +373,6 @@ fn read_text(path: &Path) -> Result<String, Skip> {
     Ok(String::from_utf8_lossy(text).into_owned())
 }
 
-/// Finds files whose path relative to `root` or `workspace`, or whose name,
-/// matches a glob. Braces, `**`, and character classes are supported.
-///
-/// # Errors
-///
-/// Returns an error for an invalid glob, an unreadable root, or cancellation.
 pub async fn glob(
     pattern: &str,
     case_sensitive: bool,

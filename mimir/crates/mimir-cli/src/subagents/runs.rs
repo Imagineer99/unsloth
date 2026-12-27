@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Session-scoped subagent execution and lifecycle state.
-
 use std::{
     collections::{BTreeSet, HashMap, VecDeque},
     future::Future,
@@ -35,7 +33,6 @@ use crate::llm::connection::Connection;
 use super::assignment::{
     AssignmentLedger, AttemptHandoff, DelegationOperation, DelegationRelations,
 };
-/// Default number of subagents that may run concurrently.
 pub(crate) const DEFAULT_MAX_CONCURRENT: usize = 4;
 
 const MIN_WARM_AGENTS: usize = 8;
@@ -50,18 +47,13 @@ fn warm_agent_limit(max_concurrent: usize) -> usize {
 /// Maximum silence tolerated from an otherwise-unbounded child after admission.
 pub(crate) const UNBOUNDED_WATCHDOG_TIMEOUT: Duration = Duration::from_mins(30);
 
-/// Maximum completion preview retained in an automatic parent turn.
 pub(crate) const COMPLETION_PREVIEW_CHARS: usize = 4_000;
-/// Maximum completions coalesced into one automatic parent turn.
-///
-/// Four matches the default concurrency while bounding one hidden follow-up to
-/// at most 16,000 preview characters plus structured metadata.
+/// Bounds one hidden follow-up to 16,000 preview characters plus metadata.
 pub(crate) const COMPLETION_FOLLOW_UP_MAX_ITEMS: usize = 4;
 const CHANGED_FILE_LIMIT: usize = 32;
 const COMPLETION_CHANGED_FILE_LIMIT: usize = 8;
 const FAILED_OUTPUT_PREVIEW_CHARS: usize = 1_000;
-/// Streamed text and tool progress change a child's activity many times a
-/// second; views see those changes at most this often.
+/// Views see streamed text and tool progress changes at most this often.
 const STREAMED_ACTIVITY_INTERVAL: Duration = Duration::from_secs(1);
 
 fn resolve_execution_window(
@@ -96,14 +88,12 @@ type AgentBuilder = dyn Fn(SubagentBuildRequest) -> AgentFuture + Send + Sync;
 type LaunchResolver = dyn Fn(SubagentRequest) -> Result<SubagentLaunch, String> + Send + Sync;
 type CompletionSink = dyn Fn(SubagentCompletion) + Send + Sync;
 
-/// Optional model configuration for a fresh launch or replacement.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SubagentLaunchOverrides {
     pub model: Option<String>,
     pub reasoning_level: Option<crate::session::ThinkingEffort>,
 }
 
-/// Model-facing request before catalog and model resolution.
 #[derive(Debug, Clone)]
 pub(crate) struct SubagentRequest {
     pub agent: String,
@@ -112,7 +102,6 @@ pub(crate) struct SubagentRequest {
     pub plan_mode: bool,
 }
 
-/// Request-local values supplied atomically for a fresh or continued attempt.
 #[derive(Debug, Clone)]
 pub(crate) struct SubagentAttemptRequest {
     pub brief: mimir_types::SubagentBrief,
@@ -149,7 +138,6 @@ impl SubagentAttemptRequest {
     }
 }
 
-/// Request-local values refreshed for every attempt on a retained child.
 #[derive(Debug, Clone)]
 pub(crate) struct SubagentAttemptInput {
     pub brief: mimir_types::SubagentBrief,
@@ -164,7 +152,6 @@ pub(crate) struct SubagentAttemptInput {
     pub parent_invocation_id: Option<String>,
 }
 
-/// Fully resolved inputs required to construct one fresh-conversation child agent.
 #[derive(Debug, Clone)]
 pub(crate) struct SubagentLaunch {
     pub agent: String,
@@ -181,7 +168,6 @@ pub(crate) struct SubagentLaunch {
     pub plan_eligible: bool,
     pub connection: Connection,
     pub effective_tools: Vec<String>,
-    /// Whether `effective_tools` can change the workspace in `mode`.
     pub can_modify_workspace: bool,
     pub mcp_servers: AgentMcpScope,
     pub preloaded_skills: Vec<RunSkill>,
@@ -190,7 +176,6 @@ pub(crate) struct SubagentLaunch {
     pub definition_timeout: Option<NonZeroU64>,
 }
 
-/// Stable run identity paired with the resolved child launch inputs.
 pub(crate) struct SubagentBuildRequest {
     pub run_id: String,
     pub launch: SubagentLaunch,
@@ -198,7 +183,6 @@ pub(crate) struct SubagentBuildRequest {
     pub attempt: Arc<dyn Fn() -> u32 + Send + Sync>,
 }
 
-/// Why an attempt-bound control did nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AttemptRefusal {
     AttemptChanged,
@@ -206,7 +190,6 @@ pub(crate) enum AttemptRefusal {
     Finalizing,
 }
 
-/// The current attempt after an attempt-bound control, and why it was refused.
 #[derive(Debug)]
 pub(crate) struct AttemptDelivery {
     pub snapshot: SubagentSnapshot,
@@ -218,13 +201,11 @@ pub(crate) struct AttemptDelivery {
 pub(crate) struct ChildView {
     pub snapshot: SubagentSnapshot,
     pub completion_pending: bool,
-    /// Whether the current attempt's tools can change the workspace; unknown
-    /// for a child restored without its launch.
+    /// `None` for a child restored without its launch.
     pub can_modify_workspace: Option<bool>,
     pub ended_by: Option<ChildEnd>,
 }
 
-/// Who or what ended an attempt that did not complete.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ChildEnd {
     Stopped(SubagentStopSource),
@@ -234,8 +215,7 @@ pub(crate) enum ChildEnd {
 }
 
 impl ChildEnd {
-    /// `None` while the attempt runs, once it completed, and when who stopped
-    /// it was not saved.
+    /// `None` while the attempt runs, once it completed, and when who stopped it was not saved.
     fn of(attempt: &DelegationAttemptRecord) -> Option<Self> {
         match attempt.status {
             SubagentRunStatus::Queued
@@ -261,7 +241,6 @@ fn request_stop(
 
 type ChangeObserver = Arc<dyn Fn(&SubagentRuns, &str) + Send + Sync>;
 
-/// Immutable state used by tools and the TUI.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SubagentSnapshot {
     pub attempt: u32,
@@ -319,7 +298,6 @@ impl SubagentSnapshot {
     }
 }
 
-/// Terminal output retained for the lifetime of the parent session.
 #[derive(Debug, Clone)]
 pub(crate) struct SubagentOutcome {
     pub snapshot: SubagentSnapshot,
@@ -336,14 +314,12 @@ struct Admission {
     started: Vec<(String, u32)>,
 }
 
-/// Completion signal delivered to the parent application.
 #[derive(Debug, Clone)]
 pub(crate) struct SubagentCompletion {
     pub session_id: String,
     pub run_id: String,
 }
 
-/// Catalog row exposed to prompt and management UI surfaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SubagentType {
     pub name: String,
@@ -369,14 +345,12 @@ impl SubagentRunScope {
     }
 }
 
-/// Session-owned collection of queued, active, and completed subagents.
 #[derive(Clone)]
 pub(crate) struct SubagentRuns {
     inner: Arc<SubagentRunsInner>,
 }
 
-/// Temporarily closes child admission while a quiescent session is reconfigured.
-/// Owns no mutex guard and may be held across awaited runtime recovery.
+/// Closes child admission until dropped; owns no mutex guard, so it may be held across awaits.
 #[must_use = "keep the guard alive until configuration changes finish"]
 #[derive(Debug)]
 pub(crate) struct SubagentConfigurationGuard {
@@ -477,7 +451,6 @@ impl CatalogBinding {
     }
 }
 
-/// One coherent observation of the session's host-owned admission pool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SubagentCapacity {
     pub(crate) max_concurrent: usize,
@@ -499,8 +472,7 @@ struct RunsState {
     pending_completions: BTreeSet<String>,
     user_actions: Vec<mimir_types::UserSubagentAction>,
     records: HashMap<String, RunRecord>,
-    // Recovery ownership moves here when a cached lifetime is withdrawn. Entries
-    // remain until awaited shutdown succeeds, including across timeout/cancellation.
+    // Entries remain until awaited shutdown succeeds, including across timeout or cancellation.
     retiring_agents: Vec<(String, Arc<Agent>)>,
 
     assignments: AssignmentLedger,
@@ -561,8 +533,6 @@ struct StoredSnapshot {
 }
 
 impl StoredSnapshot {
-    /// Whether a change from `previous` is announced now. Streamed text and
-    /// tool progress are announced at most once per interval.
     fn announce_activity(&mut self, previous: &str, event: &SessionEvent) -> bool {
         let streamed = matches!(
             event,
@@ -590,15 +560,13 @@ enum RunCommand {
     },
 }
 
-/// Who steers or stops a child. The user's guidance reads as the user's, and
-/// the parent learns of each user action at its next model boundary.
+/// The parent learns of each user action at its next model boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ControlSource {
     Parent,
     User,
 }
 
-/// The user's message as a child reads it, distinct from its parent's guidance.
 fn user_guidance(message: &str) -> String {
     format!(
         "<user_guidance>\nThe user, not your parent agent, sent you this message:\n{message}\n</user_guidance>"
@@ -813,11 +781,7 @@ impl SubagentRuns {
             .expect("subagent builder lock poisoned") = Some(Arc::new(builder));
     }
 
-    /// Retires session-only execution resources after every accepted run has settled.
-    ///
-    /// Durable run records and continuation metadata remain available until the
-    /// owning session is dropped, but live catalog captures, builders, and warm
-    /// agents must not outlive a completed host shutdown.
+    /// Call after every accepted run has settled; durable run records remain until the session is dropped.
     pub(crate) async fn retire_session_runtime(&self) -> Result<(), String> {
         self.close_admission();
         let inner = Arc::clone(&self.inner);
@@ -832,8 +796,7 @@ impl SubagentRuns {
                     .catalog
                     .write()
                     .expect("subagent catalog lock poisoned");
-                // Listing is live authority, not durable conversation state. Do
-                // not freeze plugin profiles before their owners finish recovery.
+                // Do not freeze plugin profiles before their owners finish recovery.
                 std::mem::replace(
                     &mut *binding,
                     CatalogBinding::Frozen {
@@ -861,8 +824,7 @@ impl SubagentRuns {
     }
 
     async fn settle_retired_agents(&self) -> Result<(), String> {
-        // Borrow a snapshot, never take ownership out of the session across await:
-        // timeout, panic, or cancellation must leave recovery retryable.
+        // Clone, never take: timeout, panic or cancellation during the await must leave recovery retryable.
         let retiring = self
             .inner
             .state
@@ -1420,8 +1382,7 @@ impl SubagentRuns {
         }
     }
 
-    /// Fence child admission and await both live cancellation and retained failed
-    /// child generations before a request-owned resource may be released.
+    /// Fences admission and awaits all child cleanup before a request-owned resource may be released.
     pub(crate) async fn settle_protected_request(
         &self,
     ) -> Result<SubagentConfigurationGuard, String> {
@@ -1444,8 +1405,7 @@ impl SubagentRuns {
         Ok(guard)
     }
 
-    /// Join cancellation already requested by this session without stopping
-    /// unrelated work. Terminal publication follows each child's resource cleanup.
+    /// Awaits children already cancelled, without stopping unrelated work.
     pub(crate) async fn wait_for_stopped(&self) -> Result<(), String> {
         let stopped = {
             let state = self
@@ -1507,9 +1467,7 @@ impl SubagentRuns {
         }))
     }
 
-    /// Exactly `attempt`'s record once it is terminal. A terminal attempt is
-    /// never changed again, so a continuation cannot replace what this
-    /// returns, and reading never claims the completion the parent is owed.
+    /// A terminal attempt never changes again; reading never claims the completion the parent is owed.
     pub(crate) fn attempt_outcome(
         &self,
         run_id: &str,
@@ -1571,8 +1529,7 @@ impl SubagentRuns {
             attempt,
             kind: mimir_types::UserSubagentActionKind::Messaged(message.clone()),
         });
-        // Attempt comparison and enqueue share the admission lock. A delayed
-        // call can never send guidance into a subsequently continued attempt.
+        // Comparing and enqueueing under one lock keeps delayed guidance out of a later attempt.
         let refused = if current.attempt != attempt {
             Some(AttemptRefusal::AttemptChanged)
         } else if current.status.is_terminal() {
@@ -1603,9 +1560,7 @@ impl SubagentRuns {
         Ok(AttemptDelivery { snapshot, refused })
     }
 
-    /// Requests cancellation of exactly `attempt`. Continuation replaces the
-    /// cancellation token under this lock, so a delayed stop for an earlier
-    /// attempt can never cancel a newer one. Settlement is published later.
+    /// Continuation replaces the cancel token under this lock, so a delayed stop cannot cancel a newer attempt.
     pub(crate) fn stop(
         &self,
         run_id: &str,
@@ -1646,7 +1601,6 @@ impl SubagentRuns {
         Ok(AttemptDelivery { snapshot, refused })
     }
 
-    /// Claims the user's actions on children not yet reported to the parent.
     pub(crate) fn take_user_actions(&self) -> Vec<mimir_types::UserSubagentAction> {
         std::mem::take(
             &mut self
@@ -1658,8 +1612,7 @@ impl SubagentRuns {
         )
     }
 
-    /// Every child's current attempt in start order. Reading never claims a
-    /// pending completion.
+    /// Reading never claims a pending completion.
     pub(crate) fn children(&self) -> Vec<ChildView> {
         let state = self
             .inner
@@ -1686,8 +1639,7 @@ impl SubagentRuns {
         children.into_iter().map(|(_, child)| child).collect()
     }
 
-    /// Each child whose agent is held, with its current attempt and that
-    /// agent's tool runtime, which owns the child's background terminals.
+    /// Each agent's tool runtime owns the child's background terminals.
     pub(crate) fn child_tool_runtimes(&self) -> Vec<(String, u32, mimir_tools::ToolRuntimeState)> {
         let state = self
             .inner
@@ -1720,10 +1672,7 @@ impl SubagentRuns {
         })
     }
 
-    /// Reports each child lifecycle change (admission, start, settlement,
-    /// continuation and completion claims) after the state lock is released.
-    /// The observer reads the child itself, so it always sees the change it is
-    /// told of or a later one. One observer per session.
+    /// Calls the observer after the state lock is released; one observer per session.
     pub(crate) fn observe_changes(&self, observer: impl Fn(&Self, &str) + Send + Sync + 'static) {
         *self
             .inner
@@ -1744,7 +1693,6 @@ impl SubagentRuns {
         }
     }
 
-    /// Stops every queued or running child while retaining its lifecycle record.
     pub(crate) fn stop_all(&self) -> usize {
         let mut state = self
             .inner
@@ -1788,8 +1736,7 @@ impl SubagentRuns {
             .collect()
     }
 
-    /// Withdraws one goal's children and awaits retirement of its cached agents.
-    /// Active drivers retain responsibility for agents that are still being built.
+    /// Active drivers stay responsible for agents that are still being built.
     pub(crate) async fn settle_goal(&self, goal_id: &mimir_types::GoalId) -> Result<usize, String> {
         let (stopped, withdrawn) = {
             let mut state = self
@@ -1829,8 +1776,7 @@ impl SubagentRuns {
         for run_id in &withdrawn {
             self.notify_change(run_id);
         }
-        // A completed child's driver may have exited before withdrawal. Drain here,
-        // outside the state lock, rather than relying on a later launch or shutdown.
+        // A completed child's driver may have exited before withdrawal, so drain here, outside the state lock.
         self.settle_retired_agents().await?;
         Ok(stopped)
     }
@@ -1941,8 +1887,7 @@ impl SubagentRuns {
             })
     }
 
-    /// Permanently seal launch/continuation admission before temporary guards
-    /// are released. Existing children still require cancellation and awaited drain.
+    /// Permanent; existing children still require cancellation and an awaited drain.
     pub(crate) fn close_admission(&self) {
         self.inner
             .state
@@ -1951,9 +1896,7 @@ impl SubagentRuns {
             .admission_closed = true;
     }
 
-    /// Atomically refuses active (including finalizing) or queued children and
-    /// closes launch/continuation admission until the returned guard is dropped.
-    /// Existing work is never cancelled to obtain quiescence.
+    /// Never cancels active work; admission stays closed until the returned guard is dropped.
     pub(crate) fn try_configuration_guard(&self) -> Result<SubagentConfigurationGuard, String> {
         let mut state = self
             .inner
@@ -2014,8 +1957,7 @@ impl SubagentRuns {
             .has_active_work()
     }
 
-    /// Pulls a bounded batch at a parent model boundary. Claim and outcome capture
-    /// share the state lock, so continuation cannot substitute another attempt.
+    /// Claim and outcome capture share the state lock, so continuation cannot substitute another attempt.
     pub(crate) fn take_pending_completions(&self) -> Vec<PromptCommandSubagentCompletion> {
         let mut state = self
             .inner
@@ -2047,9 +1989,7 @@ impl SubagentRuns {
         completions
     }
 
-    /// Completion signals are wakeups, not authoritative snapshots. Capture the
-    /// currently pending terminal attempt atomically instead of claiming an ID
-    /// and reading a potentially continued worker in a separate lock acquisition.
+    /// Claims and captures under one lock, since a separate read could see a continued attempt.
     pub(crate) fn claim_completion_context(
         &self,
         run_id: &str,
@@ -2070,7 +2010,6 @@ impl SubagentRuns {
         Some(completion)
     }
 
-    /// Claims a pending background completion for exactly one parent delivery path.
     pub(crate) fn claim_completion(&self, run_id: &str) -> bool {
         let mut state = self
             .inner
@@ -2411,9 +2350,7 @@ impl SubagentRuns {
             )
             .await;
         let driver_finished = Instant::now();
-        // No safe guidance boundary remains once the driver exits. Closing the
-        // receiver atomically rejects sends throughout accounting and cleanup,
-        // even while the run still has nonterminal status.
+        // Closing the receiver rejects guidance during cleanup, while the run still has nonterminal status.
         commands.close();
         let attempt_start_usage = self
             .inner
@@ -2435,8 +2372,7 @@ impl SubagentRuns {
         {
             let barrier = self.inner.cleanup_barrier.lock().unwrap().take();
             if let Some(barrier) = barrier {
-                // Pause the real child driver before its resource cleanup, not
-                // after terminal publication or in a replacement drain routine.
+                // Pause the real child driver before its resource cleanup, not after terminal publication.
                 barrier.entered.cancel();
                 barrier.release.cancelled().await;
             }
@@ -2465,8 +2401,7 @@ impl SubagentRuns {
                 }
             }
         }
-        // The child's result is already final; a stuck cleanup only makes its
-        // runtime unsafe to reuse, so retire the cached agent and keep the result.
+        // The result is already final; a stuck cleanup only makes the agent unsafe to reuse.
         if let Some(error) = cleanup_failure {
             tracing::warn!(target: "mimir_cli", %run_id, %error, "subagent runtime cleanup failed");
             self.inner
@@ -2476,7 +2411,6 @@ impl SubagentRuns {
                 .retire_agent(&run_id);
         }
         self.finish_run(&run_id, result, &launch, &session_id);
-        // A background child's completion is queued for its parent by now.
         tracing::debug!(
             target: "mimir::subagents",
             %session_id,
@@ -2575,8 +2509,7 @@ impl SubagentRuns {
             review_target.as_ref(),
             &dependency_results,
         );
-        // Keep guidance accepted before startup in the initial request. Sending it
-        // after run_stream spawns races the first model call on multithread runtimes.
+        // Sending this guidance after `run_stream` spawns would race the first model call on multithread runtimes.
         while let Ok(command) = commands.try_recv() {
             pending_steering.push_back(command);
         }
@@ -3226,8 +3159,6 @@ impl RunsState {
 }
 
 impl RunsState {
-    /// Records how long a finished child's completion waited for its parent,
-    /// and what the parent was doing when it took the completion.
     fn log_completion_taken(&self, run_id: &str, parent: &str) {
         let waited = self
             .records

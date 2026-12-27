@@ -26,7 +26,7 @@ TIMEOUT = 60
 
 
 def safe_trace(value):
-    """Dedicated editor bodies never enter test transport/diagnostic logs."""
+    """Editor bodies must never enter test transport or diagnostic logs."""
     if isinstance(value, dict):
         if value.get("method") == "sync_providers":
             return {"id": value["id"], "method": "sync_providers"}
@@ -74,7 +74,6 @@ class Frontend:
         return json.loads(self.exact(size))
 
     def observe(self, frame: dict):
-        """Keep a view frame, assembling a fragmented event once its last part arrives."""
         event = frame.get("event", {})
         if event.get("type") == "fragment":
             key = (frame["subscription"], frame["position"])
@@ -106,8 +105,7 @@ class Frontend:
                 self.observe(response)
                 continue
             if response["id"] != self.sequence:
-                # A retained native invocation can finish after later read/Stop
-                # replies. Correlate by ID rather than assuming response order.
+                # A retained native invocation can finish after later replies, so correlate by ID.
                 assert 0 < response["id"] < self.sequence and response["id"] not in self.responses, response
                 self.responses[response["id"]] = response
                 continue
@@ -119,7 +117,6 @@ class Frontend:
             return response["result"]
 
     def burst(self, commands: list[tuple[str, dict]]) -> list:
-        """Pipeline split commands while retained native views compete for input."""
         requests = []
         for method, params in commands:
             self.sequence += 1
@@ -128,7 +125,7 @@ class Frontend:
             body = json.dumps(request, separators = (",", ":")).encode()
             requests.append((request["id"], struct.pack(">I", len(body)) + body))
         payload = b"".join(frame for _, frame in requests)
-        # Deliberately split both length headers and JSON bodies, without sleeps.
+        # Split both length headers and JSON bodies.
         for start in range(0, len(payload), 7):
             self.process.stdin.write(payload[start:start + 7])
             self.process.stdin.flush()
@@ -250,8 +247,7 @@ def main() -> None:
            "MIMIR_CODING_AGENT_DIR": str(agent), "MIMIR_DISABLE_MODELS_FETCH": "1",
            "MIMIR_MODELS_PATH": str(agent / "cache/models.dev.catalog.json"),
            "TERM": "xterm-256color", "NO_COLOR": "1"}
-    # No credentials are installed or inherited. This provider exposes metadata
-    # only; any provider/catalog HTTP traffic is counted and fails the final check.
+    # No credentials are installed; any provider or catalog HTTP traffic fails the final check.
     (agent / "settings.json").write_text(json.dumps({
         "defaultProvider": "studio-offline", "defaultModel": "global-model",
         "defaultProjectTrust": "always", "model": {"thinkingEffort": "high"}}))
@@ -358,8 +354,6 @@ def main() -> None:
             return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
         png = b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) + png_chunk(b"IDAT", zlib.compress(b"\0\0\0\0")) + png_chunk(b"IEND", b"")
         rich = {"conversation_id": id1, "submission_key": "must-not-admit", "text": "é @studio-enabled", "skill_mentions": [{"name": enabled["name"], "path": enabled["path"], "start": 3, "end": 18}], "images": [{"mime_type": "image/png", "data": base64.b64encode(png).decode()}]}
-        # Actual native capability refusal after independent plugin validation;
-        # these models are text-only and no provider request may be made.
         owner.call("prompt", rich, error = "image_unsupported")
         invalid = dict(rich, images = [{"mime_type": "image/jpeg", "data": base64.b64encode(png).decode()}])
         owner.call("prompt", invalid, error = "invalid_image")
@@ -394,8 +388,6 @@ def main() -> None:
         owner.call("close", {"conversation_id": id1})
         owner.call("view", {"conversation_id": id1}, error = "not_found")
         assert owner.call("open", {"conversation_id": id1})["info"]["id"] == id1
-        # Native streams retained by this plugin have no prompts or observations
-        # manufactured by the test. Starts above are actual Session Control captures.
         owner.finish()
         successor = launch("after-eof")
         for identifier in [id1, id2]:
@@ -417,7 +409,6 @@ def main() -> None:
         assert successor.call("open", {"conversation_id": id1})["info"]["id"] == id1
         successor.finish()
         checked("oversized-header return with stdin still open, partial EOF failure and native lease release after both errors")
-        # Test limits on actual native resources, not a mocked registry.
         bounded = launch("bounded")
         ids = [bounded.call("create", {"cwd": str(second)})["info"]["id"] for _ in range(32)]
         bounded.call("create", {"cwd": str(second)}, error = "limit")

@@ -57,7 +57,6 @@ pub struct ViewState {
     pub overlay: Overlay,
     pub(crate) command_palette_return: Option<Box<CommandPalette>>,
     pub is_streaming: bool,
-    /// A first Ctrl+C armed quit; the footer asks for a second press.
     pub(crate) quit_armed: bool,
     pub should_quit: bool,
     pub dirty: bool,
@@ -65,7 +64,6 @@ pub struct ViewState {
     /// Selectable composer text, excluding the normal editor's frame and gutter.
     pub(crate) input_area: Option<Rect>,
     pub(crate) root_area: Option<Rect>,
-    /// The footer's clickable warnings notice, when drawn.
     pub(crate) warnings_notice_area: Option<Rect>,
     /// Links on screen in the last drawn frame, topmost last.
     pub(crate) links: Vec<crate::ui::LinkArea>,
@@ -79,7 +77,7 @@ pub struct ViewState {
     /// When the request went out that has no answer yet.
     pub(crate) unanswered_since: Option<Instant>,
     pub(crate) model_retry: Option<ModelRetryView>,
-    /// Startup and runtime warnings, oldest first; `AppState::add_warning` is the only writer.
+    /// Oldest first; `AppState::add_warning` is the only writer.
     pub(crate) warnings: Vec<String>,
 }
 

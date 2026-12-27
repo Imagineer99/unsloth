@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Session events: the runtime event enum, `AgentStream`, and control messages.
-
 use mimir_memory::SessionProjectionSnapshot;
 use mimir_tools::ToolPresentation;
 use mimir_types::{MimirError, StopReason, ThinkingKind, Usage};
@@ -13,8 +11,6 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::{AgentOutput, ExecutionSnapshot, ExecutionSummary, FinishedTool, SessionMode};
-
-// ─── Session events ──────────────────────────────────────────────────────────
 
 #[allow(
     clippy::large_enum_variant,
@@ -139,8 +135,7 @@ pub enum ToolEvent {
         id: String,
         input: serde_json::Value,
         presentation: ToolPresentation,
-        /// The one workspace file this call writes, relative to the working
-        /// directory; `None` for a tool without a single target.
+        /// Workspace file this call writes, relative to the working directory; `None` without a single target.
         target_path: Option<String>,
     },
     Finished(FinishedTool),
@@ -155,7 +150,6 @@ pub enum ToolEvent {
         id: String,
         text: String,
     },
-    /// The running call's owner restyled its transcript row.
     Styled {
         id: String,
         style: mimir_types::ToolRowStyle,
@@ -185,8 +179,7 @@ impl ToolEvent {
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub enum PlanEvent {
-    /// A Plan-mode answer ended with a complete `<proposed_plan>` block. The
-    /// host decides whether it revises the plan under review or starts one.
+    /// The host decides whether this revises the plan under review or starts one.
     Proposed {
         id: String,
         session_id: String,
@@ -217,7 +210,6 @@ pub enum TurnEvent {
         command_id: Option<String>,
         visible_text: String,
     },
-    /// Plugin status notices entered history as hidden context.
     PluginNoticesDelivered {
         notices: Vec<mimir_types::PluginNotice>,
     },
@@ -273,7 +265,6 @@ impl TurnEvent {
     }
 }
 
-/// Lifecycle phase for a task-boundary history checkpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum HistoryCheckpointPhase {
     Running,
@@ -282,21 +273,16 @@ pub enum HistoryCheckpointPhase {
     Failed,
 }
 
-/// Visible lifecycle event for structural history compression.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct HistoryCheckpointEvent {
-    /// Persisted checkpoint entry once application has succeeded.
     pub checkpoint_id: Option<String>,
     pub trigger: mimir_memory::SessionCompactionTrigger,
     pub phase: HistoryCheckpointPhase,
     pub reason: Option<String>,
-    /// End-to-end checkpoint duration when the operation has finished.
     pub duration_ms: Option<u64>,
-    /// Authoritative execution state at this checkpoint event.
     pub execution: Option<crate::ExecutionSnapshot>,
 }
 
-/// Request-token measurement for a completed active checkpoint rebuild.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct HistoryCheckpointMeasurement {
     pub checkpoint_id: String,
@@ -414,8 +400,7 @@ pub struct ModelRetryScheduled {
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub enum RunEvent {
-    /// Internal projection boundary, emitted only after the named entry is durable.
-    /// Consumers must stop at this entry rather than projecting a later journal leaf.
+    /// Emitted only after the entry is durable; consumers must not project past this entry.
     MessageCommitted {
         entry_id: String,
     },
@@ -580,48 +565,35 @@ pub enum WarningState {
     Critical,
 }
 
-// ─── Agent stream ────────────────────────────────────────────────────────────
-
-/// Cancellation shared by one run and its control.
 #[derive(Clone, Default)]
 pub(crate) struct RunCancellation {
-    /// Stops the run at its next safe point.
     pub(crate) graceful: CancellationToken,
-    /// Set first when the session's owner releases it, rather than a request
-    /// cancelling the run.
+    /// Set before `graceful` when the session's owner releases the run.
     pub(crate) by_owner: CancellationToken,
 }
 
-/// Control for one agent run, independent of its event receiver.
-/// Clones refer to that run only; later runs have separate control.
+/// Controls one agent run, independent of its event receiver; clones refer to that run only, not later runs.
 #[derive(Clone)]
 pub struct AgentStreamControl {
     control_tx: mpsc::Sender<AgentControl>,
     steering_tx: Option<mpsc::UnboundedSender<crate::RunInput>>,
-    /// Woken when guidance is queued, so boundary waits notice it.
     steering_boundary: Option<mimir_tools::BoundarySignal>,
     cancellation: RunCancellation,
 }
 
 impl AgentStreamControl {
-    /// Send a cancellation signal.
     pub fn cancel(&self) {
         self.cancellation.graceful.cancel();
         let _ = self.control_tx.try_send(AgentControl::Cancel);
     }
 
-    /// Cancel because the session's owner is releasing it, not because anyone
-    /// asked to stop this run: the run records `ParentCancelled`.
+    /// For release by the session's owner: the run records `ParentCancelled`.
     pub fn cancel_as_owner(&self) {
         self.cancellation.by_owner.cancel();
         self.cancel();
     }
 
-    /// Queue guidance for the next model boundary without cancelling active
-    /// model streaming or tool execution. Preserves input attachments and references.
-    ///
-    /// Returns `false` when this stream does not support steering, has already
-    /// finished, or `message` is empty.
+    /// Queues guidance for the next model boundary; `false` if unsupported, finished or empty.
     #[must_use]
     pub fn steer(&self, message: crate::RunInput) -> bool {
         if message.visible_text().trim().is_empty() && message.images().is_empty() {
@@ -638,7 +610,6 @@ impl AgentStreamControl {
     }
 }
 
-/// Returned by `agent.run_stream()`. Owns event iteration and run control.
 pub struct AgentStream {
     rx: mpsc::UnboundedReceiver<SessionEvent>,
     control: AgentStreamControl,
@@ -667,32 +638,20 @@ impl AgentStream {
         }
     }
 
-    /// Access control without borrowing the event receiver.
     #[must_use]
     pub const fn control(&self) -> &AgentStreamControl {
         &self.control
     }
 
-    /// Receive the next event.
     pub async fn next(&mut self) -> Option<SessionEvent> {
         self.rx.recv().await
     }
 
-    /// Try to receive the next event without waiting, preserving channel order.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Empty` if no event is ready, or `Disconnected` once all event senders are gone.
     pub fn try_next(&mut self) -> Result<SessionEvent, tokio::sync::mpsc::error::TryRecvError> {
         self.rx.try_recv()
     }
 
-    /// Collect all events and return the final output.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the stream emits an error event or ends before a
-    /// completion event arrives.
+    /// Returns an error if the stream emits an error event or ends before completion.
     pub async fn collect(mut self) -> mimir_types::Result<AgentOutput> {
         while let Some(event) = self.rx.recv().await {
             match event {
@@ -706,8 +665,6 @@ impl AgentStream {
         Err(MimirError::Cancelled)
     }
 }
-
-// ─── Control messages ────────────────────────────────────────────────────────
 
 #[derive(Debug)]
 pub(crate) enum AgentControl {

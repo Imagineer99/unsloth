@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Preflight and explicit package management, independent of sessions/providers.
-
 use crate::runtime::{PluginSelectionPlan, RuntimeHost};
 use color_eyre::eyre::{Result, eyre};
 use mimir_plugin::{CatalogScan, Frontend, InstallReceipt, PluginLifetime};
@@ -156,8 +154,7 @@ pub(crate) async fn logs(runtime: &RuntimeHost, id: &str, follow: bool) -> Resul
         id,
     );
     let mut stdout = std::io::stdout();
-    // The open file keeps reading after the writer rotates it to `.log.1`, so
-    // its last lines are shown before switching to the new file.
+    // The open file keeps reading after rotation, so its last lines show before switching to the new file.
     let mut current: Option<(std::fs::File, u64)> = None;
     let interrupt = tokio::signal::ctrl_c();
     tokio::pin!(interrupt);
@@ -194,7 +191,6 @@ pub(crate) async fn logs(runtime: &RuntimeHost, id: &str, follow: bool) -> Resul
     }
 }
 
-/// Changes when the log is rotated and a new file takes its path.
 fn file_identity(metadata: &std::fs::Metadata) -> u64 {
     #[cfg(unix)]
     return std::os::unix::fs::MetadataExt::ino(metadata);

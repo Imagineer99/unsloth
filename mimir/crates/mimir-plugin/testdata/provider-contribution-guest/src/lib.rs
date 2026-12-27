@@ -68,8 +68,7 @@ impl ModelProvider for ProviderGuest {
         let refresh_test = request.tools.iter().any(|tool| tool.name == "RefreshProbe");
         let tool_turn = refresh_test && !self.refreshed.replace(true);
         if tool_turn {
-            // Exercise the real registration.replace-models callback while an
-            // admitted primary run still owns its original executable generation.
+            // An admitted primary run still owns its original generation here.
             self.registration
                 .replace_models(vec![model_runtime::Model {
                     id: "org/model".into(),

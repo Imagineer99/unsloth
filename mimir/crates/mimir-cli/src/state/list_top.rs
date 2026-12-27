@@ -2,8 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-/// The first visible row of a scrolled list, remembered by that row's identity so the position
-/// survives filtering, reloads and resizes. A lost identity starts the list at its first row.
+/// The first visible row, kept by identity so the position survives filtering, reloads and resizes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ListTop<K>(Option<K>);
 
@@ -14,8 +13,6 @@ impl<K> Default for ListTop<K> {
 }
 
 impl<K: PartialEq + Clone> ListTop<K> {
-    /// Index of the first row of a `rows`-high window over `keys` that keeps `selected` visible,
-    /// moving the remembered top only as far as needed.
     pub(crate) fn start<'a>(
         &self,
         keys: impl Iterator<Item = &'a K>,
@@ -43,7 +40,6 @@ impl<K: PartialEq + Clone> ListTop<K> {
         }
     }
 
-    /// The remembered top after revealing `selected`; a window with no rows reveals nothing.
     pub(crate) fn revealed<'a>(
         &self,
         keys: impl Iterator<Item = &'a K> + Clone,

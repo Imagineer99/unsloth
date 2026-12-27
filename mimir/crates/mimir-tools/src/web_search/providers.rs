@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! One request per search to the selected provider.
-
 use reqwest::header::{HeaderMap, HeaderValue};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -33,7 +31,6 @@ pub(super) async fn search(
                 })
                 .collect())
         }
-        // Exa's neural search works best from the plain-language objective.
         WebSearchProvider::Exa => {
             let body = json!({"query": request.objective, "type": "auto", "numResults": MAX_RESULTS,
                 "contents": {"highlights": {"maxCharacters": 1200}}});

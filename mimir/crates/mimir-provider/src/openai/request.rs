@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! `OpenAI` request construction helpers.
-
 use crate::body_params::apply_body_params;
 use crate::registry::{ReasoningEffort, ThinkingLevelMap};
 use crate::tool_args::tool_arguments_json;
@@ -116,8 +114,7 @@ fn chat_messages(
     messages
 }
 
-/// Pieces of one reply travel as one message: servers refuse two assistant
-/// messages in a row at the end of a request.
+/// Servers refuse two assistant messages in a row at the end of a request.
 fn join_assistant_message(last: &mut serde_json::Value, mut next: serde_json::Value) {
     for field in ["reasoning_content", "content"] {
         let Some(serde_json::Value::String(text)) = next.get_mut(field).map(std::mem::take) else {
@@ -133,12 +130,7 @@ fn join_assistant_message(last: &mut serde_json::Value, mut next: serde_json::Va
     }
 }
 
-/// Host updates never travel as mid-conversation `system` messages: Gemma and
-/// Mistral templates reject them, gpt-oss drops them, and DeepSeek templates
-/// hoist them into the prompt head, which invalidates the cached prefix. The
-/// update is appended to the user message or tool result it follows instead.
-/// It is not a separate user message after tool results, because Mistral-family
-/// templates reject a user turn between tool results and the assistant reply.
+/// Some chat templates reject mid-conversation `system` messages or a user turn after tool results.
 fn append_host_update(messages: &mut Vec<serde_json::Value>, text: &str) {
     if let Some(last) = messages.last_mut()
         && matches!(last["role"].as_str(), Some("user" | "tool"))
@@ -230,9 +222,7 @@ fn apply_tools(body: &mut serde_json::Value, request: &CompletionRequest) {
     }
 }
 
-/// llama-server allows one tool call per response unless asked, and batching
-/// independent reads and searches saves whole turns. Applied after provider
-/// body params so a provider that rejects the field can turn it off.
+/// llama-server allows one tool call per response unless asked; set after body params so they can disable it.
 fn allow_parallel_tool_calls(body: &mut serde_json::Value, request: &CompletionRequest) {
     if request.tools.is_empty() || matches!(request.options.tool_choice, ToolChoice::None) {
         return;
@@ -696,7 +686,6 @@ mod tests {
         );
         assert_eq!(messages[5]["content"], "continue");
 
-        // Appending history only extends the previous wire messages.
         request.messages.push(Message::user("next"));
         let second = build_body(&request, "local", false, None, false);
         assert!(second["messages"].as_array().unwrap().starts_with(messages));

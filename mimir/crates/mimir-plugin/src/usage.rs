@@ -113,8 +113,7 @@ type QueryFn = dyn Fn(String, UsageQueryRequest, tokio_util::sync::CancellationT
     + Send
     + Sync;
 
-/// Host-owned, read-only aggregate usage capability. Authorization is checked by
-/// plugin identity on every query.
+/// Authorization is checked by plugin identity on every query.
 #[derive(Clone)]
 pub struct UsageQueryService {
     query: Arc<QueryFn>,
@@ -136,12 +135,7 @@ impl UsageQueryService {
         }
     }
 
-    /// Queries usage visible to one plugin.
-    /// The caller retains this future through settlement; cancellation must stop
-    /// work cooperatively, not detach it. Carrier recovery owns guest queries.
-    ///
-    /// # Errors
-    /// Returns the configured query service error.
+    /// The caller must keep this future until it settles; cancellation is cooperative.
     pub async fn query(
         &self,
         plugin_id: String,

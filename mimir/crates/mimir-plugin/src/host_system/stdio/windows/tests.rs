@@ -42,8 +42,6 @@ fn streams() -> (Stream, Stream, Workers, OwnedHandle, OwnedHandle) {
     (input, output, workers, input_peer, output_peer)
 }
 
-/// Close peers only if a lifecycle regression would otherwise hang the suite.
-/// Successful recovery must finish while these handles are still open.
 struct PeerDeadline {
     stop: mpsc::Sender<()>,
     join: Option<JoinHandle<bool>>,
@@ -89,8 +87,6 @@ impl Pause {
     pub(super) fn wait(&self) {
         self.entered.store(true, Ordering::SeqCst);
         let released = self.released.lock().unwrap();
-        // Bound even panic-path fixture cleanup; never strand a native worker
-        // behind a test latch while its owner is trying to join it.
         let _ = self
             .ready
             .wait_timeout_while(released, LIMIT, |value| !*value)
@@ -183,7 +179,6 @@ async fn read_is_poll_driven_and_idle_read_recovery_keeps_peer_open() {
         .unwrap();
     assert!(input.0.lock().stopped);
     assert!(output.0.lock().stopped);
-    // Only these two Stream handles retain state: both worker Arcs are gone.
     assert_eq!(Arc::strong_count(&input.0), 1);
     assert_eq!(Arc::strong_count(&output.0), 1);
     deadline.finish();
@@ -204,8 +199,6 @@ async fn backpressured_write_recovery_and_pending_write_do_not_accept_more_bytes
     );
     assert!(futures::poll!(std::pin::pin!(output.flush())).is_pending());
     pause.0.release();
-    // The 16KiB write exceeds the undrained 4KiB pipe. Recovery cannot rely on
-    // the peer draining or closing it, nor on flush completing normally.
     tokio::time::sleep(Duration::from_millis(25)).await;
     assert!(
         output.0.lock().busy,
@@ -231,7 +224,6 @@ async fn cancellation_retries_when_syscall_starts_after_error_not_found() {
     workers.request_stop();
     let thread = workers.threads[0].thread.as_ref().unwrap();
     // SAFETY: Workers still owns this thread; the latch guarantees that its last
-    // stop check passed but its ReadFile has not entered the kernel yet.
     assert_eq!(
         unsafe { CancelSynchronousIo(thread.as_handle().as_raw_handle()) },
         0
@@ -345,7 +337,6 @@ async fn p2_adapter_cancellation_then_native_shutdown_settles_both_layers() {
     let deadline = PeerDeadline::new(vec![input_peer, output_peer]);
     let mut reader = StdinStream::p2_stream(&input);
     let mut writer = StdoutStream::p2_stream(&output);
-    // Same order as Driver: stop admission, cancel P2 adapters, join native I/O.
     workers.request_stop();
     tokio::time::timeout(LIMIT, async {
         reader.cancel().await;
@@ -415,7 +406,6 @@ fn accepts_synchronous_byte_pipes_rejects_files_devices_overlapped_and_message_p
             io::ErrorKind::Unsupported
         );
     }
-    // CI may have no attached console; when one exists, it is rejected too.
     if let Ok(console) = std::fs::File::open("CONIN$") {
         assert_eq!(
             validate(console.as_handle()).unwrap_err().kind(),
@@ -423,7 +413,6 @@ fn accepts_synchronous_byte_pipes_rejects_files_devices_overlapped_and_message_p
         );
     }
     assert!(Stream::pair(input.as_handle(), file.as_handle()).is_err());
-    // Failed pair validation leaves inherited pipe handles untouched and usable.
     write(output.as_handle(), b"x", &Shared::default()).unwrap();
     let mut byte = [0];
     assert_eq!(read(input.as_handle(), &mut byte).unwrap(), 1);

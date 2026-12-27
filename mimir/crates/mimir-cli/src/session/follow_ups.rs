@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Persisted follow-ups shared by a session's input adapters and executor.
-
 use mimir_agent::RunInput;
 use std::{collections::VecDeque, sync::Arc};
 
@@ -15,8 +13,7 @@ pub(crate) struct QueuedFollowUp {
     root_owner: Option<String>,
     persisted: bool,
     applied: bool,
-    /// Classification survives a terminal append that commits before reporting
-    /// failure, replacing Started in the journal's latest-command projection.
+    /// Survives a terminal append that commits before reporting failure, replacing Started in the journal projection.
     replay_on_interrupt: Option<bool>,
 }
 
@@ -84,7 +81,7 @@ struct QueueState {
     pending: VecDeque<QueuedFollowUp>,
     delivering: VecDeque<QueuedFollowUp>,
     late_cancelled: VecDeque<QueuedFollowUp>,
-    /// Claims returned by the settled interrupted driver, never by an Escape snapshot.
+    /// Returned by the settled interrupted driver, never by an Escape snapshot.
     interrupted_claims: VecDeque<RunInput>,
 }
 
@@ -123,7 +120,6 @@ impl FollowUpQueue {
             .collect()
     }
 
-    /// Current uncommitted input, including ordinary queued turns and claimed steering.
     pub(crate) fn pending_inputs(&self) -> Vec<RunInput> {
         let state = self.state.lock();
         state
@@ -135,9 +131,7 @@ impl FollowUpQueue {
             .collect()
     }
 
-    /// Take pending inputs and cancel the root at one claim boundary. Claimed
-    /// inputs stay with the driver: even an unapplied claim may already be in
-    /// the journal, so it must never be replayed by a frontend.
+    /// Even an unapplied claim may already be in the journal, so it must never be replayed by a frontend.
     pub(crate) fn interrupt_pending(
         &self,
         cancellation: &tokio_util::sync::CancellationToken,
@@ -155,8 +149,7 @@ impl FollowUpQueue {
         inputs
     }
 
-    /// Withdrawal and executor admission share this lock. Keep the cancelled
-    /// receipt until its original acceptance and cancellation are both durable.
+    /// Keep the cancelled receipt until its original acceptance and cancellation are both durable.
     pub(crate) fn withdraw_latest_follow_up(&self) -> Option<RunInput> {
         let mut state = self.state.lock();
         let index = state.pending.iter().rposition(|item| {
@@ -218,7 +211,6 @@ impl FollowUpQueue {
         Some(QueuedFollowUpPersistence::CancelAfterPersist)
     }
 
-    /// Move only this request to cancellation, retaining its persistence state.
     pub(crate) fn cancel_request(&self, command_id: &str) -> bool {
         let mut state = self.state.lock();
         let Some(follow_up) = remove_follow_up(&mut state.pending, command_id) else {
@@ -288,8 +280,7 @@ impl FollowUpQueue {
             .collect()
     }
 
-    /// Ordinary follow-ups wait for the run to finish. Realtime inputs may pass
-    /// them, but never pass a realtime input whose persistence is unfinished.
+    /// Realtime inputs never pass a realtime input whose persistence is unfinished.
     pub(crate) fn claim_realtime(&self, supports_images: bool) -> Vec<RunInput> {
         let mut state = self.state.lock();
         let mut inputs = Vec::new();
@@ -300,8 +291,7 @@ impl FollowUpQueue {
                 index += 1;
                 continue;
             }
-            // A newly selected vision model may differ from the one still running.
-            // Leave incompatible input and later steering together for its successor.
+            // The running model may lack vision: leave incompatible input and later steering together for its successor.
             if !item.persisted || (!supports_images && !item.input.images().is_empty()) {
                 break;
             }

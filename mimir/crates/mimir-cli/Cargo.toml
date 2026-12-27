@@ -108,4 +108,3 @@ wat.workspace = true
 
 mimir-test-support = { workspace = true }
 
-# Release profile settings are inherited from the workspace root.

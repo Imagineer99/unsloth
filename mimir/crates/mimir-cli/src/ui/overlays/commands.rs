@@ -29,7 +29,6 @@ const COMMAND_DESCRIPTION_GAP: usize = 4;
 const COMMAND_HIGHLIGHT_SYMBOL: &str = DIALOG_SELECTION_SYMBOL;
 const NARROW_COMMAND_WIDTH: u16 = 44;
 
-/// Below this body width rows keep only command names; the band shows the description.
 fn is_narrow(area: Rect) -> bool {
     area.width.saturating_sub(8) < NARROW_COMMAND_WIDTH
 }
@@ -53,13 +52,12 @@ fn command_frame(commands: &CommandPalette, area: Rect) -> FamilyFrame {
     }
 }
 
-/// Rows the command list shows in `area`, for paging.
 pub(super) fn page_rows(commands: &CommandPalette, area: Rect) -> usize {
     family_layout(&command_frame(commands, area), area)
         .map_or(0, |layout| usize::from(layout.body.height))
 }
 
-/// Ctrl+K: command names with their registry descriptions, sized from the unfiltered list.
+/// The dialog is sized from the unfiltered list.
 pub(super) fn render_command_palette(
     commands: &CommandPalette,
     area: Rect,

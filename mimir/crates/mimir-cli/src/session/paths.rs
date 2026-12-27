@@ -25,13 +25,10 @@ pub(crate) fn tool_output_artifact_dir(
         .join(session_id))
 }
 
-/// The directory holding a session's native child journals.
 pub(crate) fn subagent_journal_dir(session_dir: &Path, session_id: &str) -> PathBuf {
     session_dir.join("subagents").join(session_id)
 }
 
-/// One child's marker-protected artifact subtree under its parent session's
-/// artifact directory.
 pub(crate) fn subagent_tool_output_artifact_dir(
     session_artifact_dir: &Path,
     run_id: &str,
@@ -40,7 +37,6 @@ pub(crate) fn subagent_tool_output_artifact_dir(
     Ok(session_artifact_dir.join("subagents").join(run_id))
 }
 
-/// Optional dedicated model settings for automatic history summarization.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SummaryModelSettings {
     pub provider: String,
@@ -194,7 +190,6 @@ impl PartialEq for SessionModelCatalog {
     }
 }
 
-/// Session storage settings for a Mimir launch.
 #[derive(Debug, Clone, PartialEq)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -206,7 +201,6 @@ pub struct SessionConfig {
     pub cwd: PathBuf,
     pub agent_dir: PathBuf,
     pub thinking_effort: ThinkingEffort,
-    /// Settings default, distinct from the active/saved request override.
     pub(crate) default_thinking_effort: ThinkingEffort,
     /// Whether the person set the effort, so a server's own default is not overridden.
     pub(crate) thinking_chosen: bool,
@@ -229,19 +223,16 @@ pub struct SessionConfig {
     pub theme_name: String,
     /// Trust resolved at launch; read it through [`Self::project_trusted_now`].
     pub project_trusted: bool,
-    /// Set when launch trusted the folder only because nothing in it needed
-    /// trust; resources added later get this instead.
+    /// Replaces launch trust once resources appear in a folder trusted only because nothing needed trust.
     pub(crate) project_trust_fallback: Option<bool>,
     pub trace: AgentTraceSettings,
 }
 
 impl SessionConfig {
-    /// Creates a fresh session for the current working directory.
     pub fn new() -> Self {
         Self::new_with_config_warnings().0
     }
 
-    /// Creates a fresh session and returns non-fatal config load warnings.
     pub fn new_with_config_warnings() -> (Self, Vec<String>) {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let store = ConfigStore::from_env();
@@ -279,8 +270,7 @@ impl SessionConfig {
         interaction: ProjectTrustInteraction,
         summary_default: SummaryDefault,
     ) -> (Self, Vec<String>) {
-        // One folder identity for every frontend, so a session started in one
-        // is found by the others.
+        // One folder identity for every frontend, so a session started in one is found by the others.
         let cwd = mimir_memory::session_cwd(&cwd.into());
         let mut config = Self::with_id(&cwd, mimir_memory::new_session_id());
         config.agent_dir = store.agent_dir().to_path_buf();
@@ -312,7 +302,6 @@ impl SessionConfig {
         (config, warnings)
     }
 
-    /// Creates a session config for `cwd` with a fixed id.
     pub fn with_id(cwd: impl Into<PathBuf>, id: impl Into<String>) -> Self {
         let cwd = cwd.into();
         let dir = mimir_memory::session_dir_for_cwd(&cwd);
@@ -345,16 +334,11 @@ impl SessionConfig {
             trace: AgentTraceSettings::from_env(),
         }
     }
-    /// Returns this session's exact raw tool-output artifact subtree.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the session id is not one safe path component.
+    /// Fails when the session id is not one safe path component.
     pub fn tool_output_artifact_dir(&self) -> mimir_types::Result<PathBuf> {
         tool_output_artifact_dir(&self.dir, &self.id)
     }
 
-    /// Returns one child's marker-protected artifact subtree under this parent session.
     pub(crate) fn subagent_tool_output_artifact_dir(
         &self,
         run_id: &str,
@@ -362,7 +346,6 @@ impl SessionConfig {
         subagent_tool_output_artifact_dir(&self.tool_output_artifact_dir()?, run_id)
     }
 
-    /// The directory holding this session's native child journals.
     pub(crate) fn subagent_journal_dir(&self) -> PathBuf {
         subagent_journal_dir(&self.dir, &self.id)
     }
@@ -376,7 +359,6 @@ impl SessionConfig {
             .join(format!("{}.trace.jsonl", self.id))
     }
 
-    /// Whether project resources may load now.
     pub fn project_trusted_now(&self) -> bool {
         crate::trust::trusted_now(&self.cwd, self.project_trusted, self.project_trust_fallback)
     }

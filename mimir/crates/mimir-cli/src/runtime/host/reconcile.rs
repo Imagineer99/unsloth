@@ -2,10 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! One declarative reconciler for every extension kind. Desired items are
-//! prepared into Components and mounted into a Context: unchanged healthy
-//! mounts are kept (before any preparation), changed ones are replaced, and
-//! removed ones are retired. A failed preparation keeps the previous mount.
+//! Unchanged healthy mounts are kept before any preparation; a failed preparation keeps the previous mount.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -24,7 +21,6 @@ pub(crate) trait ExtensionKind: Sync {
     type Item: Clone + PartialEq + Send + Sync;
     type Prepared: Send + Sync;
 
-    /// Also the subject of the entry's diagnostics, e.g. `com.example.plugin · mount: …`.
     fn id(item: &Self::Item) -> String;
 
     fn prepare(
@@ -34,15 +30,12 @@ pub(crate) trait ExtensionKind: Sync {
 
     fn component(prepared: &Self::Prepared) -> Arc<dyn Component>;
 
-    /// Runs right after a successful mount.
     fn mounted(&self, _prepared: &Self::Prepared, _mount: &Arc<MountHandle>) {}
 
-    /// Runs once every entry of the pass is mounted, before mount state is
-    /// reported: a consumer mounted before its provider has activated by now.
+    /// Runs once all entries are mounted, before state is reported: consumers mounted before providers are active by now.
     fn settled(&self, _id: &str, _diagnostics: &mut Vec<String>) {}
 }
 
-/// Entries whose removal is withheld, e.g. because their source is invalid.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) enum Retained {
     #[default]
@@ -89,16 +82,14 @@ impl<I> Live<I> {
     }
 }
 
-/// Latest unsuccessful preparation or mount, with its attempted item so it is
-/// never mistaken for a failure of a newer desired revision.
+/// Keeps the attempted item so it is never mistaken for a failure of a newer desired revision.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LoadFailure<I> {
     pub(crate) attempted: I,
     pub(crate) diagnostic: String,
 }
 
-/// Desired, applied and observed state of one entry. Mount observations are
-/// individually synchronized, not an atomic lifecycle transaction.
+/// Mount observations are individually synchronized, not one atomic transaction.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ExtensionSnapshot<I> {
     pub(crate) id: String,
@@ -110,7 +101,6 @@ pub(crate) struct ExtensionSnapshot<I> {
 }
 
 impl<I: PartialEq> ExtensionSnapshot<I> {
-    /// Desired differs from what is mounted, or nothing is mounted yet.
     pub(crate) fn pending(&self) -> bool {
         match (&self.desired, &self.live) {
             (Some(desired), Some(live)) => *desired != live.applied,
@@ -261,8 +251,7 @@ impl<I: Clone + PartialEq + Send + Sync> Reconciler<I> {
                 },
             );
         }
-        // After every mount, so a consumer mounted before its provider in this
-        // pass is not reported missing it.
+        // After every mount, so a consumer mounted before its provider is not reported missing it.
         for (id, mount) in mounted {
             kind.settled(&id, &mut diagnostics);
             failed |= mount.failure().await.is_some();
@@ -275,7 +264,6 @@ impl<I: Clone + PartialEq + Send + Sync> Reconciler<I> {
         }
     }
 
-    /// Short Context queries only: no preparation, filesystem or guest calls.
     pub(crate) async fn snapshot<K: ExtensionKind<Item = I>>(
         &self,
         desired: &Desired<I>,

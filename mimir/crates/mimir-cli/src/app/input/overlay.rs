@@ -146,7 +146,7 @@ impl App {
         Ok(())
     }
 
-    /// Commands, Sessions and Models accept only Escape while their meaning cannot be rendered.
+    /// These dialogs accept only Escape while too small to render their meaning.
     fn dialog_too_small(&self) -> bool {
         matches!(
             self.state.view.overlay,
@@ -158,7 +158,6 @@ impl App {
             .is_some_and(crate::ui::dialog_too_small)
     }
 
-    /// F3 opens model details only when they add what the dialog cannot already show.
     fn model_details_unavailable(&self, action: OverlayInputAction) -> bool {
         let (Overlay::Model(model), Some(area)) =
             (&self.state.view.overlay, self.state.view.root_area)

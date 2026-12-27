@@ -2,13 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Linux owner-loss protection for the shell's existing private process-group boundary.
-//!
-//! A signal-blocked guardian anchors the group even during soft termination. An exact
-//! owner pidfd and supervisor-lifetime pipe determine retirement, not leader exit.
-//! The guardian transfers its own pidfd to the native supervisor before command
-//! admission; normal settlement awaits that exact guardian's exit after group kill.
-//! Deliberately escaping the group (setsid/setpgid) requires stronger containment.
+//! A signal-blocked guardian anchors the process group; the owner's pidfd and a lifetime pipe retire it, not leader exit.
+
 use nix::libc;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -18,7 +13,6 @@ use std::time::Duration;
 use tokio::io::unix::AsyncFd;
 
 const CLEANUP_LIMIT: Duration = Duration::from_secs(1);
-/// Process numbers after a shell's own that are looked at for its group.
 const MAX_YOUNGER_PROCESSES: usize = 4096;
 
 #[derive(Clone)]
@@ -61,9 +55,7 @@ impl Retirement {
         }
     }
 
-    /// Pins the lifetime writer through the whole grace period. Supervisor EOF
-    /// cannot retire the guardian meanwhile. The mutex serializes every force
-    /// step, including synchronous teardown; no signal follows the first force.
+    /// The lease pins the lifetime writer, so supervisor EOF cannot retire the guardian during the grace period.
     pub(super) async fn terminate(&self) -> io::Result<()> {
         let lease = {
             let forced = self.forced.lock();
@@ -93,14 +85,12 @@ impl Retirement {
         {
             let mut forced = self.forced.lock();
             if !*forced {
-                // If EOF already won, never signal the numeric group: resume the
-                // exact guardian instead and let it retire its own anchored group.
+                // After EOF never signal the numeric group: resume the exact guardian, which retires its own group.
                 if let Some(_lease) = self.lifetime.upgrade()
                     && !self.exited()?
                 {
                     *forced = true;
                     // SAFETY: lease prevents EOF retirement, guardian masks soft
-                    // signals, and all native force senders share this mutex.
                     if unsafe { libc::kill(-self.group, libc::SIGKILL) } != 0 {
                         return Err(io::Error::last_os_error());
                     }
@@ -108,8 +98,7 @@ impl Retirement {
                 *forced = true;
             }
         }
-        // SIGCONT resumes a stopped guardian even with its signal mask blocked.
-        // The pidfd cannot target a reused PID. EOF then forces the exact group.
+        // SIGCONT resumes a stopped guardian even with signals masked; the pidfd cannot target a reused PID.
         let result = unsafe {
             libc::syscall(
                 libc::SYS_pidfd_send_signal,
@@ -158,7 +147,6 @@ impl Ownership {
         self.guardian.clone()
     }
 
-    /// Whether live processes of the group will end with the guardian.
     pub(super) fn has_other_processes(&self) -> bool {
         let Some(guardian) = &self.guardian else {
             return false;
@@ -173,8 +161,7 @@ impl Ownership {
         }) else {
             return false;
         };
-        // Listing /proc takes long on a busy machine, and the group would run on
-        // meanwhile. What the shell started is numbered between it and the newest.
+        // Listing /proc is slow on a busy machine; what the shell started is numbered between it and the newest.
         let Some(newest) = std::fs::read_to_string("/proc/loadavg")
             .ok()
             .and_then(|load| load.split_whitespace().last()?.parse::<u32>().ok())
@@ -186,7 +173,6 @@ impl Ownership {
             .take(MAX_YOUNGER_PROCESSES)
             .filter(|pid| *pid != guardian_pid)
             .any(|pid| {
-                // After the name in parentheses: state, parent, group.
                 let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
                 stat.is_ok_and(|stat| {
                     let mut fields = stat
@@ -207,9 +193,7 @@ impl Ownership {
             .guardian
             .as_ref()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "guardian not attached"))?;
-        // Callers retire only after the leader exits and output settles, so a
-        // live guardian retires at once on EOF. Bound that wait independently of
-        // the command lifetime, keeping an earlier command deadline.
+        // Bounded apart from the command's lifetime, keeping an earlier command deadline.
         let cleanup_deadline = deadline.min(tokio::time::Instant::now() + CLEANUP_LIMIT);
         if tokio::time::Instant::now() < cleanup_deadline
             && let Ok(result) = tokio::time::timeout_at(cleanup_deadline, guardian.wait()).await
@@ -217,19 +201,15 @@ impl Ownership {
             result?;
             return Ok(false);
         }
-        // Forcing before the command deadline only completes cleanup of a group
-        // whose leader already settled; it is not a command timeout.
+        // Forcing before the command deadline only completes cleanup of a settled group; it is not a command timeout.
         let expired = tokio::time::Instant::now() >= deadline;
-        // A guardian that has not retired by then is likely stopped. It
-        // is resumed by exact pidfd; a concurrent termination lease permits a
-        // coordinated hard group signal. Cleanup itself has a bounded allowance.
+        // A guardian that has not retired by now is likely stopped; it is resumed by exact pidfd.
         guardian.force()?;
         guardian.wait_bounded().await?;
         Ok(expired)
     }
 }
 
-/// Bytes of one `SCM_RIGHTS` descriptor payload.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the size of one C int descriptor (4) always fits u32"
@@ -248,13 +228,12 @@ fn pidfd(pid: libc::pid_t) -> io::Result<OwnedFd> {
 
 fn receive_guardian(socket: i32) -> io::Result<OwnedFd> {
     let mut byte = 0_u8;
-    let mut control = [0_usize; 4]; // cmsghdr-aligned and large enough for one SCM_RIGHTS fd.
+    let mut control = [0_usize; 4];
     let mut iov = libc::iovec {
         iov_base: (&raw mut byte).cast(),
         iov_len: 1,
     };
     // SAFETY: all buffers remain live and writable for recvmsg; the connected socket
-    // is private to this launch. MSG_CMSG_CLOEXEC preserves descriptor isolation.
     unsafe {
         let mut message: libc::msghdr = std::mem::zeroed();
         message.msg_iov = &raw mut iov;
@@ -314,7 +293,6 @@ pub(super) fn configure(command: &mut tokio::process::Command) -> io::Result<Own
     let fd_limit = i32::try_from(limits.rlim_cur)
         .map_err(|_| io::Error::other("shell guardian requires a finite descriptor limit"))?;
     // SAFETY: after fork this hook uses only raw, async-signal-safe operations. The
-    // guardian never returns into Rust allocation, locks, or inherited destructors.
     unsafe {
         command.pre_exec(move || {
             let shell = libc::getpid();
@@ -328,8 +306,7 @@ pub(super) fn configure(command: &mut tokio::process::Command) -> io::Result<Own
             {
                 return Err(io::Error::last_os_error());
             }
-            // Mask before fork: there is no exposed guardian/soft-signal race.
-            // Only the guardian keeps this mask; the actual command restores it.
+            // Masked before the fork, so the guardian is never exposed to a signal; only the guardian keeps the mask.
             let forked = libc::fork();
             if forked == 0 {
                 guard(
@@ -358,11 +335,9 @@ pub(super) fn configure(command: &mut tokio::process::Command) -> io::Result<Own
     })
 }
 
-/// Runs only in the forked guardian: no allocation, formatting, locking or Drop.
 unsafe fn guard(owner: i32, settled: i32, report: i32, group: libc::pid_t, fd_limit: i32) -> ! {
     // SAFETY: every operation below is a raw syscall on private descriptors/group.
     unsafe {
-        // Copy above 5 before remapping so no original descriptor is overwritten.
         let owner_copy = libc::fcntl(owner, libc::F_DUPFD_CLOEXEC, 6);
         let settled_copy = libc::fcntl(settled, libc::F_DUPFD_CLOEXEC, 6);
         let report_copy = libc::fcntl(report, libc::F_DUPFD_CLOEXEC, 6);
@@ -385,8 +360,7 @@ unsafe fn guard(owner: i32, settled: i32, report: i32, group: libc::pid_t, fd_li
                 libc::close(fd);
             }
         }
-        // Open our own identity while alive, and pass the kernel object, never a
-        // reusable numeric PID, to the owner. Native admission requires this ack.
+        // Pass the kernel object while alive, never a reusable numeric PID; admission needs this ack.
         let identity =
             libc::c_int::try_from(libc::syscall(libc::SYS_pidfd_open, libc::getpid(), 0))
                 .unwrap_or(-1);
@@ -414,8 +388,7 @@ unsafe fn guard(owner: i32, settled: i32, report: i32, group: libc::pid_t, fd_li
                 break;
             }
         }
-        // This live anchor reserves the exact private group until signalling.
-        // SIGKILL includes us; the native supervisor awaits our pidfd afterward.
+        // This live anchor reserves the group until signalling; SIGKILL includes us, the supervisor awaits our pidfd.
         libc::kill(-group, libc::SIGKILL);
         libc::_exit(0);
     }

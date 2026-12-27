@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Session ownership and control supplied by the application runtime.
-
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -35,25 +33,21 @@ pub use crate::input_types::{
 pub const SESSION_CONTROL_SERVICE: ServiceKey<SessionControlService> =
     ServiceKey::new("mimir.session-control");
 
-/// An independent transient MCP grant. Drop starts cleanup; close awaits it.
+/// Drop starts cleanup; close awaits it.
 #[async_trait]
 pub trait PluginMcpAttachment: Send + Sync {
     async fn close(&self) -> Result<(), SessionError>;
 }
 
-/// One reader of a session's public view. Items keep coming until the session
-/// closes; a reader that falls behind receives a reset rather than a gap.
+/// Items keep coming until the session closes; a reader that falls behind receives a reset rather than a gap.
 #[async_trait]
 pub trait SessionView: Send {
-    /// The next item, or `None` once the session has closed.
     async fn next(&mut self) -> Option<ViewEvent>;
 }
 
-/// Access to one live session incarnation, either owning or ambient.
 /// Only dropping the last owning attachment retires its runtime resources.
 #[async_trait]
 pub trait PluginSession: Send + Sync {
-    /// Inventory usable by this live controller; never probes provider health.
     async fn models(&self) -> Result<Vec<ProviderChoice>, SessionError>;
     async fn files(
         &self,
@@ -61,64 +55,41 @@ pub trait PluginSession: Send + Sync {
         max_results: u32,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<FilePage, SessionError>;
-    /// Rediscover without replacing provider owners or changing a running request.
     async fn refresh_models(&self) -> Result<Vec<ProviderChoice>, SessionError>;
-    /// Native admission epoch and comprehensive idle eligibility.
-    ///
-    /// # Errors
-    /// Returns an error when the session is closed or its native state is unavailable.
     fn quiescence(&self) -> Result<Quiescence, SessionError>;
-    /// Conditional owning-attachment retirement; failed cleanup remains retry-owned.
-    ///
-    /// # Errors
-    /// Returns an error when awaited retirement cleanup fails or the attachment is closed.
+    /// Conditional retirement of an owning attachment; failed cleanup remains retry-owned.
     async fn close_if_quiescent(&self, epoch: u64) -> Result<Retirement, SessionError>;
-    /// List the session's host-resolved human commands, omitting those that
-    /// need the native terminal UI.
-    ///
-    /// # Errors
-    /// Returns an error if the session has retired or its command registry is unavailable.
+    /// Lists host-resolved human commands, omitting those that need the native terminal UI.
     fn commands(&self) -> Result<Vec<crate::human_commands::Descriptor>, SessionError>;
-    /// Pin execution to the controller, not this owning attachment. A pending
-    /// callback must not keep last-owner close from cancelling and draining it.
+    /// Pin execution to the controller: a pending callback must not block last-owner close.
     fn command(
         &self,
         name: String,
         tail: String,
         cancel: tokio_util::sync::CancellationToken,
     ) -> futures::future::BoxFuture<'static, Result<CommandResult, SessionError>>;
-    /// Pins tools and execution state without starting a model turn.
     async fn tools(
         self: Arc<Self>,
         call: crate::ToolCallContext,
     ) -> Result<crate::ToolInvocation, String>;
 
-    /// Atomically connect and own transient MCP servers, retaining this session.
-    /// Cancellation returns None only after rollback succeeds. The caller must
-    /// retain and join this operation through cancellation to observe cleanup errors.
+    /// The caller must join this through cancellation to observe cleanup errors; None means rolled back.
     async fn attach_mcp(
         self: Arc<Self>,
         servers: Vec<McpServer>,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<Option<Arc<dyn PluginMcpAttachment>>, SessionError>;
-    /// Release this attachment and await any retirement it starts, including
-    /// the release of the session's cross-process execution lease.
+    /// Awaits any retirement this release starts, including release of the session's cross-process execution lease.
     async fn release(self: Arc<Self>) -> Result<(), String>;
-    /// Capture state, the saved root cut and the live cursor together.
-    ///
-    /// # Errors
-    /// Returns an error if the session has retired.
+    /// Captures state, the saved root cut and the live cursor together.
     fn open_view(&self, detail: ViewDetail) -> Result<Box<dyn SessionView>, SessionError>;
-    /// The state views deliver, read once.
     async fn state(&self) -> Result<ViewState, SessionError>;
-    /// The proposed action, only while its exact approval is pending.
+    /// Only while its exact approval is pending.
     fn approval_details(
         &self,
         user_request_id: &str,
     ) -> Result<Option<ApprovalDetails>, SessionError>;
-    /// Read a bounded page of an immutable journal cut.
     async fn read_entries(&self, selection: EntrySelection) -> Result<EntryPage, SessionError>;
-    /// Produce one public row encoding. The caller owns cancellation and awaits completion.
     async fn public_entry(
         &self,
         cut: JournalCut,
@@ -126,27 +97,16 @@ pub trait PluginSession: Send + Sync {
         output: tokio::sync::mpsc::Sender<String>,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<(), SessionError>;
-    /// Read a bounded committed model conversation without mutating it.
     async fn context_snapshot(
         &self,
         selection: ContextSelection,
     ) -> Result<ContextSnapshot, SessionError>;
-    /// The effective skill catalog, without loading skill bodies.
-    ///
-    /// # Errors
-    /// Returns an error if the session has retired.
     fn skills(&self) -> Result<Vec<SkillDescription>, SessionError>;
-    /// Effective launchable native profiles. Reading these never starts a child.
-    ///
-    /// # Errors
-    /// Returns an error if the session has retired.
     fn subagents(&self) -> Result<Vec<SubagentDescription>, SessionError>;
-    /// Read the request saved with this key anywhere in the journal, without admission.
     async fn submitted_request(
         &self,
         submission_key: String,
     ) -> Result<Option<String>, SessionError>;
-    /// Admit a prompt. A saved submission key returns its original request.
     async fn prompt(
         &self,
         input: Input,
@@ -159,16 +119,8 @@ pub trait PluginSession: Send + Sync {
         submission_key: Option<String>,
     ) -> Result<String, SessionError>;
     fn pending_follow_ups(&self) -> Result<Vec<PendingFollowUp>, SessionError>;
-    /// Add guidance to the active model run.
-    ///
-    /// # Errors
-    /// Returns an error when no run can accept guidance.
     fn steer(&self, text: String) -> Result<(), SessionError>;
-    /// Queue `plugin`'s coalesced status notice for this session's model;
-    /// the transcript attributes it to `plugin_name`.
-    ///
-    /// # Errors
-    /// Returns an error when the notice exceeds its limits or the session retired.
+    /// Queues `plugin`'s coalesced status notice for the model; the transcript attributes it to `plugin_name`.
     fn notify(&self, plugin: &str, plugin_name: &str, notice: Notice) -> Result<(), SessionError>;
     async fn configure(&self, change: ConfigurationChange) -> Result<Configuration, SessionError>;
     async fn decide_plan(
@@ -178,37 +130,22 @@ pub trait PluginSession: Send + Sync {
         status: PlanStatus,
         decision: PlanDecision,
     ) -> Result<Option<String>, SessionError>;
-    /// Change the session's goal as `/goal` does; start and resume return the
-    /// accepted request id.
     async fn change_goal(
         &self,
         revision: String,
         change: GoalChange,
     ) -> Result<Option<String>, SessionError>;
-    /// Answer one pending request by its host-assigned identity.
-    ///
-    /// # Errors
-    /// Returns an error if the request expired or the answer is invalid.
     fn answer(&self, user_request_id: &str, answers: Vec<Answer>) -> Result<(), SessionError>;
     async fn withdraw(&self, id: &str) -> Result<bool, SessionError>;
     async fn cancel_request(&self, id: &str) -> Result<bool, SessionError>;
     fn cancel_all(&self);
-    /// The session's native children; never claims a completion.
     async fn children(&self) -> Result<Vec<ChildInfo>, SessionError>;
-    /// Exactly this attempt's outcome once it is terminal, read without
-    /// claiming it. A continuation never replaces an earlier attempt's outcome.
-    ///
-    /// # Errors
-    /// Returns an error if the session retired or the child or attempt is unknown.
+    /// A continuation never replaces an earlier attempt's outcome.
     fn child_outcome(
         &self,
         handle: &str,
         attempt: u32,
     ) -> Result<Option<ChildOutcome>, SessionError>;
-    /// Queue guidance for exactly one attempt.
-    ///
-    /// # Errors
-    /// Returns an error if the session retired, the child is unknown or the text is empty.
     fn steer_child(
         &self,
         handle: &str,
@@ -216,44 +153,29 @@ pub trait PluginSession: Send + Sync {
         text: String,
         source: ControlSource,
     ) -> Result<ChildControl, SessionError>;
-    /// Request cancellation of exactly one attempt.
-    ///
-    /// # Errors
-    /// Returns an error if the session retired or the child is unknown.
     fn stop_child(
         &self,
         handle: &str,
         attempt: u32,
         source: ControlSource,
     ) -> Result<ChildControl, SessionError>;
-    /// Retained background terminals of this session's own model.
     fn terminals(&self) -> Result<Vec<TerminalInfo>, SessionError>;
-    /// Recent output of one launch without consuming the model's unread output.
     fn terminal_tail(
         &self,
         launch_id: &str,
         max_bytes: u32,
     ) -> Result<Option<String>, SessionError>;
-    /// Stop one running launch; false when it had already ended.
     async fn stop_terminal(&self, launch_id: &str) -> Result<bool, SessionError>;
 }
 
-/// Shared session creation and restoration. Implementations reuse one live
-/// controller per session identity, including sessions attached by a frontend.
+/// Implementations reuse one live controller per session identity, including frontend-attached sessions.
 #[async_trait]
 pub trait SessionControl: Send + Sync {
-    /// Seal all hosted session admission and await session/lease cleanup.
-    /// Idle-only refuses any busy/opening/retiring incarnation without cancellation.
-    /// Does not retire the calling process frontend or runtime activation root.
+    /// Seals admission, awaits cleanup; idle-only refuses if any is busy, cancels nothing; keeps calling frontend.
     async fn drain(&self, idle_only: bool) -> Result<Vec<String>, SessionError>;
-    /// Live-only access; implementations must not acquire an owning attachment.
-    ///
-    /// # Errors
-    /// Returns an error if the requested incarnation is unavailable, not ready,
-    /// or retiring.
+    /// Implementations must not acquire an owning attachment.
     fn current(&self, id: &str) -> Result<Arc<dyn PluginSession>, SessionError>;
-    /// Selectable choices under `cwd`'s effective settings and nonpersisting trust.
-    /// An explicit trust overrides saved path/ancestor policy.
+    /// Uses `cwd`'s effective settings; explicit trust overrides saved path/ancestor policy and is not persisted.
     async fn catalog(
         &self,
         cwd: String,
@@ -295,12 +217,10 @@ pub trait SessionControl: Send + Sync {
         project_trust: Option<bool>,
         summary: SummaryDefault,
     ) -> Result<Arc<dyn PluginSession>, SessionError>;
-    /// Delete a saved session that no process has open.
     async fn delete(&self, id: String) -> Result<(), SessionError>;
 }
 
 impl SessionError {
-    /// A person-readable explanation of this error.
     #[must_use]
     pub fn message(&self) -> String {
         match self {
@@ -318,7 +238,6 @@ impl SessionError {
 #[derive(Clone)]
 pub struct SessionControlService(pub Arc<dyn SessionControl>);
 
-/// The shared public transcript allowlist, compiled against each carrier's WIT types.
 pub mod public_rows {
     use crate::carrier::bindings::mimir::{
         agent::agent_types as agent, presentation::types as presentation,

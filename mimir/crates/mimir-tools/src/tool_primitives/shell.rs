@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Platform shell detection and state-wrapper helpers.
-
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
@@ -13,7 +11,6 @@ const STATE_VERSION: u8 = 1;
 const RAW_ENV_BEGIN: &str = "__MIMIR_ENV_BEGIN__";
 const POWERSHELL_UTF8_PREFIX: &str = "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}\ntry { $OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}\n";
 
-/// Supported platform shell families.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShellKind {
@@ -25,7 +22,6 @@ pub enum ShellKind {
 }
 
 impl ShellKind {
-    /// Returns the stable display name for this shell family.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -38,7 +34,6 @@ impl ShellKind {
     }
 }
 
-/// A concrete shell executable selected for command execution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DetectedShell {
     pub kind: ShellKind,
@@ -46,7 +41,6 @@ pub struct DetectedShell {
 }
 
 impl DetectedShell {
-    /// Creates a detected shell from a concrete path.
     #[must_use]
     pub fn new(kind: ShellKind, path: impl Into<PathBuf>) -> Self {
         Self {
@@ -55,7 +49,6 @@ impl DetectedShell {
         }
     }
 
-    /// Returns a deterministic fallback for the current platform.
     #[must_use]
     pub fn fallback() -> Self {
         if cfg!(windows) {
@@ -65,7 +58,6 @@ impl DetectedShell {
         }
     }
 
-    /// Builds argv for a non-interactive shell invocation.
     #[must_use]
     pub fn command_args(&self, command: &str) -> Vec<String> {
         match self.kind {
@@ -83,14 +75,12 @@ impl DetectedShell {
         }
     }
 
-    /// Returns the path rendered for metadata.
     #[must_use]
     pub fn path_display(&self) -> String {
         self.path.display().to_string()
     }
 }
 
-/// Detects the default platform shell for Mimir command execution.
 #[must_use]
 pub fn default_shell() -> DetectedShell {
     detect_default_shell().unwrap_or_else(DetectedShell::fallback)
@@ -196,7 +186,6 @@ fn shell_kind_from_path(path: &Path) -> Option<ShellKind> {
     }
 }
 
-/// Captured shell state emitted by a wrapped command.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShellStatePayload {
     pub version: u8,
@@ -207,7 +196,6 @@ pub struct ShellStatePayload {
 }
 
 impl ShellStatePayload {
-    /// Creates a state payload with the current contract version.
     #[must_use]
     pub fn new(cwd: String, env: Vec<(String, String)>, exit_code: i32) -> Self {
         Self {
@@ -219,7 +207,7 @@ impl ShellStatePayload {
     }
 }
 
-/// Private environment variable used to pass the state side-channel path to wrappers.
+/// Environment variable that passes the private state file path to wrappers.
 pub const STATE_FILE_ENV: &str = "MIMIR_INTERNAL_STATE_FILE";
 
 /// Wraps a command so its final cwd, environment, and exit code are written privately.
@@ -232,11 +220,7 @@ pub fn wrap_state_command(shell: ShellKind, command: &str) -> String {
     }
 }
 
-/// Like [`wrap_state_command`], and also records the environment the command
-/// starts with next to the state file, with the `.start` extension. A launcher
-/// may start the command from its own base environment, so the final
-/// environment alone cannot tell the command's exports from the launcher's.
-/// Only POSIX shells record it; other shells keep the final environment only.
+/// POSIX shells also record the starting environment in `.start`, since a launcher may have its own.
 #[must_use]
 pub fn wrap_launched_state_command(shell: ShellKind, command: &str) -> String {
     let wrapped = wrap_state_command(shell, command);
@@ -255,7 +239,6 @@ env
     }
 }
 
-/// Parses a state payload read from the private side-channel file.
 #[must_use]
 pub fn parse_state_payload(payload_text: &str) -> Option<ShellStatePayload> {
     parse_encoded_payload(payload_text).or_else(|| parse_raw_payload(payload_text))
@@ -317,9 +300,7 @@ exit $__mimir_exit"#
 }
 
 fn wrap_powershell(command: &str) -> String {
-    // Native completion writes LASTEXITCODE. Snapshot errors at that write, not
-    // block entry, so earlier handled/cmdlet errors cannot taint a final native exit.
-    // The observer is owned by this invocation and removed without touching others.
+    // Snapshot errors when LASTEXITCODE is written, so earlier handled errors cannot taint a final native exit.
     format!(
         r"{POWERSHELL_UTF8_PREFIX}$__mimir_state_file = [string]$env:{STATE_FILE_ENV}
 Remove-Item Env:{STATE_FILE_ENV} -ErrorAction SilentlyContinue

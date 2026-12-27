@@ -2,11 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Session listing types.
-
 use serde::{Deserialize, Serialize};
-
-// ─── Session info ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SessionInfo {
@@ -17,18 +13,15 @@ pub struct SessionInfo {
     pub cwd: Option<std::path::PathBuf>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
-    /// Normalized visible user-text summary, at most 160 scalar characters plus an ellipsis.
-    /// The complete message remains in the session transcript.
+    /// Visible user-text summary, at most 160 scalar characters plus an ellipsis.
     pub title: String,
     pub message_count: usize,
     pub model: Option<String>,
-    /// Provider-confirmed input tokens at the last recorded request on the active branch.
-    /// This is a historical measurement, not current context occupancy.
+    /// Historical, not current context occupancy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_request_tokens: Option<u64>,
 }
 
-/// Persisted provider/model/reasoning selection for one session branch.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]

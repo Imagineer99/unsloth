@@ -2,22 +2,12 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Mimir instruction loading.
-//!
-//! Loads AGENTS.md instruction files from Mimir-owned locations:
-//! 1. User: `~/.mimir/AGENTS.md`
-//! 2. Project: `AGENTS.md`, walking from ancestors to the working directory
-//! 3. Local: `.mimir/AGENTS.md`, walking from ancestors to the working directory
-//!
-//! A line `@include PATH` pulls in another file. The user's own file may name
-//! any path. A project's files load before anyone trusted the project, so they
-//! only reach files inside it.
+//! A project's files load before anyone trusted it, so their includes only reach files inside it.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-/// Scope of a Mimir instruction file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum InstructionScope {
     User = 0,
@@ -25,7 +15,6 @@ pub enum InstructionScope {
     Local = 2,
 }
 
-/// A loaded Mimir instruction file with metadata.
 #[derive(Debug, Clone)]
 pub struct InstructionFileInfo {
     pub path: PathBuf,
@@ -37,19 +26,13 @@ pub struct InstructionFileInfo {
 const MAX_INCLUDE_DEPTH: usize = 10;
 const MAX_INCLUDE_SIZE: u64 = 40_000;
 
-/// Load all Mimir instruction files for a project.
-///
-/// Files are returned in prompt order: user instructions first, then project
-/// and local files from the outermost ancestor to the working directory.
+/// Returns user instructions first, then project and local files from the outermost ancestor inward.
 #[must_use]
 pub fn load_all_instruction_files(project_root: &Path) -> Vec<InstructionFileInfo> {
     load_instruction_files(project_root)
 }
 
-/// Load Mimir instruction files for a project.
-///
-/// User instructions are loaded first. Project and local instructions are
-/// always loaded from the outermost ancestor to the working directory.
+/// User instructions load first, then project and local ones from the outermost ancestor to the working directory.
 #[must_use]
 pub fn load_instruction_files(project_root: &Path) -> Vec<InstructionFileInfo> {
     let mut files = Vec::new();
@@ -95,8 +78,7 @@ fn ancestor_dirs(project_root: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// The directory project files may include from: the repository `dir` is in,
-/// or `dir` itself outside one. Links are resolved.
+/// The repository containing `dir`, or `dir` itself outside one, with links resolved.
 fn include_root(dir: &Path) -> PathBuf {
     let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     dir.ancestors()
@@ -220,7 +202,6 @@ fn expand_includes(
     result
 }
 
-/// Build a merged instruction prompt from loaded files.
 #[must_use]
 pub fn build_instruction_prompt(files: &[InstructionFileInfo]) -> String {
     let global = files
@@ -345,7 +326,6 @@ mod tests {
             assert!(!text.contains("PRIVATE"), "{text}");
             assert_eq!(text.contains("Shared rules."), loads, "{text}");
         }
-        // Nor can a linked folder below it.
         std::fs::remove_file(project.join("AGENTS.md")).unwrap();
         symlink(temp.path(), project.join("docs")).unwrap();
         write(&project.join("AGENTS.md"), "@include docs/private.md");

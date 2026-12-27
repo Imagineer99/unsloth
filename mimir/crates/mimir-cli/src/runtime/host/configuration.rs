@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Configuration changes retain the session's ownership and persisted branch.
-
 use super::{RuntimeHost, SessionHost};
 use crate::runtime::config::EffectiveConfig;
 use color_eyre::eyre::{Result, WrapErr, eyre};
@@ -23,7 +21,6 @@ impl SessionHost {
         self.model_provider_registrations = registrations;
     }
 
-    /// Applies request-only settings while preserving the connected agent generation.
     pub(crate) async fn update_request_configuration(
         &mut self,
         runtime: &RuntimeHost,

@@ -27,7 +27,7 @@ const FOOTER_HEIGHT: u16 = 1;
 
 const PLAN_VIEW_OVERSCAN_ROWS: usize = 2;
 
-/// The selected section only; `PlanState` releases it when its source or tab changes.
+/// `PlanState` releases it when its source or tab changes.
 #[derive(Debug, Clone)]
 pub(crate) struct PlanViewBody {
     width: u16,
@@ -100,7 +100,6 @@ fn tab_strip(plan: &PlanState, width: u16) -> Option<mimir_plugin::TabStrip> {
     })
 }
 
-/// The visible body rows and their links, one overscan margin past the viewport.
 fn visible_plan_lines(
     lines: &[LinkedLine],
     scroll_offset: usize,
@@ -233,7 +232,7 @@ fn body_lines(app: &App, width: u16) -> Arc<[LinkedLine]> {
     {
         return Arc::clone(&body.lines);
     }
-    // Release the old width/theme before allocating its replacement.
+    // Frees the old lines before allocating new ones.
     *cached = None;
     let lines: Arc<[LinkedLine]> = render_section(section, width).into();
     *cached = Some(PlanViewBody {

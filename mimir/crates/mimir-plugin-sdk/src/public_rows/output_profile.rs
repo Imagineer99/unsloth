@@ -2,8 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! One bounded public projection for live and persisted reported file effects.
-//! No filesystem reads, private details decoding, or reconstruction from contents.
+//! Projects reported file effects, live or persisted; never reads files or decodes private details.
 use super::{prefix, presentation};
 use serde_json::{Value, json};
 
@@ -13,10 +12,6 @@ const MAX_LINES: usize = 256;
 const MAX_LINE_BYTES: usize = 4096;
 const MAX_PROFILE_BYTES: usize = 3072;
 
-/// Projects a reported file-change profile into its bounded public form.
-///
-/// # Panics
-/// Never: it only indexes the arrays it builds itself.
 #[must_use]
 pub fn project(profile: Option<&presentation::ToolOutputProfile>) -> Value {
     let Some(presentation::ToolOutputProfile::FileChange(profile)) = profile else {

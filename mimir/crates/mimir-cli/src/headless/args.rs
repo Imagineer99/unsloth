@@ -100,7 +100,6 @@ pub(crate) enum Command {
 pub(crate) enum ResumeRequest {
     /// `--continue`: the newest session saved in the working folder.
     Latest,
-    /// `--resume [ID|SEARCH]`
     Pick(Option<String>),
 }
 

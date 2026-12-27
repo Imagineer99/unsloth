@@ -29,16 +29,11 @@ def main() -> None:
     target = (args.target_dir or Path(os.environ.get("CARGO_TARGET_DIR", repo / "target/studio-frontend-build"))).resolve()
     output = args.output.resolve()
     env = dict(os.environ)
-    # Do not embed checkout/cache paths in assert locations or generated bindings.
-    # Keep toolchain/lockfile fixed for byte-identical builds across checkout moves.
+    # Keep checkout/cache paths out of the binary; identical builds also need a fixed toolchain and lockfile.
     encoded = env.get("CARGO_ENCODED_RUSTFLAGS")
     flags = encoded.split("\x1f") if encoded else shlex.split(env.get("RUSTFLAGS", ""))
     remaps = [(repo, "/mimir"), (target, "/mimir-target")]
-    # Cargo also uses ~/.cargo when CARGO_HOME is unset; both forms must
-    # produce the same remapped locations for a relocatable package hash.
     cargo_home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
-    # Cargo preserves the supplied spelling in rustc source paths. Normalize
-    # its input too, so aliases such as studio/../worker match the remap prefix.
     env["CARGO_HOME"] = str(cargo_home)
     remaps.append((cargo_home, "/cargo-home"))
     for original, replacement in remaps:
@@ -46,8 +41,6 @@ def main() -> None:
     env.pop("RUSTFLAGS", None)
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
     env.setdefault("CARGO_BUILD_JOBS", "4")
-    # Native, dependency-free wrapper works on Windows too; a .py shebang wrapper
-    # would not be a directly executable Cargo compiler wrapper there.
     tools = target / "studio-frontend-build-tools"
     tools.mkdir(parents = True, exist_ok = True)
     wrapper = tools / ("reproducible-rustc.exe" if os.name == "nt" else "reproducible-rustc")

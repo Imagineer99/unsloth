@@ -77,7 +77,7 @@ impl App {
         );
     }
 
-    /// Withdraws display admission immediately; the retained task still has to settle.
+    /// The retained task must still settle.
     pub(super) fn cancel_stats(&mut self) {
         if let Some(request_id) = self.pending_stats_request.take()
             && let Some(task) = self.stats_tasks.get(&request_id)

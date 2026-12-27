@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! SDK-only native composer actions and issue completion test fixture.
-
 use mimir_plugin_sdk::{
     CallContext, Commands, Completions, Plugin,
     exports::{

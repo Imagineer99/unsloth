@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! A completed goal as a card: the reviewed checklist with its evidence, in
-//! the same tinted surface as the plan card.
 use mimir_types::GoalRecord;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -74,7 +72,6 @@ pub(super) fn goal_card_lines(goal: &GoalRecord, width: u16) -> Vec<LinkedLine> 
     card::paint(rows, width)
 }
 
-/// Elapsed time and work turns, e.g. `12m · 3 turns`.
 fn summary(goal: &GoalRecord, completed_at: &str) -> String {
     let turns = match goal.work_rounds_started {
         1 => "1 turn".to_string(),

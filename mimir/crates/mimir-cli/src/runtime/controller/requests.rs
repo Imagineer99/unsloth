@@ -59,7 +59,7 @@ impl SessionController {
         }
     }
 
-    /// Returns once the request is durable and admitted, before model execution.
+    /// Returns once the request is durable and admitted, before the model runs.
     pub(crate) async fn submit(
         self: &Arc<Self>,
         input: RunInput,
@@ -84,7 +84,7 @@ impl SessionController {
             .await
     }
 
-    /// Goal edits are guidance for one exact live root, never fallback prompts.
+    /// Guidance for one exact live root, never a fallback prompt.
     pub(super) async fn submit_goal_edit_guidance(
         self: &Arc<Self>,
         root: &str,
@@ -130,8 +130,7 @@ impl SessionController {
             .realtime_follow_up()
             .with_task_intent(mimir_types::TaskIntent::Goal { goal });
             let completion = self.observe_request_completion(&id);
-            // Registration shares lifecycle admission with root settlement. Its
-            // queue owner survives the persistence await and is withdrawn at exit.
+            // Registration shares lifecycle admission with root settlement; its queue owner is withdrawn at exit.
             self.follow_ups.push(
                 QueuedFollowUp::new(id.clone(), input.clone()).with_root_owner(root.to_string()),
             );
@@ -148,8 +147,7 @@ impl SessionController {
         submission.persist().await.map(|_| ())
     }
 
-    /// Register an input before yielding to persistence. Frontends use this at
-    /// their acceptance boundary so interruption can never miss accepted input.
+    /// Registers input before yielding to persistence, so interruption cannot miss accepted input.
     pub(crate) fn prepare_submission(
         self: &Arc<Self>,
         input: RunInput,
@@ -178,8 +176,7 @@ impl SessionController {
             lifecycle
                 .ensure_active()
                 .map_err(|_| SessionError::Closed)?;
-            // Inputs accepted after interruption belong to a successor, never
-            // to the root currently draining cancellation.
+            // Inputs accepted after interruption belong to a successor, never to the root draining cancellation.
             if lifecycle.user_cancellation.is_pending() && delivery == InputDelivery::Realtime {
                 input = input
                     .with_prompt_intent(mimir_types::PromptIntent::Fresh)
@@ -216,10 +213,7 @@ impl SessionController {
         })
     }
 
-    /// Admits the built input, unless a request saved anywhere in this
-    /// conversation already carries `key`; then that request's ID is returned
-    /// and nothing new is built or checked. Keyed admissions are serialized so
-    /// concurrent deliveries admit once.
+    /// Keyed admissions are serialized; a `key` already saved returns that request's ID.
     pub(crate) async fn submit_keyed(
         self: &Arc<Self>,
         key: Option<String>,
@@ -246,8 +240,7 @@ impl SessionController {
             .map(|receipt| receipt.id)
     }
 
-    /// Hand a durable follow-up to its queue, or honour a cancel that arrived
-    /// while it was being persisted.
+    /// Honours a cancel that arrived while the follow-up was being persisted.
     async fn queue_persisted_follow_up(self: &Arc<Self>, id: &str) -> Result<(), SessionError> {
         match self.follow_ups.mark_persisted(id) {
             Some(QueuedFollowUpPersistence::CancelAfterPersist) => {
@@ -297,9 +290,7 @@ impl SessionController {
                 .expect("session lifecycle mutex poisoned")
                 .user_cancellation
                 .is_pending();
-            // A hard cancellation can end observation after journal insertion
-            // but before SteeringApplied is consumed. The durable Started receipt
-            // is authoritative too; never replay guidance already inserted.
+            // The durable Started receipt is authoritative too: never replay guidance already inserted.
             let return_unapplied = if user_interrupted && !input.applied() && !input.is_root_owned()
             {
                 if let Some(replay) = input.replay_on_interrupt() {
@@ -317,8 +308,7 @@ impl SessionController {
                                     PromptCommandStatus::Started | PromptCommandStatus::Completed
                                 )
                         });
-                    // Retain the classification before a fallible terminal append
-                    // can replace Started in the journal's reduced projection.
+                    // Classify before a fallible terminal append can replace Started in the journal's reduced projection.
                     self.follow_ups
                         .classify_interrupted_claim(input.command_id(), replay);
                     replay
@@ -351,8 +341,7 @@ impl SessionController {
         Ok(())
     }
 
-    /// Admits the next queued request, or a delivery run for wake notices when
-    /// nothing is queued. Every lease release calls this again.
+    /// Every lease release calls this again; with nothing queued it admits a delivery run for wake notices.
     pub(super) fn start_next(self: &Arc<Self>) {
         let next = {
             let mut lifecycle = self
@@ -390,8 +379,7 @@ impl SessionController {
         self.follow_ups.has_pending()
     }
 
-    /// Atomically withdraw the newest ordinary queued input for composer editing.
-    /// The owner must await `flush_cancelled_requests` after returning it to the composer.
+    /// The caller must await `flush_cancelled_requests` after returning the input to the composer.
     pub(crate) fn withdraw_latest_follow_up(self: &Arc<Self>) -> Option<RunInput> {
         let input = {
             let _lifecycle = self
@@ -422,11 +410,9 @@ impl SessionController {
         ids
     }
 
-    /// Cancel one admitted request without touching its queued successors.
     pub(crate) async fn cancel_request(&self, id: &str) -> Result<bool, String> {
         let cancelled = {
-            // Match native cancellation's lock order. Keep admission locked while
-            // stopping children so a successor can never inherit this cancellation.
+            // Keep admission locked while stopping children so a successor cannot inherit this cancellation.
             let subagents = self
                 .subagents
                 .lock()
@@ -452,8 +438,7 @@ impl SessionController {
                 self.follow_ups.cancel_request(id)
             }
         };
-        // Retry any previously interrupted flush as well. Unpersisted requests
-        // remain retained until their acceptance appends the queued record.
+        // Also retries an interrupted flush; unpersisted requests stay until acceptance appends the queued record.
         self.flush_cancelled_requests().await?;
         Ok(cancelled)
     }
@@ -507,7 +492,7 @@ impl SessionController {
         Ok(())
     }
 
-    /// Recover only terminal journal classification, never provider execution.
+    /// Recovers only the terminal journal classification, never provider execution.
     pub(super) async fn retry_failed_terminal_settlement(&self) -> Result<(), String> {
         let failed = self
             .lifecycle
@@ -600,10 +585,7 @@ impl SessionController {
             ),
             Err(error) => ("error", Some(error.to_string())),
         };
-        // Settled guidance changes queue admission and durable request state
-        // without ending its root. Earlier native observations may already have
-        // been read. Root completion holds lifecycle admission, so publish this
-        // session-wide wakeup directly rather than reacquiring that lock.
+        // Root completion holds lifecycle admission, so send directly rather than reacquire that lock.
         let _ = self.updates.send((None, SessionUpdate::State));
         self.updates.completed(Completion {
             request_id: id.to_string(),
@@ -621,8 +603,7 @@ pub(crate) struct PromptLease {
     settled: bool,
 }
 
-/// A finished request retains admission until its frontend has presented the
-/// terminal result. Dropping it delivers completion and admits queued work.
+/// Holds admission until the frontend presents the result; dropping it admits queued work.
 pub(crate) struct PromptCompletion {
     lease: PromptLease,
     pub(crate) outcome: Result<PromptOutcome, PromptError>,
@@ -632,7 +613,6 @@ pub(crate) struct PromptCompletion {
 }
 
 impl PromptCompletion {
-    /// Admission remains held while the frontend records its terminal result.
     pub(crate) async fn record_run_finished(
         &self,
         payload: &serde_json::Value,
@@ -686,8 +666,7 @@ impl PromptLease {
     }
 
     pub(crate) async fn run(self, input: RunInput) -> Result<PromptCompletion, PromptError> {
-        // A disconnected waiting frontend cancels its run. The owned driver keeps
-        // draining cancellation before it releases admission for another request.
+        // A disconnected waiting frontend cancels its run; the driver drains cancellation before releasing admission.
         let _cancel = self.token.clone().drop_guard();
         self.spawn(input, None, None)
             .await
@@ -698,10 +677,7 @@ impl PromptLease {
         &self,
         outcome: Result<PromptOutcome, PromptError>,
     ) -> Result<PromptOutcome, PromptError> {
-        // Linearize exact cancellation before capturing stopped children. An
-        // accepted cancellation has finished stop_all under this lifecycle lock;
-        // a later one sees the sealed token and cannot enlarge the drain set.
-        // Admission stays held by the lease through cleanup and publication.
+        // Lock order is subagents, then lifecycle; sealing the token stops later cancels enlarging the drain set.
         let cancelled = {
             let subagents = self
                 .actor
@@ -714,9 +690,7 @@ impl PromptLease {
                 .lock()
                 .expect("session lifecycle mutex poisoned");
             let cancelled = self.token.is_cancelled();
-            // Frontends may cancel this token directly without controller.cancel.
-            // Stop their independent child tokens before sealing/snapshotting,
-            // using the same subagents -> lifecycle ordering as exact cancel.
+            // Frontends may cancel this token directly without `controller.cancel`.
             if cancelled {
                 subagents.stop_all();
             }
@@ -724,11 +698,9 @@ impl PromptLease {
             self.token.cancel();
             cancelled
         };
-        // This also runs after provider errors, early admission failures and
-        // cancellation. Withdraw before waiting, so goal children enter the drain.
+        // Also runs after errors and cancellation. Withdraw before waiting, so goal children enter the drain.
         let settlement = self.actor.settle_goal_children().await;
-        // Persisted, unclaimed guidance has no late-persistence callback left.
-        // Settle its receipts here, without relying on a later projection flush.
+        // Persisted, unclaimed guidance has no late-persistence callback left, so settle its receipts here.
         let cancellations = self.actor.flush_cancelled_requests().await;
 
         let mut outcome = match self.actor.subagents().wait_for_stopped().await {
@@ -748,9 +720,7 @@ impl PromptLease {
             Ok(_) if cancelled => Ok(PromptOutcome::new(mimir_types::StopReason::Cancelled)),
             other => other,
         };
-        // Settling the accepted cancellation owns this request's retained
-        // processes, including when it was stopped while awaiting children
-        // after its own run had already finished.
+        // Cancellation owns this request's retained processes, even if stopped awaiting children after its run ended.
         let cancelled = cancelled
             || matches!(
                 &outcome,
@@ -798,16 +768,13 @@ impl PromptLease {
                 Err(error) => Err(PromptError::Failed(error)),
             };
 
-            // Drain this request before taking the persistence/publication fence:
-            // observers may invoke independent tools and must not wait on our guard.
+            // Drain before taking the fence: observers may invoke tools and must not wait on our guard.
             self.actor.observation_broker.drain().await;
             let projection_commit = self.actor.observation_broker.projection_commit().await;
             let (outcome, checkpoint) = match self.actor.settle_request(&input, &outcome).await {
                 Ok(target) => (outcome, Some(target)),
                 Err(error) => {
-                    // Keep ownership of terminal persistence after the driver
-                    // releases root admission. Awaited recovery retries only
-                    // classification, never execution; restart remains busy.
+                    // Recovery retries only the classification, never execution; restart stays busy.
                     self.actor
                         .lifecycle
                         .lock()
@@ -816,8 +783,7 @@ impl PromptLease {
                     (Err(PromptError::Failed(error)), None)
                 }
             };
-            // The durable plan lifecycle transition must reach frontends before
-            // this request's completion releases admission for successor work.
+            // Frontends must see the plan transition before completion releases admission.
             self.actor.publish_implementing_plan_lifecycle(&input).await;
 
             let _ = completed.send(PromptCompletion {
@@ -888,7 +854,6 @@ impl Drop for PromptLease {
     }
 }
 
-/// Owns synchronous admission through the durable acceptance append.
 #[must_use = "retain and persist an accepted submission"]
 pub(crate) struct InputSubmission {
     actor: Arc<SessionController>,

@@ -516,8 +516,7 @@ fn thinking_shimmer_intensity(animation_tick: u64, index: usize, track_width: us
 }
 
 fn thinking_header_lines(header: &Line<'_>, width: u16) -> Vec<Line<'static>> {
-    // A status header owns one row in both states, even when the timer grows or
-    // Thinking becomes Thought. Body markdown alone may wrap into more rows.
+    // A status header keeps to one row.
     let mut remaining = usize::from(width);
     let spans = header
         .spans

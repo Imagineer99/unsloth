@@ -7,7 +7,6 @@ use super::{Value, api, json};
 use crate::protocol;
 use crate::protocol::Error;
 
-/// Transfer whole native entries. A deferred entry remains on the next page.
 pub struct EntryPage {
     cut: api::JournalCut,
     entries: Vec<(String, Vec<Value>)>,

@@ -67,9 +67,9 @@ pub struct SceneSpan {
     pub tone: Tone,
     pub emphasis: Emphasis,
     pub decoration: Decoration,
-    /// Validated absolute URL the host opens on click.
+    /// Validated absolute URL.
     pub link: Option<String>,
-    /// Exact host-rendered styling; guest spans use semantic tone and emphasis.
+    /// Host only; guest spans use tone and emphasis.
     pub style: Option<ratatui_core::style::Style>,
 }
 
@@ -89,7 +89,6 @@ impl SceneSpan {
         }
     }
 
-    /// A span of `text` that keeps this span's styling.
     #[must_use]
     pub(crate) fn restyled(&self, text: impl Into<String>) -> Self {
         Self {
@@ -131,11 +130,9 @@ pub enum Align {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ColumnWidth {
-    /// The widest cell; the widest fit column gives way once fill columns
-    /// have none left.
+    /// The widest cell; shrinks once fill columns have none left.
     Fit,
     Fixed(u16),
-    /// An even share of the columns left over.
     Fill,
 }
 
@@ -160,10 +157,8 @@ pub struct SceneTable {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TabStyle {
-    /// The selected tab's background is highlighted, as native tabs are.
     #[default]
     Filled,
-    /// The selected tab is marked by accent text alone.
     Plain,
 }
 
@@ -177,7 +172,6 @@ pub struct SceneTab {
 pub enum SceneBlock {
     Line(SceneLine),
     Paragraph(Vec<SceneSpan>),
-    /// Markdown source rendered and wrapped by the host's text renderer.
     Markdown(String),
     Table(SceneTable),
     Tabs {
@@ -229,8 +223,6 @@ impl SceneSnapshot {
             .find(|callback| callback.handler == handler)
     }
 
-    /// Whether a line, table row or tab strip can take keyboard focus: the
-    /// rows the focus marker can stand beside.
     pub(super) fn has_focusable_rows(&self) -> bool {
         let focusable = |handler: &Option<InputHandlerId>| {
             handler
@@ -278,7 +270,6 @@ pub enum HostRegion {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ViewExtent {
-    /// Content-sized temporary view in place of the native composer chrome.
     Composer,
     #[default]
     Content,
@@ -298,7 +289,6 @@ pub enum SurfaceKind {
     HostSlot {
         slot: HostSlot,
     },
-    /// Activation-owned interactive content adjacent to the transcript.
     Inline {
         title: String,
         fallback: String,
@@ -315,13 +305,11 @@ pub enum SurfaceKind {
     },
 }
 
-/// Panels shorter than this spend no rows on vertical padding.
 const PANEL_PADDED_MIN_HEIGHT: u16 = 5;
 /// Columns left of a row that hold its focus marker.
 pub(super) const MARKER_WIDTH: u16 = 2;
 
 impl SurfaceKind {
-    /// Host-owned chrome is outside guest content and its input hit regions.
     #[must_use]
     pub fn content_area(&self, area: SceneRect) -> SceneRect {
         let wide = |padding: u16| if area.width >= 8 { padding } else { 0 };
@@ -332,8 +320,6 @@ impl SurfaceKind {
             } => {
                 let (top, bottom) = match area.height {
                     0..=2 => (0, 0),
-                    // Preserve body rows in short composer viewports before
-                    // spending space on top/bottom breathing room.
                     3..=6 => (1, 0),
                     _ => (2, 1),
                 };
@@ -342,7 +328,6 @@ impl SurfaceKind {
             Self::View { .. } => (wide(2), wide(2), 0, 0),
             Self::Overlay { .. } if area.width >= 8 && area.height >= 7 => (3, 3, 2, 2),
             Self::Overlay { .. } if area.width >= 8 && area.height >= 5 => (3, 3, 1, 1),
-            // The panel's rule, then room for the focus marker.
             Self::Panel { .. } => {
                 let padded = u16::from(area.height >= PANEL_PADDED_MIN_HEIGHT);
                 (wide(3), wide(2), padded, padded)
@@ -357,10 +342,7 @@ impl SurfaceKind {
         }
     }
 
-    /// Where rows are drawn: the content area, less a gutter when `scene` has
-    /// focusable rows and the padding cannot hold the focus marker. A marker
-    /// never touches an overlay's border or a panel's rule. Measurement and
-    /// drawing share this width.
+    /// Measurement and drawing must share this width.
     #[must_use]
     pub(super) fn row_area(&self, scene: &SceneSnapshot, area: SceneRect) -> SceneRect {
         let content = self.content_area(area);
@@ -382,7 +364,6 @@ impl SurfaceKind {
         }
     }
 
-    /// Columns of padding and chrome beside a side panel's or overlay's content.
     pub(super) fn horizontal_chrome(&self) -> u16 {
         match self {
             Self::Panel { .. } => 5,
@@ -391,7 +372,6 @@ impl SurfaceKind {
         }
     }
 
-    /// Rows added around `content` rows; a short panel keeps every row for content.
     pub(super) fn vertical_chrome(&self, content: u16) -> u16 {
         match self {
             Self::View {
@@ -487,17 +467,16 @@ pub struct SceneRect {
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct InlineAnchor {
-    /// Number of committed transcript turns visible when this block first appeared.
+    /// Committed transcript turns when this block first appeared.
     pub turn: usize,
-    /// Number of parts already visible in the then-progressing turn.
+    /// Parts already visible in the then-progressing turn.
     pub part: usize,
-    /// Stable ordering for blocks first published at the same transcript point.
     pub sequence: u64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HostFrame {
-    /// Temporarily yield extension views to a native question or review decision.
+    /// Yields extension views to a native question or review decision.
     pub host_input: bool,
     pub header_height: u16,
     pub input_height: u16,
@@ -506,7 +485,6 @@ pub struct HostFrame {
     pub inline_menu_height: u16,
     pub transcript_gap_height: u16,
     pub min_transcript_height: u16,
-    /// Current transcript position used to anchor newly published inline blocks.
     pub transcript_turns: usize,
     pub progressing_parts: usize,
 }
@@ -555,7 +533,7 @@ pub struct PreparedSurface {
     pub scene: SceneSnapshot,
     pub area: SceneRect,
     pub content: super::PreparedContent,
-    /// Present only for inline surfaces; retained across scene refresh generations.
+    /// Inline surfaces only; retained across scene refreshes.
     pub inline_anchor: Option<InlineAnchor>,
 }
 
@@ -569,7 +547,6 @@ impl PreparedSurface {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PreparedScene {
     pub class: LayoutClass,
-    /// The host-owned application root after wide semantic panels reserve columns.
     pub host_view: SceneRect,
     pub host_slots: HostSlotHeights,
     pub frame: PreparedHostFrame,

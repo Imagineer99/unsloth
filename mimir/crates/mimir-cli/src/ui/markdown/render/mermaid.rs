@@ -11,28 +11,19 @@ use ratatui::text::{Line, Span};
 use super::{MarkdownLine, MarkdownLineKind};
 use mermaid_text::layout::LayoutBackend;
 
-// Tight spacing (`-x 2 -y 1`) keeps flowchart and state diagrams compact. This
-// is the closest `mermaid-text` equivalent. In
-// `mermaid-text`, overriding gaps bypasses its width-compaction fallback, so
-// keep the override only while it fits the active terminal width.
+// Overriding gaps bypasses `mermaid-text` width compaction, so override only while it fits the width.
 pub(super) const COMPACT_FLOWCHART_GAPS: (usize, usize) = (2, 1);
 
-// Keep large diagrams inside a stable transcript-sized canvas. Wider terminals
-// should not let Mermaid consume the full screen, while narrower terminals clip
-// intact box-art rows instead of forcing geometry-breaking text wraps.
+// Caps diagram width on wide terminals; narrower ones clip rows, since wrapping would break the box art.
 pub(super) const MAX_MERMAID_RENDER_WIDTH: usize = 150;
 
-// Wide LR/RL diagrams need a smaller target before `mermaid-text` starts
-// wrapping labels and packing columns. 85 keeps labels readable if native
-// compaction is worth trying before we give up and show the source.
+// Wide LR/RL diagrams need a smaller target before `mermaid-text` wraps labels; 85 keeps labels readable.
 pub(super) const TIGHT_MERMAID_RENDER_WIDTH: usize = 85;
 
-// The native backend can spend seconds trying to compact large flowcharts.
-// Only use it when the default rendering is close enough to plausibly fit.
+// The native backend can spend seconds compacting large flowcharts, so skip it when far too wide.
 pub(super) const NATIVE_FALLBACK_MAX_OVERFLOW_PERCENT: usize = 150;
 
-// Tall terminal diagrams crowd out the surrounding plan text. Try a horizontal
-// flowchart before falling back to source for diagrams beyond this height.
+// Tall diagrams crowd out plan text; beyond this height try a horizontal flowchart, then fall back to source.
 pub(super) const MAX_MERMAID_RENDER_HEIGHT: usize = 32;
 
 #[derive(Debug)]

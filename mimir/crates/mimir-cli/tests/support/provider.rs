@@ -2,9 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Loopback OpenAI-compatible provider. Each chat completion request is handed
-//! to the test, which answers it; anything else (including local port probes)
-//! gets a 404.
+//! Anything but a chat completion request, including local port probes, gets a 404.
 
 #![allow(
     dead_code,
@@ -58,8 +56,7 @@ impl ProviderRequest {
         self.reply("200 OK", "text/event-stream", body);
     }
 
-    /// Hold a real SSE connection open between test-controlled frames.
-    /// Dropping the sender closes the response; the socket retains its deadline.
+    /// Dropping the sender closes the response.
     pub(crate) fn begin_stream(self) -> Sender<String> {
         let (send, receive) = mpsc::channel();
         self.response
@@ -76,7 +73,6 @@ impl ProviderRequest {
         self.respond(&text_completion(text));
     }
 
-    /// Call an advertised tool.
     pub(crate) fn tool(self, id: &str, name: &str, arguments: &Value) {
         assert!(
             self.body["tools"]

@@ -22,16 +22,13 @@ impl GuestInterceptor {
             .ok_or_else(|| "guest activation has retired".to_string())
     }
 
-    /// Model-facing explanation once a carrier failure ended this callback's
-    /// activation: which plugin is down, why, and whether it is restarting.
+    /// Model-facing reason a carrier failure ended this activation, and whether it is restarting.
     #[must_use]
     pub fn outage(&self) -> Option<String> {
         self.mount_failure.outage()
     }
 
-    /// Whether this callback's plugin is mounted but not running, as after a
-    /// carrier failure until a restart activates it again. False while it
-    /// runs, and once it is disabled, uninstalled or replaced.
+    /// True while the plugin is mounted but not running; false once disabled, uninstalled or replaced.
     pub async fn is_down(&self) -> bool {
         self.mount_failure.is_down().await
     }
@@ -105,9 +102,6 @@ impl GuestInterceptor {
         }
     }
 
-    /// # Errors
-    /// Returns an error if the activation retires, the invocation is cancelled,
-    /// or its guest callback fails.
     pub async fn execute_accepted_command(
         &self,
         callback: GuestHumanCommandCallback,
@@ -144,9 +138,6 @@ impl GuestInterceptor {
             .await
     }
 
-    /// # Errors
-    /// Returns an error if the activation retires, the invocation is cancelled,
-    /// or its guest callback fails.
     pub async fn intercept_turn_input(
         &self,
         callback: GuestAgentInterceptorCallback,
@@ -170,10 +161,6 @@ impl GuestInterceptor {
         .await
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the activation has retired, admission is cancelled, the deadline expires, or the guest callback traps or returns an error.
     pub async fn intercept_model_request(
         &self,
         callback: GuestAgentInterceptorCallback,
@@ -197,10 +184,6 @@ impl GuestInterceptor {
         .await
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the activation has retired, admission is cancelled, the deadline expires, or the guest callback traps or returns an error.
     pub async fn intercept_model_response_stream(
         &self,
         callback: GuestAgentInterceptorCallback,
@@ -272,9 +255,7 @@ impl GuestInterceptor {
         })
     }
 
-    /// # Errors
-    /// Returns the guest's refusal, or an error if the activation retires, the
-    /// invocation is cancelled, or its guest callback fails.
+    /// An `Err` may be the guest's refusal of the launch.
     pub async fn intercept_shell_launch(
         &self,
         callback: GuestAgentInterceptorCallback,
@@ -300,9 +281,6 @@ impl GuestInterceptor {
         .await
     }
 
-    /// # Errors
-    /// Returns an error if the activation retires, the invocation is cancelled,
-    /// or its guest callback fails.
     pub async fn intercept_tool_pre_execution(
         &self,
         callback: GuestAgentInterceptorCallback,
@@ -328,10 +306,6 @@ impl GuestInterceptor {
         .await
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the activation has retired, admission is cancelled, the deadline expires, or the guest callback traps or returns an error.
     pub async fn intercept_tool_execution(
         &self,
         callback: GuestAgentInterceptorCallback,
@@ -359,12 +333,6 @@ impl GuestInterceptor {
         .await
     }
 
-    /// Executes one guest-contributed Tool callback with the host invocation
-    /// context available to nested Tool Catalog imports.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the activation has retired, admission is cancelled, the deadline expires, or the guest callback traps or returns an error.
     pub async fn execute_contributed_tool_at_generation(
         &self,
         callback: GuestAgentInterceptorCallback,
@@ -392,10 +360,6 @@ impl GuestInterceptor {
         .await
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the activation has retired, admission is cancelled, the deadline expires, or the guest callback traps or returns an error.
     pub async fn intercept_tool_post_execution(
         &self,
         callback: GuestAgentInterceptorCallback,
@@ -421,10 +385,6 @@ impl GuestInterceptor {
         .await
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the activation has retired, admission is cancelled, the deadline expires, or the guest callback traps or returns an error.
     pub async fn intercept_turn_stopping(
         &self,
         callback: GuestAgentInterceptorCallback,

@@ -5,9 +5,7 @@
 package mimir:json@1.0.0;
 
 interface types {
-    /// Owned recursive JSON tree used only for genuinely arbitrary JSON values.
-    /// Child indexes refer to entries in `json-value.nodes`; adapters reject cycles,
-    /// duplicate ownership, unreachable nodes, and out-of-range indexes.
+    /// Child indexes refer to `json-value.nodes`; adapters reject cycles.
     record json-field { key: string, value: u32 }
     variant json-node {
         null,

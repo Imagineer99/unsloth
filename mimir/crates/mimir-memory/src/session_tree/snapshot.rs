@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Live session tree snapshots.
-
 use std::sync::Arc;
 
 use mimir_types::{
@@ -24,7 +22,6 @@ use super::{
     tree_rows::tree_rows_from_entries,
 };
 
-/// Cached tree rows for one live session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionTreeSnapshot {
     pub session_id: String,
@@ -33,7 +30,6 @@ pub struct SessionTreeSnapshot {
     pub selected_entry_id: Option<String>,
 }
 
-/// Active branch projection for one live session generation.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct SessionProjectionSnapshot {
     pub session_id: String,
@@ -59,7 +55,6 @@ pub struct SessionProjectionSnapshot {
     pub workspace_runtime_state: WorkspaceRuntimeState,
     pub transcript_counts: SessionTranscriptCounts,
     pub usage: Usage,
-    /// Time of the newest entry on the active branch.
     pub updated_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
@@ -68,12 +63,9 @@ pub struct SessionProjectionSnapshot {
 pub struct SessionControlSnapshot {
     pub prompt_commands: Vec<SessionRequestState>,
     pub latest_plan_lifecycle: Option<SessionPlanLifecycle>,
-    /// How many documents the latest plan has had on the active branch: 1 for
-    /// its first, plus one for each later proposal that changed it while under
-    /// review. 0 without a plan.
+    /// Latest plan's version: 1, plus one per later proposal that changed it under review; 0 without a plan.
     pub latest_plan_version: u32,
     pub goal: Option<mimir_types::GoalRecord>,
-    /// Time of the newest entry on the active branch.
     pub updated_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
@@ -102,7 +94,6 @@ impl SessionControlSnapshot {
         }
     }
 
-    /// Keeps `updated_at` current as entries are appended to the active branch.
     pub(crate) fn saw(&mut self, entry: &SessionEntry) {
         self.updated_at = self.updated_at.max(entry_time(entry));
     }
@@ -153,38 +144,31 @@ impl SessionProjectionSnapshot {
     }
 }
 
-/// Checkpoint data for the newest run with any terminal status.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct TerminalRun {
-    /// How the run ended; interrupted and failed runs are boundaries too.
+    /// Interrupted and failed runs are boundaries too.
     pub status: super::RunLifecycleStatus,
-    /// Last message covered by the checkpoint facts.
     pub source_boundary: String,
-    /// Exact provider-valid observation messages selected from the run tail.
     pub observation_messages: Vec<Message>,
 }
 
-/// Public content retains its immutable journal identity across compression.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct SessionDisplayEntry {
     pub entry_id: String,
-    /// The saved entry's own timestamp.
     pub at: String,
     pub item: SessionDisplayItem,
 }
 
-/// A borrowed public transcript of one immutable journal cut.
 #[derive(Debug)]
 pub struct SessionDisplayCut<'a> {
     /// Normalized cut; `Root` for an empty journal.
     pub leaf: SessionLeafTarget,
     /// Journal entry IDs from the root to the cut, in order.
     pub path: Vec<&'a str>,
-    /// Public entry descriptors. Payloads are materialized only after selection.
+    /// Payloads are materialized only after selection.
     pub entries: Vec<SessionDisplayEntryRef<'a>>,
 }
 
-/// A public entry's identity and borrowed source, without a cloned payload.
 #[derive(Debug)]
 pub struct SessionDisplayEntryRef<'a> {
     pub entry_id: &'a str,
@@ -193,11 +177,7 @@ pub struct SessionDisplayEntryRef<'a> {
 }
 
 impl SessionDisplayEntryRef<'_> {
-    /// Clones the borrowed entry into an owned display entry.
-    ///
-    /// # Panics
-    /// Never for references this crate hands out: they are only built for
-    /// entries that have a public display item.
+    /// Never panics for references this crate hands out: they always have a public display item.
     #[must_use]
     pub fn materialize(&self) -> SessionDisplayEntry {
         let item = if let Some(compaction) = self.entry.compaction() {
@@ -219,7 +199,6 @@ impl SessionDisplayEntryRef<'_> {
     }
 }
 
-/// Display item for rebuilding the active visible transcript.
 #[expect(
     clippy::large_enum_variant,
     reason = "session display items are persisted projection values; boxing only messages would add pervasive API churn for a size-only lint"
@@ -236,42 +215,35 @@ pub enum SessionDisplayItem {
     Goal(SessionGoalEvent),
 }
 
-/// A goal change a reader sees.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct SessionGoalEvent {
     pub event: mimir_types::GoalEvent,
     pub change: mimir_types::GoalChange,
 }
 
-/// Persisted detail for a visible compaction checkpoint.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct SessionCompactionDisplay {
     pub trigger: SessionCompactionTrigger,
     pub checkpoint_id: String,
-    /// Exact model messages persisted by this checkpoint.
     pub messages: Vec<Message>,
 
     pub measurement: Option<super::SessionCompactionMeasurement>,
 }
 
-/// Resolved tree selection for navigation and fork operations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSelection {
-    /// Immutable persisted entry chosen by the caller.
     pub selected_entry_id: String,
     /// Effective continuation leaf (the parent for editable user prompts).
     pub target_leaf: SessionLeafTarget,
     pub editor_text: Option<String>,
 }
 
-/// Counts derived from a projected transcript.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct SessionTranscriptCounts {
     pub assistant_turns: usize,
     pub tool_results: usize,
 }
 
-/// Result of moving a live session leaf.
 #[derive(Debug, Clone)]
 pub struct SessionMoveOutcome {
     pub changed: bool,
@@ -279,11 +251,6 @@ pub struct SessionMoveOutcome {
 }
 
 impl SessionTreeSnapshot {
-    /// Builds tree rows from an indexed transcript.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the selected active path is invalid.
     pub fn from_transcript(
         session_id: impl Into<String>,
         transcript: &SessionTranscript,
@@ -299,7 +266,6 @@ impl SessionTreeSnapshot {
         ))
     }
 
-    /// Builds tree rows from cached entries and an active path.
     #[must_use]
     pub(crate) fn from_active_path(
         session_id: impl Into<String>,
@@ -323,11 +289,6 @@ impl SessionTreeSnapshot {
 }
 
 impl SessionProjectionSnapshot {
-    /// Builds a projection snapshot from a transcript.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the selected active path or projection is invalid.
     pub fn from_transcript(
         session_id: impl Into<String>,
         generation: u64,
@@ -345,7 +306,6 @@ impl SessionProjectionSnapshot {
         ))
     }
 
-    /// Builds a projection snapshot from an already validated active path.
     #[must_use]
     pub(crate) fn from_active_path(
         session_id: impl Into<String>,
@@ -561,7 +521,6 @@ pub(super) fn observation_messages(entries: &[&SessionEntry]) -> Vec<Message> {
 }
 
 impl SessionProjectionSnapshot {
-    /// Returns this snapshot's concrete optimistic-concurrency revision.
     #[must_use]
     pub fn revision(&self) -> SessionRevision {
         SessionRevision::new(
@@ -702,8 +661,7 @@ fn display_item_from_entry(entry: &SessionEntry) -> Option<SessionDisplayItem> {
         if let Message::Assistant(assistant) = &mut message
             && let mimir_types::MessageContent::Blocks(blocks) = &mut assistant.content
         {
-            // Model-requested calls become public only after their admission
-            // record has captured effective input and the pinned owner semantics.
+            // Model-requested calls become public only after their admission record captures effective input.
             blocks.retain(|block| {
                 !matches!(
                     block,
@@ -713,8 +671,7 @@ fn display_item_from_entry(entry: &SessionEntry) -> Option<SessionDisplayItem> {
                     }
                 )
             });
-            // A call-only model message has no public row of its own. Its
-            // admission supplies the single authored start at the correct boundary.
+            // A call-only model message has no public row; its admission supplies the single authored start.
             if blocks.is_empty() {
                 return None;
             }

@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Single process frontend owning SDK conversations and ordered lifecycle views.
 use crate::{
     admission::Overlap,
     control, projection,
@@ -26,8 +25,7 @@ use std::{
 
 const MAX_PENDING_COMMANDS: usize = 64;
 
-// These futures never escape Frontend::run. They borrow its live callback authority
-// and retain their exact SDK attachment; no task or borrowed context is detached.
+// These futures borrow the live callback context and must never escape `Frontend::run`.
 enum Completion {
     Opened {
         id: protocol::RequestId,
@@ -109,7 +107,6 @@ fn attach_control_details(state: &mut Value, session: &api::Session) {
     }
 }
 
-/// Adds `approval` to each projected user request that is a live tool approval.
 fn attach_approvals(requests: &mut [Value], session: &api::Session) {
     for request in requests {
         if let Some(id) = request["id"].as_str()
@@ -331,8 +328,7 @@ struct View {
     reader: LocalBoxStream<'static, api::ViewEvent>,
     projection: projection::Projection,
 }
-/// A lifecycle view kept for the conversation's summary. Unlike a `View` it
-/// does not hold the conversation open against idle retirement.
+/// Unlike a `View`, it does not hold the conversation open against idle retirement.
 struct Watch {
     reader: LocalBoxStream<'static, api::ViewEvent>,
     watched: Watched,
@@ -376,7 +372,6 @@ struct Runtime {
     diagnostics: HashMap<String, control::Diagnostics>,
     receipts: HashMap<String, control::Receipts>,
     views: HashMap<String, View>,
-    /// Present for every owned conversation once a client asks for summaries.
     watches: Option<HashMap<String, Watch>>,
     notifications: VecDeque<Value>,
     next_subscription: u64,
@@ -428,13 +423,11 @@ impl Runtime {
         }
         Ok(&owner.session)
     }
-    /// Whether `session` is still the current attachment of `conversation`.
     fn is_current(&self, conversation: &str, session: &Rc<api::Session>) -> bool {
         self.sessions
             .get(conversation)
             .is_some_and(|owner| Rc::ptr_eq(&owner.session, session))
     }
-    /// Drops the per-conversation state that outlives no attachment.
     fn forget(&mut self, conversation: &str) {
         self.diagnostics.remove(conversation);
         self.receipts.remove(conversation);
@@ -446,7 +439,6 @@ impl Runtime {
             ));
         }
     }
-    /// Starts summarizing each owned conversation that has no live watch.
     fn watch_all(&mut self) {
         let Some(watches) = &mut self.watches else {
             return;
@@ -476,9 +468,7 @@ impl Runtime {
         }
         let mut released = Vec::new();
         for (id, owner) in &mut self.sessions {
-            // Retained work clones the exact attachment before its native future
-            // is polled, and holds it through completion reconciliation. Never
-            // retire that attachment or race an explicit owning close.
+            // Never retire an attachment that retained work still holds, or race an explicit close.
             if self.views.values().any(|view| view.conversation == *id)
                 || Rc::strong_count(&owner.session) > 1
                 || owner.failed_epoch.is_some()
@@ -495,16 +485,13 @@ impl Runtime {
                     continue;
                 }
             };
-            // Sample per owner after its native observation, never reusing the
-            // start of a pass across another owner's awaited cleanup.
+            // Sample after each owner's observation: another owner's awaited cleanup may have taken time.
             let now = wasip3::clocks::monotonic_clock::now();
             let epoch = status.quiescent.then_some(status.epoch);
             let Some(epoch) = owner.retention.observe(now, epoch) else {
                 continue;
             };
-            // Native linearizes work/owner admission with this conditional close.
-            // The plugin loop serializes view commands with maintenance, retaining
-            // the owner until awaited native confirmation (including failures).
+            // Native closes only if still quiescent; keep the owner until it confirms release.
             match owner.session.close_if_quiescent(context, epoch).await {
                 Ok(result) if result.released => released.push(id.clone()),
                 Ok(_) => owner.retention.interrupt(),
@@ -870,9 +857,7 @@ impl Runtime {
             .or_default()
             .reserve(&operation)?;
         self.interrupt(&conversation);
-        // Native resolves the name and owns every admission check. Native names
-        // take priority over plugin short names, so discovery identifies native
-        // compression exactly.
+        // Native names take priority over plugin short names, so this identifies native compression.
         let compression = session.commands().is_ok_and(|descriptors| {
             descriptors
                 .iter()
@@ -901,8 +886,7 @@ impl Runtime {
         }
         .boxed_local())
     }
-    /// Admits a command that waits on native work as a retained future, or hands
-    /// the command back to be answered inline by [`Self::command`].
+    /// `Err` hands the command back to be answered inline by [`Self::command`].
     fn start<'a>(
         &mut self,
         context: &'a CallContext,
@@ -1001,8 +985,7 @@ impl Runtime {
             .close(&self.owner(&conversation)?.content);
         self.interrupt(&conversation);
         self.closing.insert(conversation.clone());
-        // This ends read/answer authority immediately, not native cleanup. Only
-        // the retained close completion below may acknowledge owning release.
+        // Ends read/answer authority immediately; only the close completion may acknowledge release.
         self.end_views(&conversation, json!({"type":"closed"}));
         Ok(async move {
             let result = session.close(context).await.map_err(native_error);
@@ -1141,8 +1124,7 @@ impl Runtime {
                 compression,
                 result,
             } => {
-                // The saved ID can be reopened before an older invocation settles.
-                // Only its exact attachment may update receipts or diagnostics.
+                // The saved ID may be reopened before this settles; only its exact attachment may update state.
                 let current = self.is_current(&conversation, &session);
                 let result = result.map(|native| {
                     if compression
@@ -1158,7 +1140,6 @@ impl Runtime {
                     public["operation_id"] = json!(operation);
                     public
                 });
-                // A concurrent explicit close may already have released this owner.
                 if current {
                     if let Some(receipts) = self.receipts.get_mut(&conversation) {
                         receipts.settle(&operation, &result);
@@ -1225,8 +1206,7 @@ impl Runtime {
     }
 
     async fn next_event(&mut self) -> Next {
-        // Pending reads live inside each retained stream; cancellation of this
-        // selection does not lose an item.
+        // Pending reads live in each retained stream, so cancelling this selection loses no item.
         let views = self.views.iter_mut().map(|(id, view)| {
             let id = id.clone();
             view.reader
@@ -1243,13 +1223,12 @@ impl Runtime {
                 .boxed_local()
         });
         let reads = views.chain(watches).collect::<Vec<_>>();
-        // No streams must not spin/starve stdin.
+        // Without streams this must not spin or starve stdin.
         if reads.is_empty() {
             return futures::future::pending().await;
         }
         futures::future::select_all(reads).await.0
     }
-    /// The summary notification this lifecycle item produces, if it changed.
     fn summarize(&mut self, conversation: String, event: Option<api::ViewEvent>) -> Option<Value> {
         let watches = self.watches.as_mut()?;
         let Some(event) = event else {
@@ -1342,8 +1321,7 @@ impl Runtime {
         let admission = self.prompt_admission.clone();
         Ok(async move {
             let result = async {
-                // Keep overlap checks and keyed admission ordered without blocking
-                // the frontend's independent views and cancellation requests.
+                // Keeps overlap checks and keyed admission ordered without blocking views or cancellation.
                 let _admission = admission.lock().await;
                 let overlap = async {
                     let target = session.state(context).await.map_err(native_error)?;
@@ -1391,7 +1369,6 @@ impl Runtime {
         Ok(match command {
             Command::Ping => json!({"protocol":1,"plugin":"studio.frontend"}),
             Command::Summaries => {
-                // Resend what is known; the rest follows as each watch starts.
                 let watches = self.watches.get_or_insert_default();
                 for watch in watches.values() {
                     if let Some(summary) = watch.sent.clone() {
@@ -1500,8 +1477,7 @@ impl Runtime {
                 {
                     return Err(stale());
                 }
-                // The incarnation-pinned native handle checks cancellation,
-                // exact pending ID and all answer controls atomically.
+                // The native handle checks cancellation, exact pending ID and answer controls atomically.
                 self.session(&conversation_id)?
                     .answer(&user_request_id, &answers)
                     .map_err(|error| match error {
@@ -1657,9 +1633,7 @@ impl Runtime {
 impl Frontend for StudioFrontend {
     async fn run(&self, context: &CallContext) -> Result<(), String> {
         let (input, input_done) = wasip3::cli::stdin::read_via_stream();
-        // A WASI StreamRead can consume bytes even when dropped before yielding
-        // them. Keep the actual read inside this retained stream when a native
-        // view wins select; dropping only Next must never discard command bytes.
+        // Dropping a WASI StreamRead can lose consumed bytes, so the read stays in this stream.
         let mut chunks = futures::stream::unfold(input, |mut input| async move {
             let chunk = input.read(Vec::with_capacity(8192)).await;
             Some((chunk, input))
@@ -1670,8 +1644,7 @@ impl Frontend for StudioFrontend {
         let mut runtime = Runtime::default();
         let mut pending = FuturesUnordered::<LocalBoxFuture<'_, Completion>>::new();
         let mut decoder = protocol::Decoder::default();
-        // Retain the timer across stream/command selections, so a busy stream
-        // cannot indefinitely defer maintenance of a different idle conversation.
+        // Retain the timer across selections so a busy stream cannot defer idle maintenance.
         let mut tick = wasip3::clocks::monotonic_clock::wait_for(1_000_000_000).boxed_local();
         let mut eof = false;
         let result = async {
@@ -1680,7 +1653,6 @@ impl Frontend for StudioFrontend {
                     Some(protocol::encode(&notification).expect("bounded view invalidation"))
                 } else if let Some(Some(completed)) = pending.next().now_or_never() {
                     // Poll retained invocations even during a burst of buffered input.
-                    // Dropping Next never drops the futures owned by FuturesUnordered.
                     let (id, result) = runtime.completed(completed);
                     Some(response(id, result))
                 } else if let Some(body) = decoder.take()? {
@@ -1729,9 +1701,7 @@ impl Frontend for StudioFrontend {
             }
         }
         .await;
-        // Close input admission first. Native owning close cancels command work;
-        // poll retained invocations alongside it until both have actually settled.
-        // On callback cancellation/trap the host performs awaited activation recovery.
+        // Close cancels command work; poll retained invocations alongside until both settle.
         drop(chunks);
         let (cleanup, opened_cleanup) =
             futures::join!(runtime.close_all(context).boxed_local(), async {
@@ -1761,8 +1731,7 @@ impl Frontend for StudioFrontend {
         let flushed = output_done
             .await
             .map_err(|_| "frontend stdout failed".to_string());
-        // On protocol errors, dropping stdin closes admission and returning lets
-        // host recovery cancel pending OS reads instead of waiting on the peer.
+        // On protocol errors, return without awaiting stdin: host recovery cancels pending reads.
         if eof {
             input_done
                 .await

@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Native shell display facts. These are projections of calls, never process state.
 use std::fmt::Write as _;
 
 use mimir_tools::{RetainedTerminalStatus, ShellWaitOutcome, Tool, ToolDisplayKind};
@@ -57,7 +56,6 @@ pub(super) fn has_problem(tool: &ToolCall) -> bool {
         })
 }
 
-/// A failed call's short outcome for its activity line: the exit code when it has one.
 pub(super) fn failure(tool: &ToolCall) -> Option<String> {
     if !has_problem(tool) {
         return None;
@@ -76,14 +74,12 @@ pub(super) fn failure(tool: &ToolCall) -> Option<String> {
     )
 }
 
-/// Exploration is decided from the command alone, never from its outcome.
+/// Decided from the command alone, never from its outcome.
 pub(super) fn can_explore(tool: &ToolCall) -> bool {
     is_native(tool) && action(tool) == "run"
 }
 
-/// A native call is running until its finish carries process facts or it fails; an
-/// inline split's frozen head has neither, so it keeps reading as running. A call
-/// cancelled before any process facts reads as interrupted.
+/// An inline split's frozen head has neither process facts nor a failure, so it reads as running.
 pub(super) fn heading(tool: &ToolCall) -> (&str, ToolStatus) {
     let status = if has_problem(tool) {
         ToolStatus::Error
@@ -104,7 +100,6 @@ pub(super) fn heading(tool: &ToolCall) -> (&str, ToolStatus) {
     match (&tool.shell_execution, tool.status) {
         (None, ToolStatus::Interrupted) => ("Interrupted", ToolStatus::Interrupted),
         (None, ToolStatus::Running | ToolStatus::Done) => ("Running", ToolStatus::Running),
-        // The call returned while its process kept running in the background.
         (Some(shell), _)
             if action(tool) == "run" && shell.status == Some(RetainedTerminalStatus::Running) =>
         {

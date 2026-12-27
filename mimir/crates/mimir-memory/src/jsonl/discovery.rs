@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Cross-working-directory session discovery and stable pagination.
-
 use super::{
     ContainedDir, HashMap, JsonlSessionStore, MimirError, Path, PathBuf, Result,
     SessionFileDiagnostic, SessionInfo, SessionListing, is_valid_session_id,
@@ -23,7 +21,6 @@ const MAX_INVENTORIES: usize = 8;
 const MAX_METADATA_BYTES: usize = 32 * 1024 * 1024;
 const INVENTORY_LIFETIME: Duration = Duration::from_secs(300);
 
-/// Inputs for cross-working-directory session discovery.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionListRequest {
     pub cwd: Option<PathBuf>,
@@ -41,11 +38,7 @@ impl Default for SessionListRequest {
     }
 }
 
-/// Runtime-owned, bounded pagination inventories for one sessions root.
-///
-/// First pages always read durable metadata. Continuations reuse the immutable
-/// inventory for at most five minutes. Dropping this owner invalidates its cursors.
-/// Inventories contain listing facts only, never authority or journal bodies.
+/// First pages read durable metadata; continuations reuse an immutable inventory for at most five minutes.
 #[derive(Debug)]
 pub struct SessionDiscovery {
     root: PathBuf,
@@ -72,22 +65,12 @@ impl SessionDiscovery {
         }
     }
 
-    /// The filesystem root shared by discovery and fresh durable lookups.
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    /// Lists sessions across cwd directories with stable, inventory-bound cursors.
-    ///
-    /// Duplicate ids are excluded and malformed files retain deterministic diagnostics.
     /// New inventories are serialized to bound concurrent scan memory.
-    ///
-    /// A first page stops reading journals once `cancellation` fires.
-    ///
-    /// # Errors
-    /// Returns an error for an invalid limit, mismatched, expired, or evicted cursor,
-    /// metadata exceeding the 32 MiB budget, failure to scan the root, or cancellation.
     pub async fn list(
         &self,
         request: SessionListRequest,
@@ -253,10 +236,7 @@ impl ScanBudget {
 }
 
 impl JsonlSessionStore {
-    /// Finds one session id across cwd roots, optionally constrained to one cwd.
-    ///
-    /// # Errors
-    /// Returns deterministic diagnostics for malformed data or duplicate matching ids.
+    /// Malformed data or duplicate matching ids are errors.
     pub async fn discover_session(
         sessions_root: impl AsRef<Path>,
         session_id: &str,

@@ -8,10 +8,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-/// Typed semantic identity for a service.
-///
-/// The name participates in identity, so multiple keys may intentionally carry
-/// the same Rust value type.
+/// The name is part of identity; keys may share a value type.
 pub struct ServiceKey<T> {
     name: &'static str,
     marker: PhantomData<fn() -> T>,
@@ -70,7 +67,6 @@ impl ServiceId {
 
 pub(crate) type ServiceValue = Arc<dyn Any + Send + Sync>;
 
-/// Immutable service requirements and provisions declared by a component.
 #[derive(Clone, Debug, Default)]
 pub struct ComponentSpec {
     requirements: Vec<ServiceId>,
@@ -97,11 +93,7 @@ impl ComponentSpec {
         self
     }
 
-    /// Use the service when it is published, without waiting for it. The
-    /// component reactivates when the provider appears, is replaced, or leaves;
-    /// that happens after the provider's `mount` returns, not before.
-    /// [`ActivationScope::try_require`](crate::ActivationScope::try_require)
-    /// reports whether it is present.
+    /// Does not wait for the service; the component reactivates after the provider's `mount` returns.
     #[must_use]
     pub fn optional<T>(mut self, key: ServiceKey<T>) -> Self
     where
@@ -138,7 +130,6 @@ impl ComponentSpec {
         &self.optional
     }
 
-    /// Every service the component may borrow, required or optional.
     pub(crate) fn requirement_set(&self) -> HashSet<ServiceId> {
         self.requirements
             .iter()

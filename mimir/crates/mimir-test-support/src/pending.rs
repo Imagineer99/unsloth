@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! A provider that accepts a request and never completes it.
-
 use std::{
     future::pending,
     sync::{
@@ -16,12 +14,8 @@ use async_trait::async_trait;
 use mimir_provider::{CompletionRequest, CompletionStream, Provider, ProviderCapabilities};
 use mimir_types::Result;
 
-/// Context window advertised by a default [`PendingProvider`].
 pub const DEFAULT_CONTEXT_WINDOW: u64 = 128_000;
 
-/// [`Provider`] whose completion future never resolves.
-///
-/// Tracks invocation count so tests can assert how many requests were admitted.
 #[derive(Clone)]
 pub struct PendingProvider {
     calls: Arc<AtomicUsize>,
@@ -46,7 +40,6 @@ impl Default for PendingProvider {
 }
 
 impl PendingProvider {
-    /// Default pending provider: a 128k window advertising streaming tool use.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -60,20 +53,17 @@ impl PendingProvider {
         }
     }
 
-    /// Number of completion requests admitted so far.
     #[must_use]
     pub fn calls(&self) -> usize {
         self.calls.load(Ordering::SeqCst)
     }
 
-    /// Override the advertised context window.
     #[must_use]
     pub fn with_context_window(mut self, context_window: u64) -> Self {
         self.context_window = context_window;
         self
     }
 
-    /// Override the advertised capabilities.
     #[must_use]
     pub fn with_capabilities(mut self, capabilities: ProviderCapabilities) -> Self {
         self.capabilities = capabilities;

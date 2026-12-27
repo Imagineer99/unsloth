@@ -201,7 +201,7 @@ pub(super) fn guest_observation_event(
                     text: visible_text.clone(),
                 })
             }
-            // Notices are this session's plugin input, not an observable turn event.
+            // Notices are plugin input, not an observable turn event.
             TurnEvent::PluginNoticesDelivered { .. } => return Ok(None),
             TurnEvent::Started { turn } => {
                 guest::Event::TurnStarted(guest::TurnStarted { turn: *turn })
@@ -379,7 +379,7 @@ pub(super) fn guest_observation_event(
             }
         },
         SessionEvent::Run(event) => match event {
-            // Journal projection triggers are host-internal, not plugin transcript events.
+            // Journal projection triggers are host-internal.
             RunEvent::MessageCommitted { .. } => return Ok(None),
             RunEvent::Status(text) => guest::Event::Status(guest::Status { text: text.clone() }),
             RunEvent::ModelAttemptReset(reset) => {
@@ -433,8 +433,6 @@ pub(super) fn guest_plan(
     }
 }
 
-/// A plan's review sections and its Delivery stages, as every plugin surface
-/// reports them.
 pub(crate) fn guest_plan_parts(
     plan: &mimir_types::PlanProposal,
 ) -> (

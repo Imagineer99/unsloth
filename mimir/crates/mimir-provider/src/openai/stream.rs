@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! OpenAI stream parsing helpers.
-
 use crate::{
     sse::{SseByteStream, drive_sse},
     tool_names::ProviderToolNameMapper,
@@ -340,8 +338,7 @@ fn reasoning_delta(delta: &serde_json::Value) -> Option<&str> {
     non_empty_str(&delta["reasoning_content"]).or_else(|| non_empty_str(&delta["reasoning"]))
 }
 
-// Chat usage objects are cumulative snapshots, whereas StreamAccumulator adds
-// deltas. Preserve omitted fields and never count a repeated snapshot twice.
+// Chat usage objects are cumulative snapshots, but `StreamAccumulator` adds deltas.
 fn openai_usage_delta(
     usage: &serde_json::Map<String, serde_json::Value>,
     state: &mut OpenAiUsageSnapshot,

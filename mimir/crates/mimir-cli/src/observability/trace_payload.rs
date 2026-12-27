@@ -316,7 +316,7 @@ fn turn_event_payload(event: &TurnEvent) -> (&'static str, Value) {
     }
 }
 
-/// Delivered notices by identity; bodies stay out of traces.
+/// Bodies stay out of traces.
 fn plugin_notices(notices: &[mimir_types::PluginNotice]) -> Value {
     json!({
         "notices": notices

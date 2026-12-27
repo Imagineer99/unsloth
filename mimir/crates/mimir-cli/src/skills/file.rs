@@ -2,9 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Editing a directory-backed native skill, `<root>/<name>/SKILL.md`, under the
-//! global or trusted-project `.mimir/skills` and `.agents/skills` roots, or the
-//! single extra root named by `MIMIR_SKILLS_DIR`.
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -21,7 +18,6 @@ pub(crate) struct SkillFile {
 }
 
 impl SkillFile {
-    /// Opens `path` if it is a `SKILL.md` directly inside a writable native root.
     pub(crate) fn open(path: &Path, cwd: &Path, trusted: bool) -> io::Result<Self> {
         Self::open_in(path, &roots(cwd, trusted))
     }
@@ -58,7 +54,6 @@ impl SkillFile {
         )
     }
 
-    /// Removes the whole skill directory, including references.
     pub(crate) fn remove(&self) -> io::Result<()> {
         self.ensure_unchanged()?;
         fs::remove_dir_all(self.path.parent().expect("skill file has a directory"))

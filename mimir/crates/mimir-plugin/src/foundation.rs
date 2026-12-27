@@ -26,7 +26,6 @@ pub(crate) const PLUGIN_STATE_SERVICE: ServiceKey<crate::PluginStateService> =
 pub const PROMPT_CONTEXT_SERVICE: ServiceKey<mimir_tools::prompt_context::PromptContextRegistry> =
     ServiceKey::new("mimir.prompt-context-registry");
 
-/// Safe immutable values visible to one activation or capability call.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OperationSnapshot {
     pub frontend: Frontend,
@@ -257,7 +256,6 @@ impl OperationContext {
         }
     }
 
-    /// Session, deadline and cancellation a call into another plugin inherits.
     pub(crate) fn forwarded(
         &self,
     ) -> (
@@ -409,8 +407,7 @@ impl FoundationDiagnostic {
     }
 }
 
-/// In-memory diagnostics awaiting mount-time reporting; the oldest are dropped
-/// first. Complete messages are always in the plugin's log file.
+/// The oldest in-memory diagnostics are dropped first; the plugin's log file has complete messages.
 const MAX_DIAGNOSTIC_ENTRIES: usize = 1024;
 const MAX_DIAGNOSTIC_MESSAGE_BYTES: usize = 4 * 1024;
 
@@ -481,8 +478,6 @@ impl DiagnosticsService {
     }
 }
 
-/// Semantic Plugin Runtime Service shared by configuration, operation identity,
-/// cancellation/deadline, and diagnostics interfaces.
 #[derive(Clone, Debug)]
 pub(crate) struct PluginRuntimeService {
     operation_context: OperationContextService,
@@ -507,7 +502,6 @@ impl PluginRuntimeService {
     }
 }
 
-/// Session root that provides the implemented semantic plugin Services.
 #[derive(Clone, Debug)]
 pub struct FoundationHost {
     host_system: HostSystemService,

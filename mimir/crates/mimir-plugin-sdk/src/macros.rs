@@ -2,15 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-/// Export only the callback domains implemented by your plugin.
-///
-/// `export!(MyPlugin, commands)` requires `Plugin` and `Commands`.
-/// `export!(MyPlugin, tools: [Greet, Search], commands)` also publishes the
-/// typed [`Tool`](crate::Tool)s at activation and routes their calls. Adding
-/// `tool_execution` sends calls for any other tool to
-/// [`ToolExecution`](crate::ToolExecution), for tools published through the raw
-/// catalog alongside typed ones.
-/// Each activation owns one `MyPlugin`; concurrent callbacks borrow its state.
+/// Exports the listed callback domains; each activation owns one plugin that concurrent callbacks borrow.
 #[macro_export]
 macro_rules! export {
     ($plugin:ty, tools: [$($tool:ty),* $(,)?] $(, $domain:ident)* $(,)?) => {

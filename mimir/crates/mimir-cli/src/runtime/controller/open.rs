@@ -65,8 +65,7 @@ impl RuntimeHost {
             .map_err(ConfigurationError::InvalidState)?;
         let lease = lease(&request.session_config)?;
         let runtime = self.clone();
-        // The reservation tracks this owned task through process shutdown. A
-        // cancelled caller cannot drop a partially composed plugin Context.
+        // A cancelled caller must not drop a partially composed plugin Context.
         tokio::spawn(async move {
             let memory = Arc::new(mimir_memory::JsonlSessionStore::with_cwd(
                 &request.session_config.dir,
@@ -125,8 +124,7 @@ impl RuntimeHost {
                         .is_none_or(|selected| selected.unavailable.is_none()),
                 }
             {
-                // Preserve readable history for an explicitly unavailable saved
-                // selection, but never publish a different connected model.
+                // Never publish a different connected model for an unavailable saved selection.
                 let controller = controller(&runtime, host, lease);
                 return Err(abandon(
                     opening,
@@ -139,8 +137,7 @@ impl RuntimeHost {
                 .await);
             }
             let initialized = initialize_session(&mut host, projection.as_deref()).await;
-            // The restored model/goal state is installed. Frontend attachment
-            // reads its own exact delivery cut; do not retain another history copy.
+            // The frontend reads its own cut; do not retain another history copy.
             drop(projection);
             let controller = controller(&runtime, host, lease);
             if let Some(mut selected) = restored_selection {
@@ -242,8 +239,7 @@ async fn abandon(
     }
 }
 
-/// Every executable open takes the cross-process lease before reading or
-/// creating the journal; the controller holds it through shutdown.
+/// Take the cross-process lease before reading or creating the journal.
 fn lease(
     config: &crate::session::SessionConfig,
 ) -> Result<mimir_memory::SessionLease, ConfigurationError> {
@@ -291,8 +287,7 @@ impl SessionHostOpen {
         {
             self.session_config.default_provider = Some(provider.clone());
             self.session_config.default_model = Some(model.clone());
-            // Saved identity is authoritative. Never resolve an unrelated current
-            // default before reopening history, even when credentials disappeared.
+            // Never fall back to the current default, even when credentials disappeared.
             let (credentials, _) = runtime.config_store().load_auth();
             match crate::llm::connection::connection_for_saved_model(
                 provider,

@@ -47,9 +47,7 @@ pub(super) fn parse_provider_spec(
     }
 
     let mut spec = base.cloned().unwrap_or_else(|| empty_provider(provider_id));
-    // models.dev names only fill gaps: known names distinguish providers that share
-    // a vendor, such as OpenAI's API and its ChatGPT subscription. An entry that merely
-    // inherits another provider's settings, such as togetherai, keeps its own name.
+    // Known names distinguish providers that share a vendor, so models.dev names only fill gaps.
     let keep_name =
         source == CatalogSource::ModelsDev && base.is_some_and(|base| base.id == provider_id);
     apply_provider_identity(provider_id, provider, keep_name, &mut spec);

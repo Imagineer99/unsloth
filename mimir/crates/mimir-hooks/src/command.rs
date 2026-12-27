@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Configured command-process adapter for Agent Interception and Session Observation.
-
 use std::{
     collections::BTreeMap,
     fmt::{self, Display},
@@ -20,8 +18,7 @@ use tokio::io::AsyncWriteExt;
 const DEFAULT_COMMAND_TIMEOUT_SECONDS: u64 = 30;
 const DENY_EXIT_CODE: i32 = 2;
 
-/// Configured command boundary. Spellings remain compatible with existing
-/// `hooks.json` files while the runtime adapter is point-specific.
+/// Spellings must stay compatible with existing `hooks.json` files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CommandPoint {
     TurnStart,
@@ -93,8 +90,7 @@ impl<'de> Deserialize<'de> for CommandPoint {
     }
 }
 
-/// One command invocation payload. This preserves the configured process
-/// protocol without exposing a runtime middleware context.
+/// Serialized payload of the configured process protocol.
 #[derive(Debug, Clone, Serialize)]
 pub struct CommandInput {
     pub event: CommandPoint,
@@ -163,8 +159,7 @@ pub struct CommandToolResult {
     pub tool_is_error: bool,
 }
 
-/// Process-protocol decision. The CLI maps it to the exact authority permitted
-/// by the selected interception point; it is not a runtime hook outcome.
+/// The CLI maps this to the authority the interception point permits.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum CommandDecision {
     #[default]
@@ -175,7 +170,6 @@ pub enum CommandDecision {
     },
 }
 
-/// Parsed command-process envelope.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CommandOutput {
     pub decision: CommandDecision,
@@ -221,7 +215,6 @@ impl Display for CommandConfigurationError {
 
 impl std::error::Error for CommandConfigurationError {}
 
-/// One validated configured process contribution.
 #[derive(Debug, Clone)]
 pub struct CommandProcess {
     enabled: bool,
@@ -234,9 +227,6 @@ pub struct CommandProcess {
 }
 
 impl CommandProcess {
-    /// # Errors
-    ///
-    /// Returns a configuration error.
     pub fn from_definition_with_source(
         point: CommandPoint,
         definition: CommandDefinition,
@@ -294,8 +284,7 @@ impl CommandProcess {
         self.source.as_deref()
     }
 
-    /// Runs the process protocol. Spawn, I/O, timeout, non-denial status, and
-    /// malformed stdout are intentionally fail-open and return no opinion.
+    /// Spawn, I/O, timeout, non-denial status and malformed stdout fail open: they return no opinion.
     pub async fn run(&self, input: &CommandInput) -> CommandOutput {
         if !self.enabled
             || self.point != input.event

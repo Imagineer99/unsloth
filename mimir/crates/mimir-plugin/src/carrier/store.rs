@@ -23,9 +23,7 @@ use futures::{
 
 pub(super) type RegistrationCompletion = Shared<BoxFuture<'static, Result<(), String>>>;
 
-/// Recovery state shared by guest resources that own one or more registrations.
-/// Starting close consumes the ledger entries once and leaves an independently
-/// driven completion for repeated waits and resource drops.
+/// Starting close consumes the ledger entries once; repeated waits and drops share its completion.
 #[derive(Default)]
 pub(super) struct OwnedRegistration {
     recovery_ids: Vec<u64>,
@@ -98,11 +96,7 @@ impl OwnedRegistration {
     }
 }
 
-/// Cleanup a guest started while it ran, such as early-closed registrations
-/// and released sessions, with the errors of cleanup that already finished.
-/// The store only schedules into it; activation recovery owns it from before
-/// instantiation, so losing the store, even with a failed initializer or
-/// execution, cannot abort or forget the work.
+/// Cleanup a guest started; activation recovery owns it, so losing the store cannot abort or forget it.
 #[derive(Clone, Default)]
 pub(super) struct GuestRetirements(Arc<Mutex<Retirements>>);
 
@@ -121,7 +115,6 @@ impl GuestRetirements {
         retirements.tasks.spawn(cleanup);
     }
 
-    /// Awaits every scheduled cleanup and returns all cleanup errors.
     pub(super) async fn settle(&self) -> Vec<String> {
         let mut errors = Vec::new();
         loop {
@@ -393,8 +386,7 @@ impl GuestStore {
     }
 }
 
-/// A guest's session attachment. `close` releases it while the guest still
-/// holds the handle; the owned release reports its result to every closer.
+/// `close` releases the session while the guest still holds the handle.
 pub(super) enum SessionHandle {
     Open(Arc<dyn crate::session_control::PluginSession>),
     Closed(tokio::sync::watch::Receiver<Option<Result<(), String>>>),

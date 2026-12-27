@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! JSONL session store.
-
 mod append;
 mod checkpoint;
 mod discovery;
@@ -45,7 +43,6 @@ use tokio_util::sync::CancellationToken;
 
 const SESSION_LIST_CONCURRENCY: usize = 8;
 
-/// Valid session summaries plus per-file parse diagnostics.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SessionListing {
     pub sessions: Vec<SessionInfo>,
@@ -54,7 +51,6 @@ pub struct SessionListing {
 }
 pub use discovery::{SessionDiscovery, SessionListRequest};
 
-/// Concise diagnostic for one valid-named malformed session file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionFileDiagnostic {
     pub path: PathBuf,
@@ -64,14 +60,12 @@ pub struct SessionFileDiagnostic {
 pub type SessionCheckpointResult =
     std::result::Result<SessionCheckpointOutcome, SessionCheckpointError>;
 
-/// Counts persisted by a session checkpoint.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SessionCheckpointOutcome {
     pub appended_messages: usize,
     pub appended_file_contexts: usize,
 }
 
-/// Error returned when a session checkpoint partially fails.
 #[derive(Debug)]
 pub struct SessionCheckpointError {
     pub appended_messages: usize,
@@ -101,10 +95,7 @@ impl From<SessionCheckpointError> for MimirError {
     }
 }
 
-/// File-based session store using tree-shaped JSONL.
-///
-/// Each session is stored as a `.jsonl` file with a session header followed by
-/// append-only typed entries linked through `parentId`.
+/// Each session is a `.jsonl` file: a header, then append-only typed entries linked through `parentId`.
 #[derive(Clone)]
 pub struct JsonlSessionStore {
     dir: PathBuf,
@@ -145,9 +136,7 @@ impl std::fmt::Debug for JsonlSessionStore {
 }
 
 impl JsonlSessionStore {
-    /// Creates a JSONL session store rooted at `dir`.
-    ///
-    /// The current process directory is recorded in new session headers.
+    /// Records the current process directory in new session headers.
     #[must_use]
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         let cwd = std::env::current_dir()
@@ -168,10 +157,7 @@ impl JsonlSessionStore {
         }
     }
 
-    /// Creates a JSONL session store rooted at `dir` for `cwd`.
-    ///
-    /// New session headers record `cwd`, while session files are still stored
-    /// directly in `dir`.
+    /// New session headers record `cwd`; session files are still stored directly in `dir`.
     #[must_use]
     pub fn with_cwd(dir: impl Into<PathBuf>, cwd: impl AsRef<Path>) -> Self {
         Self {
@@ -188,7 +174,7 @@ impl JsonlSessionStore {
         }
     }
 
-    /// Creates a temporary JSONL store that lives for as long as its clones.
+    /// The temporary directory lives for as long as the store's clones.
     #[doc(hidden)]
     #[must_use]
     pub fn temporary() -> Self {
@@ -198,7 +184,6 @@ impl JsonlSessionStore {
         store
     }
 
-    /// Returns the JSONL path for a session.
     #[must_use]
     pub fn session_path(&self, session_id: &str) -> PathBuf {
         self.dir.join(format!("{session_id}.jsonl"))
@@ -251,8 +236,7 @@ impl JsonlSessionStore {
         .map_err(|error| MimirError::Config(format!("Session write lock task failed: {error}")))?
     }
 
-    /// Listing reads do not refresh the transcript cache or monopolize a blocking
-    /// worker while another process holds the writer lock.
+    /// Listing reads must not monopolize a blocking worker while another process holds the writer lock.
     async fn lock_session_query(
         &self,
         session_id: &str,
@@ -329,9 +313,6 @@ impl JsonlSessionStore {
     }
 
     /// Reads listing metadata for one known session without scanning the session root.
-    ///
-    /// # Errors
-    /// Returns an error if the session cannot be read or its header is invalid.
     pub async fn session_info(&self, session_id: &str) -> Result<Option<SessionInfo>> {
         let facts = self
             .indexed_session(session_id, &CancellationToken::new())
@@ -535,10 +516,6 @@ impl JsonlSessionStore {
         }
     }
 
-    /// Loads the full tree-shaped transcript for a session.
-    ///
-    /// # Errors
-    /// Returns an error if the session file cannot be read or parsed.
     pub async fn load_transcript(&self, session_id: &str) -> Result<SessionTranscript> {
         crate::validate_session_id(session_id)?;
         let session_lock = self.session_lock(session_id);
@@ -557,9 +534,6 @@ impl JsonlSessionStore {
     }
 
     /// Loads only the active root-to-leaf path for a session.
-    ///
-    /// # Errors
-    /// Returns an error if the transcript cannot be read or the active path is invalid.
     pub async fn load_active_path(&self, session_id: &str) -> Result<Vec<Message>> {
         crate::validate_session_id(session_id)?;
         let session_lock = self.session_lock(session_id);
@@ -616,10 +590,6 @@ impl JsonlSessionStore {
         Ok(messages)
     }
 
-    /// Returns the active leaf target for a session.
-    ///
-    /// # Errors
-    /// Returns an error if the transcript cannot be read or parsed.
     pub async fn active_leaf_target(&self, session_id: &str) -> Result<SessionLeafTarget> {
         crate::validate_session_id(session_id)?;
         let session_lock = self.session_lock(session_id);
@@ -647,9 +617,6 @@ impl JsonlSessionStore {
     }
 
     /// Opens the durable active branch for live use, retaining its tree for subsequent appends.
-    ///
-    /// # Errors
-    /// Returns an error if the transcript cannot be read, validated, or projected.
     pub async fn resume_session(&self, session_id: &str) -> Result<Arc<SessionProjectionSnapshot>> {
         crate::validate_session_id(session_id)?;
         let session_lock = self.session_lock(session_id);
@@ -661,9 +628,6 @@ impl JsonlSessionStore {
     }
 
     /// Reads saved request status, plan and goal without materializing history.
-    ///
-    /// # Errors
-    /// Returns an error if the transcript cannot be read or its active path is invalid.
     pub async fn control_state(&self, session_id: &str) -> Result<crate::SessionControlSnapshot> {
         crate::validate_session_id(session_id)?;
         let session_lock = self.session_lock(session_id);
@@ -684,10 +648,6 @@ impl JsonlSessionStore {
         Ok(snapshot)
     }
 
-    /// Builds indexed tree rows for a live session.
-    ///
-    /// # Errors
-    /// Returns an error if the transcript cannot be read or the active target is invalid.
     pub async fn tree_snapshot(&self, session_id: &str) -> Result<Arc<SessionTreeSnapshot>> {
         crate::validate_session_id(session_id)?;
         let session_lock = self.session_lock(session_id);
@@ -704,9 +664,6 @@ impl JsonlSessionStore {
     }
 
     /// Builds the model-visible active projection for a live session.
-    ///
-    /// # Errors
-    /// Returns an error if the transcript cannot be read or projected.
     pub async fn project_session(
         &self,
         session_id: &str,
@@ -740,12 +697,7 @@ impl JsonlSessionStore {
         project_session_from_summary_file(session_id, hydration_file, active_leaf, summary).await
     }
 
-    /// Lends one exact public cut to a synchronous reader under the journal's
-    /// read guards. Select descriptors before materializing bounded payloads.
-    /// `None` means the cut is not an entry of this journal.
-    ///
-    /// # Errors
-    /// Returns an error if the transcript cannot be read or its path is invalid.
+    /// `read` runs under the journal's read guards: select before materializing. `None`: cut not in this journal.
     pub async fn read_display_cut<T>(
         &self,
         session_id: &str,
@@ -776,10 +728,6 @@ impl JsonlSessionStore {
         })))
     }
 
-    /// Moves the active leaf and returns the resulting live projection.
-    ///
-    /// # Errors
-    /// Returns an error if the target is invalid or persistence fails.
     pub async fn move_active_leaf(
         &self,
         session_id: &str,
@@ -833,13 +781,7 @@ impl JsonlSessionStore {
         })
     }
 
-    /// Resolve the prompt/run anchor for an interrupted active stream.
-    ///
-    /// Unlike manual tree selection, this rewinds through already-persisted assistant and tool
-    /// entries to the prompt command that started the run.
-    ///
-    /// # Errors
-    /// Returns an error if the active entry is missing.
+    /// Rewinds through persisted assistant and tool entries to the prompt command that started the run.
     pub async fn resolve_stream_rewind_selection(
         &self,
         session_id: &str,
@@ -858,10 +800,6 @@ impl JsonlSessionStore {
         session.resolve_stream_rewind(active_entry_id)
     }
 
-    /// Resolve a tree entry selection for navigation or fork.
-    ///
-    /// # Errors
-    /// Returns an error if the selected entry is missing.
     pub async fn resolve_session_selection(
         &self,
         session_id: &str,
@@ -880,10 +818,6 @@ impl JsonlSessionStore {
         session.resolve_selection(selected_entry_id)
     }
 
-    /// Return abandoned branch messages for optional branch summarization.
-    ///
-    /// # Errors
-    /// Returns an error if either branch target is invalid.
     pub async fn abandoned_branch_messages(
         &self,
         session_id: &str,
@@ -905,26 +839,15 @@ impl JsonlSessionStore {
 }
 
 impl JsonlSessionStore {
-    /// Loads the model-visible messages on the active session branch.
-    ///
-    /// # Errors
-    /// Returns an error when the session cannot be read or validated.
     pub async fn load(&self, session_id: &str) -> Result<Vec<Message>> {
         self.load_active_path(session_id).await
     }
 
-    /// Loads every persisted entry in a session tree.
-    ///
-    /// # Errors
-    /// Returns an error when the session cannot be read or validated.
+    /// Loads every persisted entry, including those on inactive branches.
     pub async fn session_entries(&self, session_id: &str) -> Result<Vec<SessionEntry>> {
         Ok(self.load_transcript(session_id).await?.entries)
     }
 
-    /// Deletes a persisted session.
-    ///
-    /// # Errors
-    /// Returns an error when the session cannot be validated or removed.
     pub async fn delete_session(&self, session_id: &str) -> Result<()> {
         crate::validate_session_id(session_id)?;
         let session_lock = self.session_lock(session_id);
@@ -957,11 +880,7 @@ impl JsonlSessionStore {
         Ok(())
     }
 
-    /// Lists sessions with history beyond creation metadata, plus isolated file diagnostics.
     /// Cancellation is cooperative; awaiting the result also settles the active scan.
-    ///
-    /// # Errors
-    /// Returns an error when cancelled or the session root cannot be inspected.
     pub async fn sessions(&self, cancellation: CancellationToken) -> Result<SessionListing> {
         if cancellation.is_cancelled() {
             return Err(MimirError::Cancelled);
@@ -1140,8 +1059,6 @@ struct CachedSession {
     residency: CacheResidency,
 }
 
-/// Counts one cached session and its entries in the process-wide cache gauges
-/// for as long as the cache holds it.
 #[derive(Debug)]
 struct CacheResidency {
     entries: usize,

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! One concurrent Wasmtime execution scope for an activation's lifetime.
-
 use super::{
     Arc, CallContext, GuestBindings, GuestInstance, GuestModelStreamNext, GuestStore,
     GuestToolExecutionNext, MountFailure, Ordering,
@@ -13,11 +11,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use wasmtime::component::{Accessor, AccessorTask};
 
-/// How long a cancelled guest call may take to return before its activation
-/// fails. A guest cannot observe cancellation while it is inside a synchronous
-/// host call, such as a Plugin State access that parses or rewrites its whole
-/// namespace, so this covers the slowest such call. Fuel yielding keeps a
-/// spinning guest from starving the host meanwhile.
+/// Covers the slowest synchronous host call, during which a guest cannot observe cancellation.
 const CANCELLATION_GRACE: super::Duration = super::Duration::from_secs(10);
 
 pub(super) type CallFuture<'a, T> = Pin<Box<dyn Future<Output = wasmtime::Result<T>> + Send + 'a>>;
@@ -84,8 +78,7 @@ impl Driver {
         let gate = instance.store.data().activation().gate.clone();
         let endpoint_gate = gate.clone();
         let task = tokio::spawn(async move {
-            // Cancellation must surround run_concurrent: a guest holding the
-            // store can prevent selects inside an AccessorTask from advancing.
+            // Cancel around `run_concurrent`: a guest holding the store can stall selects in an `AccessorTask`.
             let execution = tokio::select! {
                 biased;
                 () = stopped.cancelled() => Ok(Ok(())),
@@ -195,7 +188,6 @@ impl Driver {
         errors
     }
 
-    /// Stops execution and returns its cleanup errors, including a failed join.
     pub(super) async fn stop(self) -> Vec<String> {
         self.stop.cancel();
         self.task
@@ -349,10 +341,7 @@ impl AccessorTask<GuestStore> for Task {
         let completed = CancellationToken::new();
         let completion_guard = completed.clone().drop_guard();
         let watchdog_failure = failure.clone();
-        // Wasmtime cannot cancel one concurrent guest task by dropping its
-        // host future. Signal the invocation and keep its authority alive until
-        // the guest returns. Run the deadline outside the store event loop so a
-        // spinning guest cannot starve it.
+        // Dropping the host future cannot cancel a guest task, and a spinning guest could starve an in-store deadline.
         tokio::spawn(async move {
             let deadline_expired = async {
                 match deadline {

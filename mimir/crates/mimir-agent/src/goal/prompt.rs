@@ -31,8 +31,6 @@ const ACCEPTED_ALTERNATIVES_GUIDANCE: &str = "\n\nAccepted alternatives\n- goal_
 
 const ROUND_LIMIT_GUIDANCE: &str = "\n\nRounds\n- goal_state.maxRounds caps the work rounds and goal_state.round is the current one. When the cap is reached the goal pauses without completing, so leave room to verify and call finish_goal before the last round ends.";
 
-/// The goal contract for `record`: the shared text, plus a paragraph for each
-/// term the user set, so a goal without them sends the shared text alone.
 pub(crate) fn execution(record: &mimir_types::GoalRecord) -> String {
     let mut text = GOAL_PROMPT.to_string();
     if !record.done_when.is_empty() {
@@ -52,8 +50,6 @@ pub(crate) const CONTINUE_GUIDANCE: &str =
 
 pub(crate) const STALLED_GUIDANCE: &str = "The last two rounds ended without doing any work. Take a concrete step now: run a check, change the code, or call finish_goal if the objective is met. If you truly cannot continue, use update_goal to pause or block with the reason.";
 
-/// The continuation request after a natural stop, naming the reviewer's open
-/// gap when there is one.
 pub(crate) fn continuation(record: &mimir_types::GoalRecord, stalled: bool) -> String {
     let mut text = if stalled {
         STALLED_GUIDANCE.to_string()

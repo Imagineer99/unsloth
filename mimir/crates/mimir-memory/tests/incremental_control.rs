@@ -33,7 +33,6 @@ async fn repeated_control_reads_and_linear_appends_do_not_rescan_history() {
         repeat_work, 0,
         "an unchanged state read must reuse the reduced state"
     );
-    // Only the newest entry time moves; compare everything else unchanged.
     let without_time = |state: SessionControlSnapshot| SessionControlSnapshot {
         updated_at: initial.updated_at,
         ..state

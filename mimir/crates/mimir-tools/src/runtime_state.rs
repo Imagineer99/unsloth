@@ -18,8 +18,6 @@ const WORKSPACE_TOOL_NAME_LIMIT: usize = 160;
 const WORKSPACE_MUTATION_PATH_LIMIT: usize = 16;
 const WORKSPACE_TRUNCATION_MARKER: &str = " ... [truncated] ... ";
 
-// ─── Runtime state ───────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone, Default)]
 pub struct ShellState {
     pub cwd: Option<PathBuf>,
@@ -27,7 +25,6 @@ pub struct ShellState {
     pub removed_env_vars: HashSet<String>,
 }
 
-/// Owned state shared by tools in one agent runtime.
 #[derive(Clone, Default)]
 pub struct ToolRuntimeState {
     pub(crate) web: Arc<crate::web::WebState>,
@@ -59,7 +56,6 @@ struct RuntimeObservations {
     values: Vec<RuntimeObservation>,
 }
 
-/// The agent this runtime's user requests come from.
 #[derive(Clone, Default)]
 enum RequestOrigin {
     #[default]
@@ -70,13 +66,11 @@ enum RequestOrigin {
     },
 }
 
-/// Runtime access for a retained process's background work. It never keeps the
-/// retained-terminal store alive, so dropping the last owner still runs the
-/// store's retirement instead of forming a cycle through the supervisor.
+/// Never keeps the terminal store alive, so dropping the last owner still runs the store's retirement.
 #[derive(Clone)]
 pub(crate) struct WeakToolRuntimeState {
     retained_terminals: std::sync::Weak<crate::retained_terminal::RetainedTerminalStore>,
-    /// Every other field; its own store is an unused empty placeholder.
+    /// Its own `retained_terminals` is an unused empty placeholder.
     rest: ToolRuntimeState,
 }
 
@@ -90,7 +84,6 @@ impl WeakToolRuntimeState {
 }
 
 impl ToolRuntimeState {
-    /// Creates empty tool runtime state.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -106,16 +99,13 @@ impl ToolRuntimeState {
         }
     }
 
-    /// Shares another runtime's file access, so reads and writes exclude each
-    /// other across a parent and its children.
+    /// Sharing makes reads and writes exclude each other across a parent and its children.
     #[must_use]
     pub fn with_file_access(mut self, file_access: file_access::FileAccess) -> Self {
         self.file_access = file_access;
         self
     }
 
-    /// Publishes this child's user requests on its session's `requests`, tagged
-    /// with its handle and the attempt `attempt` reports when each is asked.
     #[must_use]
     pub fn with_child_requests(
         mut self,
@@ -128,30 +118,25 @@ impl ToolRuntimeState {
         self
     }
 
-    /// Returns the file access shared by this runtime's agent tree.
     #[must_use]
     pub fn file_access(&self) -> &file_access::FileAccess {
         &self.file_access
     }
 
-    /// Returns the current monotonic workspace revision.
     #[must_use]
     pub fn workspace_revision(&self) -> u64 {
         self.workspace.lock().revision
     }
 
-    /// Returns the persistable deterministic workspace facts.
     #[must_use]
     pub fn workspace_runtime_state(&self) -> mimir_types::WorkspaceRuntimeState {
         self.workspace.lock().clone()
     }
 
-    /// Replaces deterministic workspace facts from a persisted session projection.
     pub fn restore_workspace_runtime_state(&self, state: mimir_types::WorkspaceRuntimeState) {
         *self.workspace.lock() = state;
     }
 
-    /// Records one declared workspace mutation and returns its resulting revision.
     pub fn record_workspace_mutation(
         &self,
         tool_name: impl Into<String>,
@@ -189,7 +174,6 @@ impl ToolRuntimeState {
         revision
     }
 
-    /// Records a validation outcome at the current workspace revision.
     pub fn record_validation(&self, command: impl Into<String>, succeeded: bool) {
         let command = mimir_types::text::truncate_middle_with_marker(
             &command.into(),
@@ -206,8 +190,6 @@ impl ToolRuntimeState {
         trim_workspace_facts(&mut workspace.validations);
     }
 
-    /// Records a bounded runtime observation for later prompt awareness.
-    /// The observation is tagged with the current workspace revision.
     pub fn record_runtime_observation(&self, mut observation: RuntimeObservation) {
         observation.workspace_revision = self.workspace_revision();
         observation.normalize();
@@ -231,7 +213,6 @@ impl ToolRuntimeState {
         }
     }
 
-    /// Returns recent runtime observations.
     #[must_use]
     pub fn runtime_observations(&self, limit: usize) -> Vec<RuntimeObservation> {
         if limit == 0 {
@@ -242,14 +223,12 @@ impl ToolRuntimeState {
         observations.values[start..].to_vec()
     }
 
-    /// Returns the highest assigned runtime observation sequence.
     #[must_use]
     pub fn latest_runtime_observation_sequence(&self) -> Option<u64> {
         let sequence = self.runtime_observations.lock().sequence;
         (sequence > 0).then_some(sequence)
     }
 
-    /// Clears runtime observations through an included checkpoint sequence.
     pub fn clear_runtime_observations_through(&self, sequence: u64) {
         self.runtime_observations
             .lock()
@@ -257,14 +236,12 @@ impl ToolRuntimeState {
             .retain(|observation| observation.sequence > sequence);
     }
 
-    /// Clears prompt-only runtime observations.
     pub fn clear_runtime_observations(&self) {
         let mut observations = self.runtime_observations.lock();
         observations.values.clear();
         observations.sequence = 0;
     }
 
-    /// Asks the user these questions.
     pub fn begin_ask_user(
         &self,
         questions: Vec<ask_user::AskUserQuestion>,
@@ -272,7 +249,6 @@ impl ToolRuntimeState {
         self.begin_user_request(questions, None)
     }
 
-    /// Asks the user to approve the host's exact proposed action.
     pub fn begin_tool_approval(
         &self,
         questions: Vec<ask_user::AskUserQuestion>,
@@ -297,19 +273,16 @@ impl ToolRuntimeState {
         self.user_requests.begin(source, questions, approval)
     }
 
-    /// Whether this runtime is a subagent's; its retained processes end when
-    /// its attempt does.
+    /// A subagent's retained processes end when its attempt does.
     pub(crate) const fn is_child(&self) -> bool {
         matches!(self.request_origin, RequestOrigin::Child { .. })
     }
 
-    /// The session's pending user requests, shared with its whole agent tree.
     #[must_use]
     pub fn user_requests(&self) -> &ask_user::UserRequests {
         &self.user_requests
     }
 
-    /// Whether this runtime's own agent is waiting on the user.
     #[must_use]
     pub fn has_pending_user_request(&self) -> bool {
         self.user_requests
@@ -323,29 +296,24 @@ impl ToolRuntimeState {
             })
     }
 
-    /// Counts the requests this runtime's agent has asked.
     #[must_use]
     pub fn question_epoch(&self) -> u64 {
         self.question_epoch.load(Ordering::SeqCst)
     }
 
-    /// Replaces the status snapshot.
     pub fn set_status_update(&self, snapshot: status_update::StatusSnapshot) {
         *self.status_update.lock() = Some(snapshot);
     }
 
-    /// Returns the status snapshot.
     #[must_use]
     pub fn get_status_update(&self) -> Option<status_update::StatusSnapshot> {
         self.status_update.lock().clone()
     }
 
-    /// Clears the status snapshot.
     pub fn clear_status_update(&self) {
         *self.status_update.lock() = None;
     }
 
-    /// Records the latest file content that was visible to or written by tools.
     pub fn record_file_context(&self, path: &Path, content: &str, source: FileContextSource) {
         self.file_context.record_content(path, content, source);
     }
@@ -356,8 +324,6 @@ impl ToolRuntimeState {
         self.file_context.begin_mimir_write(path)
     }
 
-    /// How this agent's last observation of `path` compares with content
-    /// whose fingerprint is `content_fingerprint`.
     pub(crate) fn observed_file_content(
         &self,
         path: &Path,
@@ -366,7 +332,6 @@ impl ToolRuntimeState {
         self.file_context.observed(path, content_fingerprint)
     }
 
-    /// Records the latest file context from a precomputed fingerprint.
     pub fn record_file_context_fingerprint(
         &self,
         path: &Path,
@@ -377,46 +342,38 @@ impl ToolRuntimeState {
             .record_fingerprint(path, content_fingerprint, source, false);
     }
 
-    /// Rebuilds tracked file context for a session from persisted records.
     pub fn restore_file_contexts(&self, records: impl IntoIterator<Item = FileContextRecord>) {
         self.file_context.restore(records);
     }
 
-    /// Detects tracked files whose on-disk content changed since last observation.
     pub fn refresh_file_context_staleness(&self) -> Vec<PathBuf> {
         self.file_context.refresh_stale_files()
     }
 
-    /// Returns latest tracked file context records for snapshotting.
     #[must_use]
     pub fn file_context_snapshot(&self) -> Vec<FileContextRecord> {
         self.file_context.snapshot()
     }
 
-    /// Drains newly observed file context records for persistence.
     #[must_use]
     pub fn drain_file_context_records(&self) -> Vec<FileContextRecord> {
         self.file_context.drain_pending()
     }
 
-    /// Requeues file context records that could not be persisted.
     pub fn requeue_file_context_records(&self, records: Vec<FileContextRecord>) {
         self.file_context.requeue_pending_front(records);
     }
 
-    /// Returns tracked files whose on-disk content no longer matches tool context.
     #[must_use]
     pub fn stale_file_context_paths(&self) -> Vec<PathBuf> {
         self.file_context.stale_paths()
     }
 
-    /// Returns shell state for this runtime.
     #[must_use]
     pub fn shell_state(&self) -> Arc<parking_lot::Mutex<ShellState>> {
         Arc::clone(&self.shell_state)
     }
 
-    /// Starts one shell execution with a deterministic state-update sequence.
     #[must_use]
     pub fn begin_shell_execution(&self) -> (u64, ShellState) {
         let sequence = self
@@ -437,32 +394,27 @@ impl ToolRuntimeState {
         true
     }
 
-    /// Returns a shell state snapshot.
     #[must_use]
     pub fn shell_state_snapshot(&self) -> ShellState {
         self.shell_state.lock().clone()
     }
 
-    /// Clears shell state and terminates any remaining processes. Supervisors
-    /// still running are stopped; use [`Self::settle_shell`] to await them.
+    /// Supervisors still running are stopped but not awaited; use `settle_shell` to await them.
     pub fn clear_shell_state(&self) {
         drop(self.reset_shell_state());
     }
 
-    /// Terminates retained processes, clears shell state and awaits every
-    /// launch's supervisor, so nothing a launch owns outlives settlement.
+    /// Awaits every launch's supervisor, so nothing a launch owns outlives settlement.
     pub async fn settle_shell(&self) {
         self.terminate_shell_processes().await;
         for supervisor in self.reset_shell_state() {
-            // Stopped supervisors end at their next await point.
             let _ = supervisor.await;
         }
     }
 
     fn reset_shell_state(&self) -> Vec<tokio::task::JoinHandle<()>> {
         let mut shell_state = self.shell_state.lock();
-        // The clear takes a sequence of its own: every command launched before
-        // it is older, so a late completion can no longer persist its state.
+        // Fences out older commands, so a late completion cannot persist its state.
         let fence = self
             .shell_execution_sequence
             .fetch_add(1, Ordering::AcqRel)

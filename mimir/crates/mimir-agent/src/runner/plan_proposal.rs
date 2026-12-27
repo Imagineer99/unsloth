@@ -2,10 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Plan-mode proposals: the `<proposed_plan>` block that ends a final answer.
-//!
-//! The block may span a max-tokens continuation, so text accumulates across
-//! non-tool responses and resets whenever a tool call intervenes.
+//! `<proposed_plan>` text accumulates across max-tokens continuations and resets on a tool call.
 
 use mimir_provider::CompletionResponse;
 use mimir_types::{PlanProposal, StopReason, proposed_plan};
@@ -17,7 +14,6 @@ use crate::{
 
 use super::context_events::emit_agent_event;
 
-/// Assistant text of the current final answer, across continuations.
 #[derive(Debug, Default)]
 pub(super) struct PlanAnswer {
     text: String,
@@ -28,8 +24,6 @@ impl PlanAnswer {
         self.text.clear();
     }
 
-    /// Records one non-tool response and emits a proposal when the answer ends
-    /// with a complete, parseable block.
     pub(super) async fn observe(
         &mut self,
         agent: &Agent,

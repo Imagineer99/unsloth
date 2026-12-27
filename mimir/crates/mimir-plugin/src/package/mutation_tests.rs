@@ -903,7 +903,6 @@ fn mutations_never_claim_an_unrelated_destination() {
     package(&source, ID, "2.0.0");
     let runtime = PluginRuntime::new(None).unwrap();
 
-    // Both a different package and an unrecognized directory are unrelated bytes.
     package(&occupied, "dev.example.unrelated", "3.0.0");
     fs::write(occupied.join("private"), b"unrelated bytes").unwrap();
     for malformed in [false, true] {

@@ -111,22 +111,18 @@ def main():
                       {"question_id": "q" * id_bytes, "selected_options": ["l" * label_bytes],
                        "freeform_text": "t" * text_bytes, "none_of_above": False}
                       for id_bytes, label_bytes, text_bytes in boundaries]}
-        # Match Studio's disposable authoritative-state captures. These readers
-        # compete with the retained subscription and are then physically dropped.
         for index in range(12):
             probe = owner.call("view", {"conversation_id": conversation})
             assert [r["id"] for r in probe["event"]["state"]["user_requests"]] == [pending]
             owner.call("close_view", {"subscription": probe["subscription"]})
             owner.call("answer", dict(answer, user_request_id="stale-" + str(index)), error="stale_answer")
         checked("12 transient views and stale commands preserve the waiting question")
-        # A compatible reopen keeps the native request, but revokes every old
-        # answer capability. Each displaced tab must be told to resubscribe.
         old_views = [live, *peers]
         before = len(provider.calls)
         reopened = owner.call("open", {"conversation_id": conversation})
         assert reopened["active_request"] == request
         assert [r["id"] for r in reopened["user_requests"]] == [pending]
-        owner.call("ping")  # Drain invalidation frames before checking the set.
+        owner.call("ping")
         invalidations = [frame for frame in owner.events
                          if frame.get("event", {}).get("type") == "invalidated"]
         assert sorted(invalidations, key=lambda frame: frame["subscription"]) == sorted(
@@ -151,7 +147,7 @@ def main():
         owner.call("answer", wrong_label, error="invalid_answer")
         ack = owner.call("answer", answer)
         assert ack == {key: answer[key] for key in ["conversation_id", "subscription", "user_request_id"]} | {"accepted": True}, ack
-        continuation = provider.request()  # Intentionally withhold all response bytes.
+        continuation = provider.request()
         checked("exact answer acknowledgement and held actual provider continuation")
         cleared = owner.event(lambda frame: frame.get("subscription") == live
                               and frame.get("position", 0) > waiting["position"]

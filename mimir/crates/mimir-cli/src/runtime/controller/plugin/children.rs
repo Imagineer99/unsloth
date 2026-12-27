@@ -2,12 +2,10 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Parent-scoped reads and attempt-bound controls of native children.
 use crate::subagents::runs::{AttemptDelivery, AttemptRefusal, ControlSource};
 
 use super::{super::SessionController, SessionError, api};
 
-/// Exactly this attempt's outcome once terminal, as it was when it ended.
 /// Never claims the completion its parent is still owed.
 pub(super) fn outcome(
     controller: &SessionController,

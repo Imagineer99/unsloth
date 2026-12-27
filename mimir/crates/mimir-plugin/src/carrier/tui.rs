@@ -155,8 +155,7 @@ impl wit::HostInputHandler for GuestStore {
         Resource::new_own(rep)
     }
 
-    /// The host representation is already this handler's identity: the owned
-    /// handle and every borrow the host passes to `input` share it.
+    /// The owned handle and every borrow passed to `input` share this rep.
     fn id(&mut self, handler: Resource<wit::InputHandler>) -> u64 {
         u64::from(handler.rep())
     }
@@ -973,8 +972,6 @@ fn host_tui_contribution(contribution: wit::Contribution) -> Result<SurfaceContr
     })
 }
 
-/// A visible surface needs a `wide` scene and at most one scene per layout
-/// class; a hidden one carries none.
 fn host_tui_scenes(
     stable_id: &str,
     hidden: bool,

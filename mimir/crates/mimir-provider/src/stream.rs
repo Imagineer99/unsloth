@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Stream accumulator: collects SSE stream events into a complete response.
-
 use crate::tool_args::parse_tool_arguments;
 use mimir_types::{
     CacheDecision, ContentBlock, Message, MessageContent, MessageMetadata, ProviderMetadata,
@@ -20,20 +18,12 @@ static NEXT_GENERATED_TOOL_CALL_ID: AtomicU64 = AtomicU64::new(1);
 /// MiniMax's internal channel delimiter must never appear in assistant text.
 const MINIMAX_CONTROL_DELIMITER: &str = "]<]minimax[>[";
 
-/// User-facing explanation for a leaked MiniMax control frame.
 const MINIMAX_PROTOCOL_ERROR_TEXT: &str = "Provider returned malformed MiniMax tool-call protocol instead of a structured tool call or final response.";
 
-/// Maximum raw MiniMax protocol characters retained in persisted diagnostics.
-///
-/// This keeps a malformed response from being duplicated without bound while retaining enough
-/// provider output to diagnose framing failures. Unicode scalar values cap the encoded payload at
-/// roughly 16 KiB.
+/// Caps persisted diagnostics at 4,096 Unicode scalar values, roughly 16 KiB encoded.
 const MINIMAX_PROTOCOL_DIAGNOSTIC_CHAR_LIMIT: usize = 4_096;
 
-/// Characters retained before the first leaked MiniMax delimiter.
-///
-/// Keeping a small leading window provides framing context while reserving most of the diagnostic
-/// budget for the malformed payload that follows the delimiter.
+/// The leading window gives framing context; most of the budget is for the payload after the delimiter.
 const MINIMAX_PROTOCOL_DIAGNOSTIC_LEADING_CHARS: usize = 512;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -68,7 +58,6 @@ impl PendingBlock {
     }
 }
 
-/// Accumulates streaming events into content blocks.
 pub struct StreamAccumulator {
     content_blocks: BTreeMap<usize, ContentBlock>,
     pending_blocks: BTreeMap<usize, PendingBlock>,
@@ -76,17 +65,13 @@ pub struct StreamAccumulator {
     usage: Usage,
     model: Option<String>,
     message_id: Option<String>,
-    /// The provider's last cache/transport decision for this attempt (a
-    /// reconnect or fallback supersedes the initial one), persisted with the
-    /// message so a cache miss can be attributed later.
+    /// Last decision of this attempt: a reconnect or fallback supersedes the initial one.
     cache_decision: Option<CacheDecision>,
-    /// When the previous content block ended, initially the attempt start. A
-    /// thinking block lasts from here, so reasoning before its first delta counts.
+    /// End of the previous block, initially the attempt start, so reasoning before the first delta counts.
     previous_block_end: Instant,
 }
 
 impl StreamAccumulator {
-    /// Starts accumulating one model attempt.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -247,12 +232,7 @@ impl StreamAccumulator {
         }
     }
 
-    /// Build the final completion response with block content, including an empty
-    /// block list when no output arrived. Journals retain this assistant shape.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if message construction rejects the accumulated content.
+    /// The block list is empty when no output arrived; journals retain this assistant shape.
     pub fn into_response(mut self) -> Result<super::CompletionResponse> {
         self.finish_open_blocks();
         let mut content_blocks = std::mem::take(&mut self.content_blocks)
@@ -314,7 +294,6 @@ impl StreamAccumulator {
             stop_reason: response_stop_reason,
         })
     }
-    /// Returns usage observed so far without consuming incomplete stream content.
     #[must_use]
     pub fn usage(&self) -> &Usage {
         &self.usage
@@ -331,11 +310,7 @@ impl StreamAccumulator {
             })
     }
 
-    /// Build a cancelled response from the stream content accumulated so far.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if message construction rejects the accumulated content.
+    /// Builds a cancelled response from the content so far, without its tool calls.
     pub fn into_cancelled_response(
         mut self,
         fallback_model: &str,
@@ -628,7 +603,6 @@ mod tests {
     #[test]
     fn thinking_duration_includes_reasoning_latency() {
         let mut accumulator = StreamAccumulator::new();
-        // The provider reasoned for two seconds before streaming anything.
         accumulator.previous_block_end = Instant::now()
             .checked_sub(std::time::Duration::from_secs(2))
             .unwrap();

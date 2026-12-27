@@ -2,11 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Parallel's hosted search and fetch, keyless on its free tier.
-//!
-//! One stateless JSON-RPC `tools/call` per request; no MCP session. Anonymous
-//! use is rate-limited per `session_id`, so the Mimir session identifies the
-//! caller. `PARALLEL_API_KEY` lifts the free-tier limits.
+//! Anonymous use is rate-limited per `session_id`, so we send the Mimir session.
 
 use reqwest::header::{HeaderMap, HeaderValue};
 use serde::Deserialize;
@@ -47,7 +43,6 @@ pub(crate) async fn search(
     .await
 }
 
-/// The page as Markdown, read by Parallel rather than this machine.
 pub(crate) async fn fetch(url: &str, ctx: &ToolContext) -> Result<Page, String> {
     call(
         "web_fetch",
@@ -109,7 +104,6 @@ async fn call(tool: &str, mut arguments: Value, ctx: &ToolContext) -> Result<Vec
     parse(&response.body)
 }
 
-/// A JSON-RPC reply, sent either as plain JSON or as one server-sent event.
 fn parse(body: &[u8]) -> Result<Vec<Page>, String> {
     let text = String::from_utf8_lossy(body);
     let reply: Value = text

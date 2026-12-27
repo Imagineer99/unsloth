@@ -2,13 +2,11 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-/// Product workflow for one Mimir plan.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PlanWorkflow {
     phase: PlanWorkflowPhase,
 }
 
-/// Current product phase for one Mimir plan.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum PlanWorkflowPhase {
     #[default]
@@ -21,13 +19,11 @@ pub enum PlanWorkflowPhase {
     },
 }
 
-/// Plan review action chooser state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PlanActionChooser {
     selected: usize,
 }
 
-/// User-visible actions for a proposed plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlanAction {
     Implement,
@@ -48,8 +44,7 @@ impl PlanWorkflow {
         self.phase = PlanWorkflowPhase::Idle;
     }
 
-    /// A planning run started: feedback on a plan under review revises it and
-    /// keeps its chooser for when the run ends without a new proposal.
+    /// Feedback on a plan under review keeps its chooser for a run that ends without a new proposal.
     pub(super) fn mark_proposal_pending(&mut self) {
         self.phase = match &self.phase {
             PlanWorkflowPhase::ReviewPending { chooser } => PlanWorkflowPhase::RevisionPending {
@@ -83,7 +78,6 @@ impl PlanWorkflow {
         }
     }
 
-    /// Restores transient review controls from durable session lifecycle state.
     pub(super) fn restore_lifecycle(&mut self, status: mimir_memory::PlanLifecycleStatus) {
         match status {
             mimir_memory::PlanLifecycleStatus::ReviewPending
@@ -115,7 +109,6 @@ impl PlanWorkflow {
         }
     }
 
-    /// Returns the mutable visible review action chooser when actionable.
     pub fn review_action_mut(&mut self) -> Option<&mut PlanActionChooser> {
         match &mut self.phase {
             PlanWorkflowPhase::ReviewPending { chooser } => Some(chooser),
@@ -124,13 +117,11 @@ impl PlanWorkflow {
     }
 }
 impl PlanActionChooser {
-    /// Creates a chooser with the implementation action selected.
     #[must_use]
     pub const fn new() -> Self {
         Self { selected: 0 }
     }
 
-    /// Returns the currently selected action.
     #[must_use]
     pub fn selected_action(&self) -> PlanAction {
         PLAN_ACTIONS
@@ -139,7 +130,6 @@ impl PlanActionChooser {
             .unwrap_or(PlanAction::Implement)
     }
 
-    /// Returns the currently selected action index.
     #[must_use]
     pub const fn selected_index(&self) -> usize {
         self.selected
@@ -161,13 +151,11 @@ impl PlanActionChooser {
         self.selected = index.min(PLAN_ACTIONS.len().saturating_sub(1));
     }
 
-    /// Returns true when the selected action is the final visible option.
     #[must_use]
     pub fn selected_is_last(&self) -> bool {
         self.selected.saturating_add(1) >= PLAN_ACTIONS.len()
     }
 
-    /// Returns all visible plan actions.
     #[must_use]
     pub const fn actions() -> &'static [PlanAction] {
         PLAN_ACTIONS

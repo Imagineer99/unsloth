@@ -71,8 +71,7 @@ pub(super) async fn record_tool_results(
                     ToolResultContent::Text(finished.model_result.clone())
                 }
             };
-        // Image preparation can replace explicitly public pixels; model-only
-        // images remain absent from the display projection.
+        // Image preparation can replace public pixels; model-only images stay absent from the display projection.
         finished
             .display_content
             .clone_from(&execution.result.display_content);
@@ -93,9 +92,7 @@ pub(super) async fn record_tool_results(
     }
 
     {
-        // Publish the exact durable result cut after its live observations, even
-        // when the following provider request waits indefinitely. The projection
-        // fence keeps another invocation from publishing across this boundary.
+        // Commit results before their events; the fence keeps other invocations from publishing in between.
         let _commit = event_tx.projection_commit().await;
         let target =
             history::append_messages_and_pending_file_contexts(agent, result_blocks).await?;
@@ -111,9 +108,7 @@ pub(super) async fn record_tool_results(
     model_content_error.map_or(Ok(()), Err)
 }
 
-/// Project one effective invocation once. Callers retain ownership of transcript
-/// commitment and publish the finished event only after their persistence succeeds.
-/// Only `attributable` calls become recent evidence; workspace effects always apply.
+/// Call once per invocation; publish the finished event only after persistence succeeds.
 pub(super) async fn finalize_tool_output(
     runtime: &crate::ToolExecutionRuntime,
     execution: &ToolExecutionResult,
@@ -211,8 +206,7 @@ fn prepare_tool_result_content(
         match block {
             ContentBlock::Image { source } => {
                 let prepared = crate::images::prepare_image(agent, source)?.source;
-                // Only explicitly public images share prepared pixels; model-only
-                // content must never become display content implicitly.
+                // Model-only content must never become display content implicitly.
                 for display in &mut display_content {
                     if let mimir_types::DisplayContent::Image { source: public } = display
                         && public == source

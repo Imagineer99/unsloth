@@ -42,7 +42,6 @@ mod provider_discovery;
 mod settings;
 mod skills;
 
-/// Controls which active subagents appear above the prompt.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum AgentWidgetMode {
     #[default]
@@ -67,12 +66,9 @@ impl AgentWidgetMode {
     }
 }
 
-/// User-scoped subagent execution and display settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SubagentSettings {
-    /// Whether the parent agent sees the subagent tools. Off by default: at
-    /// equal compute a single agent matches multi-agent setups on coding
-    /// tasks, and the four tools cost about 2.9k tokens of every request.
+    /// Off by default: the subagent tools add tokens to every request.
     pub(crate) enabled: bool,
     pub(crate) widget_mode: AgentWidgetMode,
     pub(crate) max_concurrent: usize,
@@ -100,10 +96,8 @@ pub struct MimirSettings {
     pub custom_providers: HashMap<String, ProviderSpec>,
     pub default_project_trust: DefaultProjectTrust,
     pub web_search_provider: WebSearchProvider,
-    /// Whether agents see `web_search` and `fetch_url`; off by default.
     pub web_tools: bool,
-    /// Whether shell commands and file writes and edits wait for the person's
-    /// approval; off by default.
+    /// Whether shell commands and file writes and edits wait for the person's approval; off by default.
     pub approve_changes: bool,
     pub(crate) subagents: SubagentSettings,
 
@@ -176,7 +170,6 @@ impl ConfigStore {
         self.agent_dir.join("models.json")
     }
 
-    /// Whether models.json states the model's context window.
     pub(crate) fn context_window_is_configured(&self, provider_id: &str, model_id: &str) -> bool {
         read_optional_json(&self.models_path(), &mut Vec::new())
             .as_ref()
@@ -458,8 +451,7 @@ impl ConfigStore {
         .map(drop)
     }
 
-    /// Saves a custom provider's definition. `default_model` is `None` when an edit keeps the
-    /// provider's saved default.
+    /// `default_model` is `None` when an edit keeps the provider's saved default.
     pub fn save_custom_provider(
         &self,
         provider_id: &str,
@@ -490,8 +482,7 @@ impl ConfigStore {
                     "defaultModel".to_string(),
                     Value::String(selected_model.to_string()),
                 );
-                // Listings are replaceable discovery state, not user-owned model patches.
-                // A manually entered model remains explicit even if /models omits it.
+                // A manually entered model stays explicit even if /models omits it.
                 if !discovered_models
                     .iter()
                     .any(|model| model.id == selected_model)

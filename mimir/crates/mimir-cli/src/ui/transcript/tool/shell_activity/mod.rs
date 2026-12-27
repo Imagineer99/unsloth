@@ -2,11 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Preserves Mimir's command-aware shell transcript UX.
-//!
-//! This parser intentionally owns rich list, read, search, pipeline, file-change, and status
-//! summaries. Unsupported or ambiguous commands fall back to the full shell renderer rather than
-//! being flattened into generic tool metadata.
+//! Unsupported or ambiguous commands fall back to the full shell renderer, not generic tool metadata.
 
 use mimir_tools::ToolDisplayKind;
 

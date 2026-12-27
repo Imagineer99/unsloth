@@ -10,7 +10,6 @@ use super::SessionHost;
 use crate::plan::PlanDocument;
 
 impl SessionHost {
-    /// Persist the user's decision before admitting implementation work.
     pub(crate) async fn decide_plan(
         &self,
         document: &PlanDocument,
@@ -34,8 +33,7 @@ impl SessionHost {
                 .session
                 .agent()
                 .ok_or_else(|| eyre!("connect a model before implementing the plan"))?;
-            // Clear the context before recording the decision, so a failed
-            // handoff leaves the plan under review rather than accepted.
+            // Clear the context first, so a failed handoff leaves the plan under review rather than accepted.
             match agent.start_fresh_context(plan).await? {
                 mimir_agent::HistoryCompressionOutcome::Applied { .. } => {}
                 mimir_agent::HistoryCompressionOutcome::SessionChanged => {
@@ -57,7 +55,6 @@ impl SessionHost {
         } else {
             PlanLifecycleStatus::SavedStopped
         };
-        // Admission validated this exact document; retain it for immutable history.
         lifecycle.fingerprint = document.fingerprint();
         lifecycle.markdown = Some(plan.to_string());
         if self.session.has_agent() {

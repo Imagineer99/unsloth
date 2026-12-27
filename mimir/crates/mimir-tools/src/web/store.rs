@@ -2,8 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Runtime-local documents by requested URL, so continuing at an offset reads
-//! the same snapshot instead of a page that may have changed.
+//! Keeps documents so continuing at an offset reads the same snapshot, not a page that may have changed.
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -20,7 +19,6 @@ pub(crate) struct DocumentStore {
 }
 
 impl DocumentStore {
-    /// Keep `document` as the latest read of `url`, evicting least recently used.
     pub(crate) fn insert(&mut self, url: String, document: Document) -> Arc<Document> {
         if let Some(index) = self.entries.iter().position(|(key, _)| *key == url) {
             let (_, old) = self.entries.remove(index).expect("entry index exists");

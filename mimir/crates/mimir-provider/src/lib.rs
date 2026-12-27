@@ -2,9 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! `mimir-provider`: Provider trait and built-in LLM providers.
-//!
-//! Providers abstract over different LLM backends (Anthropic, `OpenAI`, local models).
 #![allow(
     clippy::doc_markdown,
     clippy::wildcard_imports,
@@ -49,37 +46,26 @@ use std::{future::Future, time::Duration};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-/// Maximum provider silence before a streaming transport is abandoned.
-///
-/// Five minutes matches the provider clients Mimir interoperates with while
-/// remaining shorter than the harness's last-resort progress watchdog.
+/// Must stay shorter than the harness's last-resort progress watchdog.
 pub(crate) const STREAM_IDLE_TIMEOUT: Duration = Duration::from_mins(5);
 
 pub use discovery::{DiscoveredModel, DiscoveredModelMetadata};
 pub use stream::StreamAccumulator;
 
-// ─── Provider trait ──────────────────────────────────────────────────────────
-
 #[async_trait]
 pub trait Provider: Send + Sync {
-    /// Human-readable provider name (e.g., "anthropic", "openai").
     fn name(&self) -> &str;
 
-    /// Context window size for the given model.
     fn context_window(&self, model: &str) -> u64;
 
-    /// Capabilities supported by the given model.
     fn capabilities(&self, model: &str) -> ProviderCapabilities;
 
-    /// Provider policy for automatic prompt-cache request hints.
     fn cache_hint_policy(&self) -> ProviderCacheHintPolicy {
         ProviderCacheHintPolicy::disabled()
     }
 
-    /// Send a streaming completion request.
     async fn complete(&self, request: CompletionRequest) -> Result<CompletionStream>;
 
-    /// List models exposed by the provider, when supported.
     async fn list_models(&self) -> Result<Vec<DiscoveredModel>> {
         Err(MimirError::Provider(format!(
             "{} does not support model listing",
@@ -110,19 +96,13 @@ impl Provider for Box<dyn Provider> {
     }
 }
 
-// ─── Authentication ──────────────────────────────────────────────────────────
-
 #[derive(Debug, Clone)]
 pub enum Auth {
-    /// API key sent as `x-api-key` header (Anthropic Console) or `Authorization: Bearer` (OpenAI).
+    /// Sent as `x-api-key` (Anthropic) or `Authorization: Bearer` (OpenAI).
     ApiKey(String),
-    /// Bearer token sent as `Authorization: Bearer <token>`.
     Bearer(String),
-    /// No authentication headers are sent.
     None,
 }
-
-// ─── Completion request/response ─────────────────────────────────────────────
 
 #[derive(Debug, Clone)]
 pub struct CompletionRequest {
@@ -133,20 +113,17 @@ pub struct CompletionRequest {
     pub max_tokens: u32,
     pub temperature: Option<f32>,
     pub stop_sequences: Vec<String>,
-    /// Provider-specific typed options.
     pub options: ProviderOptions,
 }
 
-/// Model instructions split at the provider-cache boundary.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CompletionInstructions {
-    /// Stable agent contract, identical across requests that should share a cache prefix.
+    /// Must be identical across requests that should share a cache prefix.
     pub stable: Option<String>,
-    /// Request-local developer context that must never become replayed conversation history.
+    /// Must never become replayed conversation history.
     pub request_local: Option<String>,
 }
 
-/// Prefix for request-local model context that is intentionally not history.
 pub const REQUEST_LOCAL_CONTEXT_PREFIX: &str = "Request-local runtime context";
 
 impl CompletionRequest {
@@ -163,7 +140,6 @@ impl CompletionRequest {
         }
     }
 
-    /// Renders request-local context for provider request bodies.
     #[must_use]
     pub fn request_local_instructions(&self) -> Option<String> {
         let context = self.instructions.request_local.as_deref()?.trim();
@@ -176,28 +152,20 @@ impl CompletionRequest {
     }
 }
 
-/// Provider-specific request options.
 #[derive(Debug, Clone, Default)]
 pub struct ProviderOptions {
-    /// Identity shared by all provider requests in one user-initiated agent run.
+    /// Shared by all provider requests in one user-initiated agent run.
     pub provider_turn_id: Option<String>,
-    /// Token budget for provider reasoning or thinking features.
+    /// In tokens.
     pub thinking_budget: Option<u32>,
-    /// Canonical effort label for provider reasoning features.
     pub reasoning_effort: Option<registry::ReasoningEffort>,
-    /// Stable provider routing identity for this logical model session.
     pub cache_affinity: CacheAffinity,
-    /// Enables explicit stable-prefix breakpoints on compatible OpenAI endpoints.
     pub prompt_cache_breakpoint: bool,
-    /// Enables llama.cpp-compatible local prompt caching when supported.
     pub local_cache_prompt: bool,
-    /// Whether the model may invoke one of the supplied tools for this request.
     pub tool_choice: ToolChoice,
-    /// OpenAI-family request options shared by Chat, Responses, and ChatGPT adapters.
     pub openai: OpenAiProviderOptions,
 }
 
-/// Model tool-call policy, kept separate from the stable tool schema.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ToolChoice {
     #[default]
@@ -207,20 +175,14 @@ pub enum ToolChoice {
     Required,
 }
 
-/// OpenAI-family request options.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OpenAiProviderOptions {
-    /// Reasoning summary verbosity for Responses-compatible APIs.
     pub reasoning_summary: Option<OpenAiReasoningSummary>,
-    /// Text verbosity for ChatGPT Responses and compatible APIs.
     pub text_verbosity: Option<OpenAiTextVerbosity>,
-    /// OpenAI service tier for latency/cost routing.
     pub service_tier: Option<OpenAiServiceTier>,
-    /// ChatGPT transport preference.
     pub oauth_transport: Option<OpenAiOauthTransport>,
 }
 
-/// Reasoning summary verbosity for OpenAI-family Responses APIs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenAiReasoningSummary {
     Auto,
@@ -243,7 +205,6 @@ impl OpenAiReasoningSummary {
     }
 }
 
-/// Text verbosity for OpenAI-family APIs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenAiTextVerbosity {
     Low,
@@ -262,7 +223,6 @@ impl OpenAiTextVerbosity {
     }
 }
 
-/// OpenAI service tier selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenAiServiceTier {
     Auto,
@@ -283,7 +243,6 @@ impl OpenAiServiceTier {
     }
 }
 
-/// ChatGPT Responses transport preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenAiOauthTransport {
     Auto,
@@ -292,16 +251,15 @@ pub enum OpenAiOauthTransport {
     Sse,
 }
 
-/// Stable routing identity shared by requests from one logical model session.
+/// Shared by requests from one logical model session.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CacheAffinity {
-    /// OpenAI-compatible prompt-cache routing key.
     pub prompt_cache_key: Option<String>,
-    /// Provider session ID used for sticky transport/session routing.
+    /// Used for sticky transport/session routing.
     pub provider_session_id: Option<String>,
 }
 
-/// Provider policy controlling which automatic cache hints are safe to send.
+/// Controls which automatic cache hints are safe to send.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ProviderCacheHintPolicy {
     pub enabled: bool,
@@ -313,7 +271,6 @@ pub struct ProviderCacheHintPolicy {
 }
 
 impl ProviderCacheHintPolicy {
-    /// Disables all automatic cache hints.
     #[must_use]
     pub const fn disabled() -> Self {
         Self {
@@ -326,7 +283,6 @@ impl ProviderCacheHintPolicy {
         }
     }
 
-    /// Enables OpenAI Responses prompt-cache hints.
     #[must_use]
     pub const fn openai_responses() -> Self {
         Self {
@@ -339,7 +295,6 @@ impl ProviderCacheHintPolicy {
         }
     }
 
-    /// Enables official OpenAI Responses caching, including stable breakpoints.
     #[must_use]
     pub const fn openai_api() -> Self {
         Self {
@@ -352,7 +307,6 @@ impl ProviderCacheHintPolicy {
         }
     }
 
-    /// Enables Anthropic block-level cache control for Mimir's stable system prefix.
     #[must_use]
     pub const fn anthropic_messages() -> Self {
         Self {
@@ -364,7 +318,6 @@ impl ProviderCacheHintPolicy {
             prompt_cache_breakpoint: false,
         }
     }
-    /// Enables ChatGPT Responses prompt-cache and sticky session hints.
     #[must_use]
     pub const fn chatgpt_responses() -> Self {
         Self {
@@ -377,7 +330,6 @@ impl ProviderCacheHintPolicy {
         }
     }
 
-    /// Enables OpenAI-compatible sticky routing via `session_id`.
     #[must_use]
     pub const fn sticky_session() -> Self {
         Self {
@@ -390,7 +342,6 @@ impl ProviderCacheHintPolicy {
         }
     }
 
-    /// Enables llama.cpp-compatible local prompt caching.
     #[must_use]
     pub const fn local_prompt_cache() -> Self {
         Self {
@@ -447,9 +398,6 @@ pub struct ProviderCapabilities {
     pub caching: bool,
 }
 
-// ─── Completion stream ───────────────────────────────────────────────────────
-
-/// The authoritative terminal state of one provider execution.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CompletionTerminal {
     End(StopReason),
@@ -458,7 +406,6 @@ pub enum CompletionTerminal {
     Failed(ProviderFailure),
 }
 
-/// The authoritative completion reported independently from streamed progress.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompletionOutcome {
     pub terminal: CompletionTerminal,
@@ -474,7 +421,6 @@ impl CompletionOutcome {
         }
     }
 
-    /// Applies this authoritative completion to an accumulated response.
     pub fn apply(self, mut response: CompletionResponse) -> Result<CompletionResponse> {
         match self.terminal {
             CompletionTerminal::Failed(failure) => {
@@ -506,7 +452,6 @@ impl CompletionOutcome {
     }
 }
 
-/// Completes a stream created with [`CompletionStream::pending`].
 pub struct CompletionSender(Option<tokio::sync::watch::Sender<Option<CompletionOutcome>>>);
 
 impl CompletionSender {
@@ -531,7 +476,6 @@ struct ObservedCompletion {
     message_stopped: bool,
 }
 
-/// One provider execution: streamed progress plus one authoritative completion.
 pub struct CompletionStream {
     rx: mpsc::Receiver<StreamEvent>,
     cancellations: Vec<CancellationToken>,
@@ -543,7 +487,7 @@ pub struct CompletionStream {
 }
 
 impl CompletionStream {
-    /// Creates an event-backed execution. Its completion is derived only after EOF.
+    /// Completion is derived from the events only after EOF.
     pub fn new(rx: mpsc::Receiver<StreamEvent>) -> Self {
         Self {
             rx,
@@ -556,7 +500,7 @@ impl CompletionStream {
         }
     }
 
-    /// Creates an execution whose independent completion is authoritative over events and EOF.
+    /// The independent completion is authoritative over events and EOF.
     #[must_use]
     pub fn pending(
         rx: mpsc::Receiver<StreamEvent>,
@@ -602,7 +546,6 @@ impl CompletionStream {
         }
     }
 
-    /// Consume the execution and collect its authoritative response.
     pub async fn collect(mut self) -> Result<CompletionResponse> {
         let mut accumulator = StreamAccumulator::new();
         while let Some(event) = self.recv().await {
@@ -612,7 +555,6 @@ impl CompletionStream {
         outcome.apply(accumulator.into_response()?)
     }
 
-    /// Receives the next provider progress event.
     pub async fn recv(&mut self) -> Option<StreamEvent> {
         let event = self.rx.recv().await;
         if let Some(event) = &event {
@@ -621,14 +563,12 @@ impl CompletionStream {
         event
     }
 
-    /// Attempts to receive the next provider event without waiting.
     pub fn try_recv(&mut self) -> std::result::Result<StreamEvent, mpsc::error::TryRecvError> {
         let event = self.rx.try_recv()?;
         self.observe(&event);
         Ok(event)
     }
 
-    /// Awaits the independent completion, or validates the terminal events for native streams.
     pub async fn finish(&mut self) -> CompletionOutcome {
         match &mut self.completion {
             CompletionState::Events => {}
@@ -668,7 +608,6 @@ impl CompletionStream {
         }
     }
 
-    /// Native transport cancellation for an awaited host-owned cleanup boundary.
     pub fn cancellation_token(&self) -> Option<CancellationToken> {
         self.cancellations.first().cloned()
     }
@@ -686,7 +625,6 @@ impl CompletionStream {
         self.lifecycle_guard = Some(Box::new(guard));
     }
 
-    /// A cloneable transport-cleanup witness for host-owned request resources.
     pub fn settlement(&self) -> Option<CompletionSettlement> {
         match &self.completion {
             CompletionState::Events => None,
@@ -754,7 +692,7 @@ pub enum CompletionSettlement {
 }
 
 impl CompletionSettlement {
-    /// Await terminal transport cleanup, independently of stream consumption.
+    /// Waits for transport cleanup, independently of stream consumption.
     pub async fn wait(mut self) {
         match &mut self {
             Self::Spawned(settled) => {

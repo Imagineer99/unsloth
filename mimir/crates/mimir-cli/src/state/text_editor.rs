@@ -11,8 +11,7 @@ use ratatui::{
 use ratatui_textarea::{CursorMove, DataCursor, Input, Key, TextArea, WrapMode};
 use textwrap::Options;
 
-// Text state cannot depend on the active UI theme; these colors are only fallbacks for
-// ratatui-textarea internals before render-time theme styling is applied.
+// Fallbacks for ratatui-textarea before render-time theming; text state cannot depend on the UI theme.
 const CURSOR_ACCENT: Color = Color::Rgb(0x27, 0xE8, 0xA7);
 const CURSOR_TEXT: Color = Color::Rgb(0x24, 0x29, 0x38);
 
@@ -86,7 +85,6 @@ impl TextEdit {
         }
     }
 
-    /// The lowercase letter of a Ctrl chord without Alt, such as `t` for Ctrl+T.
     pub(crate) const fn ctrl_character(self) -> Option<char> {
         match (self.key, self.modifiers.ctrl, self.modifiers.alt) {
             (TextEditKey::Char(character), true, false) => Some(character.to_ascii_lowercase()),

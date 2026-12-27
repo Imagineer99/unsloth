@@ -2,8 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Bind RMCP's HTTP client work to the connection lifetime. Its transport worker
-//! does not select cancellation while awaiting the initial POST response.
+//! Binds RMCP's HTTP work to the connection lifetime: its worker ignores cancellation during the initial POST.
 
 use std::{
     collections::HashMap,
@@ -45,8 +44,7 @@ struct SessionRequest {
 
 impl OwnedHttpClient {
     pub(super) fn new(cancel: CancellationToken) -> Result<Self, String> {
-        // Match RMCP's client policy: never forward arbitrary credentials to
-        // redirects, and do not retain idle connections after an owner closes.
+        // Match RMCP: never forward credentials to redirects or keep idle connections after an owner closes.
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .pool_max_idle_per_host(0)
@@ -64,8 +62,7 @@ impl OwnedHttpClient {
         let Some(session) = session else {
             return Ok(());
         };
-        // Both RMCP's normal DELETE and handshake rollback join one bounded
-        // task. Cancelling a waiter cannot abandon or repeat the HTTP DELETE.
+        // A cancelled waiter must not abandon or repeat the DELETE.
         let completed = self.cleanup.completed.get_or_init(|| {
             let (sender, receiver) = tokio::sync::watch::channel(None);
             let client = self.client.clone();
@@ -124,8 +121,7 @@ impl StreamableHttpClient for OwnedHttpClient {
         custom_headers: HashMap<HeaderName, HeaderValue>,
     ) -> Result<StreamableHttpPostResponse, Error> {
         if let Some(id) = &session_id {
-            // Includes RMCP's negotiated protocol-version header before the
-            // initialized notification can hang or fail.
+            // Includes the negotiated protocol-version header before the initialized notification can hang or fail.
             self.remember(
                 uri.clone(),
                 id.clone(),
@@ -190,8 +186,7 @@ impl StreamableHttpClient for OwnedHttpClient {
 }
 
 fn redact(error: Error) -> Error {
-    // Preserve transport control signals, not peer text or request URLs which
-    // RMCP's worker can log before the runtime formats its own diagnostics.
+    // RMCP's worker can log errors, so drop peer text and request URLs.
     match error {
         Error::SessionExpired
         | Error::ServerDoesNotSupportSse

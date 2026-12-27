@@ -2,8 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Owned asynchronous management work. Dismissing the modal never aborts a turn
-//! or an accepted file/package mutation; shutdown joins every retained task.
+//! Dismissing the modal never aborts an accepted mutation; shutdown joins every retained task.
 use super::App;
 use crate::{
     app::events::{AppEvent, Event},
@@ -170,8 +169,7 @@ impl App {
             return;
         };
         if manager.request_id != Some(request_id) {
-            // Preserve newer presentation, but retain invalidation until the list
-            // is visible and no newer request is pending.
+            // Keep the invalidation until the list is visible and no newer request is pending.
             if matches!(result, Ok(ExtensionCompletion::Changed { .. })) {
                 manager.refresh_needed = true;
             }
@@ -261,7 +259,6 @@ async fn execute(
     })
 }
 
-/// The report text plus any diagnostics, which belong in the warnings store.
 fn outcome_message(outcome: crate::extensions::ExtensionOutcome) -> (String, Vec<String>) {
     use crate::extensions::ExtensionOutcome;
     let message = match outcome {

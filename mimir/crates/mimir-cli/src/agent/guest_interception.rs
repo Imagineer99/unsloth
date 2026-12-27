@@ -27,18 +27,13 @@ fn launcher_down(plugin_id: &str) -> String {
     )
 }
 
-/// The registered plugins at one point and the native listener standing in
-/// for them.
 #[derive(Default)]
 struct Watch {
     plugins: BTreeMap<String, GuestInterceptor>,
     standin: Option<mimir_agent::InterceptionRegistration>,
 }
 
-/// A crashed plugin's listeners are withdrawn with its activation. At the
-/// points where that would silently drop a safeguard, a native listener stands
-/// in while the plugin is mounted but not running: shell launches are refused,
-/// and tool calls go to the person, or are refused when nobody can answer.
+/// While a plugin is mounted but not running, native listeners stand in so no safeguard is silently dropped.
 struct Standins {
     interception: AgentInterception,
     can_ask: bool,
@@ -47,8 +42,7 @@ struct Standins {
 }
 
 impl Standins {
-    /// Records the plugin and moves the stand-in after every listener
-    /// registered so far, so running plugins still decide first.
+    /// Moves the stand-in after every listener registered so far, so running plugins still decide first.
     fn record(self: &Arc<Self>, point: wit::Point, plugin_id: &str, guest: &GuestInterceptor) {
         let standins = Arc::downgrade(self);
         let (watch, standin) = match point {
@@ -111,9 +105,7 @@ impl Standins {
         None
     }
 
-    /// The decision a call gets while the plugin that decides its approval is
-    /// not running. A shell run whose launch will be refused is not asked
-    /// about: the refusal is its one answer.
+    /// A shell run whose launch will be refused is not asked about: the refusal is its one answer.
     async fn approver_down(
         &self,
         plugin_id: &str,

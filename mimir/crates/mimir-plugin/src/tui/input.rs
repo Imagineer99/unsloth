@@ -8,7 +8,7 @@ use super::{
 };
 use async_trait::async_trait;
 
-/// An Activation-local typed handler resource, never a global callback name.
+/// An Activation-local handler, never a global callback name.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct InputHandlerId(pub(crate) u32);
 
@@ -103,7 +103,6 @@ pub enum HostFocus {
     Goal,
 }
 
-/// Native eligibility is supplied by the frontend; priority and routing live here.
 #[derive(Clone, Copy, Debug, Default)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -149,7 +148,6 @@ pub enum FocusTarget {
     },
 }
 
-/// Address raw callback rows or one stable typed control without allocating a handler per control.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SurfaceFocus {
     Handler(InputHandlerId),
@@ -216,7 +214,7 @@ pub enum InputOutcome {
     Reserved,
 }
 
-/// One admitted input addresses a surface lifetime, independent of later scene refreshes.
+/// Addresses a surface lifetime, independent of later scene refreshes.
 #[derive(Clone, Debug)]
 pub struct TuiInputTarget {
     generation: ContributionGeneration,
@@ -580,10 +578,6 @@ impl TuiBrokerService {
         })
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if this owner no longer owns the surface generation or broker state is unavailable.
     pub fn withdraw_surface(
         &self,
         owner: &TuiOwner,
@@ -672,10 +666,6 @@ impl TuiBrokerService {
         state.input.focus.clone()
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for a stale/unpublished surface, an invalid handler, or unavailable broker state.
     pub fn focus(
         &self,
         owner: &TuiOwner,
@@ -715,10 +705,6 @@ impl TuiBrokerService {
         Ok(())
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the surface is stale, unpublished, or unavailable.
     pub fn present(
         &self,
         owner: &TuiOwner,
@@ -761,11 +747,7 @@ impl TuiBrokerService {
         Ok(())
     }
 
-    /// Dismissal changes host state before delivery. Even a failed callback cannot reopen it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the surface cannot be resolved or its dismissal callback fails.
+    /// Host state changes before delivery, so even a failed callback cannot reopen the surface.
     pub async fn dismiss(
         &self,
         owner: &TuiOwner,
@@ -857,11 +839,7 @@ impl TuiBrokerService {
         Ok(())
     }
 
-    /// One event has one address. Errors and stale completion are terminal, never Pass.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if input routing cannot resolve broker state or a guest input callback fails.
+    /// One event has one address; errors and stale completion are terminal, never Pass.
     #[expect(
         clippy::too_many_lines,
         reason = "input dispatch is an ordered state machine for focus, questions, overlays, and guest handlers"
@@ -1144,8 +1122,7 @@ fn cycle_focus(state: &mut BrokerState, backwards: bool) {
     state.reveal_focus();
 }
 
-/// Routes input a guest passed back. An Esc leaves a docked surface for the
-/// composer and stops: it would cancel the running turn there.
+/// An Esc passed back leaves a docked surface and stops: it would cancel the running turn.
 fn fallback(
     state: &mut BrokerState,
     generation: ContributionGeneration,

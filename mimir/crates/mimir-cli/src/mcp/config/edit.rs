@@ -2,8 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Source-bound MCP edits. Persistence never receives expanded transport values;
-//! drafts show the raw source definition, including secrets.
+//! Drafts show raw definitions, including secrets; expanded values are never persisted.
 use std::{io, path::Path};
 
 use serde_json::{Map, Value};
@@ -14,7 +13,6 @@ use super::{
 };
 use crate::config::{DocumentSnapshot, JsonEntry};
 
-/// A draft of one source record with an exact target document revision.
 #[derive(Clone, Debug)]
 pub(crate) struct McpEdit {
     entry: JsonEntry,
@@ -23,9 +21,7 @@ pub(crate) struct McpEdit {
 }
 
 impl McpConfigInventory {
-    /// Recheck the selected raw record before capturing an edit revision. An
-    /// index is only meaningful in this inventory; session servers have no disk
-    /// record and cannot be passed to this API.
+    /// An `entry` index is only meaningful in this inventory; session servers have no disk record to edit.
     pub(crate) fn begin_edit(
         &self,
         entry: usize,
@@ -42,9 +38,7 @@ impl McpConfigInventory {
         Ok(draft)
     }
 
-    /// Create a definition or an override of an inherited name. Global targets
-    /// `agent_dir/mcp.json`; Workspace targets `.mimir/mcp.json`. Never overwrites
-    /// an existing record: use `begin_edit` on that record instead.
+    /// Never overwrites an existing record: use `begin_edit` for that.
     pub(crate) fn begin_add(
         &self,
         scope: McpConfigScope,
@@ -66,7 +60,6 @@ impl McpConfigInventory {
         Ok(draft)
     }
 
-    /// Begin an edit or addition in an explicitly selected native document.
     pub(crate) fn edit_at(
         &self,
         index: usize,
@@ -82,8 +75,7 @@ impl McpConfigInventory {
         }
         writable(target.scope, target.trusted && project_trusted)?;
         let document = read(&target.path)?;
-        // Existing invalid names must still be editable/removable by native
-        // management. New records cannot introduce an invalid identity.
+        // Existing invalid names must stay editable and removable.
         if entries(document.value())?.is_none_or(|entries| !entries.contains_key(name)) {
             validate_server_name(name)?;
         }
@@ -101,8 +93,6 @@ impl McpConfigInventory {
 }
 
 impl McpEdit {
-    /// The raw source record. Deleting a key deletes that source field,
-    /// allowing inheritance.
     pub(crate) fn json(&self) -> String {
         let raw = self
             .original()
@@ -124,15 +114,12 @@ impl McpEdit {
             )
         })?;
         self.validate(&edited)?;
-        // Normalization/JSON-string encoding may greatly expand compact input.
-        // Reject before the native transaction, never after a successful commit.
+        // Encoding can greatly expand compact input: reject it before the write, never after a successful commit.
         bounded_editor_json(serde_json::to_string_pretty(&edited).expect("JSON values serialize"))?;
         self.write(Some(edited), project_trusted)
     }
 
-    /// Disabling does not require a usable transport. Enabling validates the
-    /// cumulative definition at this source. Null tombstones become explicit
-    /// enable/disable overrides; inherited fields are not copied to disk.
+    /// Disabling does not require a usable transport.
     pub(crate) fn set_enabled(&self, enabled: bool, project_trusted: bool) -> Result<Self, String> {
         writable(self.scope, project_trusted)?;
         let raw = self
@@ -145,8 +132,7 @@ impl McpEdit {
         self.write(Some(raw), project_trusted)
     }
 
-    /// Remove only this source definition. A lower-priority definition may become
-    /// effective again. This does not delete or modify any inherited source.
+    /// A lower-priority definition may become effective again.
     pub(crate) fn remove(&self, project_trusted: bool) -> Result<Self, String> {
         if self.original().is_none() {
             return Err("No MCP definition exists in this source".into());
@@ -183,8 +169,7 @@ impl McpEdit {
 
     fn write(&self, raw: Option<Value>, project_trusted: bool) -> Result<Self, String> {
         writable(self.scope, project_trusted)?;
-        // The persistence owner protects these retained validation inputs and
-        // target together, from semantic/exact revision checks through commit.
+        // The persistence owner protects retained inputs and target together, from revision checks through commit.
         let entry = self
             .entry
             .write_with_inputs(raw, &self.inherited)

@@ -23,7 +23,6 @@ use super::guest_interception_codec::{
     json_from_wit, json_to_wit, tool_result_from_wit, tool_result_to_wit,
 };
 
-/// Bridges guest descriptors and callbacks into the session's authoritative catalog.
 pub(crate) fn service(catalog: ToolCatalog) -> ToolCatalogService {
     ToolCatalogService::new(
         catalog,
@@ -53,7 +52,6 @@ pub(crate) fn callback_context(context: &ToolContext) -> Result<ToolContext, Str
     Ok(context)
 }
 
-/// Pins the caller's catalog and retains its execution owner for this callback.
 pub(crate) fn invocation(
     context: ToolContext,
     owner: Option<Arc<dyn mimir_plugin::session_control::PluginSession>>,
@@ -168,8 +166,7 @@ impl Tool for GuestTool {
         self.permission_level
     }
 
-    /// A guest that wraps a built-in file tool takes file access through it,
-    /// so it keeps that tool's place in its batch's call order.
+    /// A guest wrapping a built-in file tool keeps that tool's place in its batch's call order.
     fn orders_file_access(&self) -> bool {
         self.predecessor
             .lock()

@@ -2,11 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Atomic journal cuts and compact unsaved activity for returning readers,
-//! with a bounded immutable delta suffix for readers already following live.
-//! A capture owns its content and later cursor together. Suffix eviction never
-//! discards an unfinished response or delays it until the next journal commit.
-//! Branch resets retain their own state and child activity, not a later capture.
+//! A capture owns its content and later cursor together; suffix eviction never discards an unfinished response.
+
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     sync::{Arc, Weak},
@@ -25,13 +22,9 @@ use super::SessionController;
 use crate::subagents::runs::{ChildEnd, ChildView};
 
 const MAX_RECORDS: usize = 4096;
-/// Delta-suffix target, including reset states and shared child versions.
-/// Compact unsaved content is separate and released at its journal checkpoint.
-/// Current child anchors and headers cannot be evicted, so a sufficiently large
-/// child inventory can exceed this target after every record is evicted.
+/// Delta-suffix target in bytes; child anchors and headers cannot be evicted and may exceed it.
 const MAX_BYTES: usize = 8 * 1024 * 1024;
-/// Budget for current child details. Beyond it the view retains headers;
-/// the canonical child keeps the full details.
+/// Beyond this budget the view retains only headers; the canonical child keeps full details.
 const MAX_CHILD_BYTES: usize = MAX_BYTES / 2;
 const RECORD_BYTES: usize = 256;
 
@@ -41,7 +34,6 @@ pub(crate) enum Journal {
     Child(String),
 }
 
-/// A saved cut of one journal and the tool invocations still running at it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Checkpoint {
     pub(crate) journal: Journal,
@@ -49,11 +41,9 @@ pub(crate) struct Checkpoint {
     pub(crate) live: Vec<String>,
 }
 
-/// Where a child's journal stands for the view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ChildCut {
     Saved(Option<String>),
-    /// A restored child whose journal could not be read.
     Unreadable,
 }
 
@@ -76,8 +66,7 @@ impl ChildCut {
     }
 }
 
-/// One published version of a child, without its cut. Records and the
-/// current children share it; the log counts it once while any of them does.
+/// Records and the current children share a version; the log counts it once while any of them does.
 #[derive(Debug)]
 pub(crate) struct ChildVersion {
     id: u64,
@@ -115,8 +104,6 @@ impl ChildVersion {
     }
 }
 
-/// A child as of one position: its last published version and the last cut
-/// of its journal.
 #[derive(Clone, Debug)]
 struct ChildAnchor {
     order: usize,
@@ -125,7 +112,6 @@ struct ChildAnchor {
 }
 
 impl ChildAnchor {
-    /// What the anchor retains besides its version.
     fn bytes(&self, handle: &str) -> usize {
         RECORD_BYTES + handle.len() + self.cut.bytes()
     }
@@ -146,7 +132,6 @@ pub(crate) enum Record {
     },
     Display(String),
     Completed(api::Completion),
-    /// The active branch moved to this root cut; `state` was captured with it.
     Reset {
         root: Arc<Checkpoint>,
         state: Arc<api::ViewState>,
@@ -258,8 +243,7 @@ impl Activity {
                         self.insert(source, part, position, record);
                         return;
                     }
-                    // Terminal emitters can outlive their invocation. Raw logs
-                    // remain live-only; final results own public tool content.
+                    // Terminal emitters can outlive their invocation, so raw logs remain live-only.
                     ToolEvent::OutputDelta(_) => return,
                 };
                 ActivityPart::Tool {
@@ -398,16 +382,13 @@ impl Activity {
     }
 }
 
-/// A retained record, what it retains besides child versions, and the anchor
-/// it replaced, from which earlier children are recovered.
+/// `replaced` holds the anchor this record replaced, from which earlier children are recovered.
 struct Entry {
     record: Record,
     bytes: usize,
     replaced: Option<(String, Option<ChildAnchor>)>,
 }
 
-/// Where a reader begins: the root cut it reads history from, every child as
-/// of that position, and the first position after it that it reads live.
 #[derive(Clone, Debug)]
 pub(crate) struct Start {
     pub(crate) root: Arc<Checkpoint>,
@@ -418,7 +399,6 @@ pub(crate) struct Start {
 
 pub(crate) enum Read {
     Record(u64, Record),
-    /// A branch reset: rebuild from this start and the state captured with it.
     Reset(u64, Start, Arc<api::ViewState>),
     /// The reader's next record was evicted; it captures a new start.
     Lagged,
@@ -426,30 +406,23 @@ pub(crate) enum Read {
     Closed,
 }
 
-/// Whether current state may be delivered for a state record.
 pub(crate) enum StateRead {
-    /// The active branch is moving; no state belongs to a published cut.
     Changing,
-    /// The source was evicted, or a later state or reset is retained.
     Superseded,
     /// Read now, valid if this branch is unchanged once read.
     Current(u64),
 }
 
-/// Positions are contiguous: the oldest retained record is at
-/// `next - records.len()`.
+/// Positions are contiguous: the oldest retained record is at `next - records.len()`.
 pub(crate) struct ViewLog {
     next: u64,
     records: VecDeque<Entry>,
-    /// Records' own sizes, the current children's anchors, and every child
-    /// version they refer to, once.
+    /// Counts record sizes, current anchors, and each referenced child version once.
     bytes: usize,
-    /// Retained references to each child version.
     versions: HashMap<u64, usize>,
     version_ids: u64,
     root: Arc<Checkpoint>,
     activity: Activity,
-    /// Children as of `next`, and what they retain including their versions.
     children: HashMap<String, ChildAnchor>,
     child_bytes: usize,
     /// Odd while the active branch moves.
@@ -457,7 +430,6 @@ pub(crate) struct ViewLog {
     request: Option<String>,
     live: HashMap<Journal, BTreeSet<String>>,
     responding: HashSet<Journal>,
-    /// Tool calls whose question may still be pending.
     asking: HashSet<String>,
     closed: bool,
 }
@@ -532,8 +504,7 @@ impl ViewLog {
             bytes,
             replaced,
         });
-        // Positions stay contiguous, so a record too large to retain evicts
-        // everything before it, and itself: its readers restart explicitly.
+        // A record too large to retain evicts everything, itself included, so its readers restart.
         while self.records.len() > MAX_RECORDS || self.bytes > MAX_BYTES {
             let Some(entry) = self.records.pop_front() else {
                 break;
@@ -570,8 +541,7 @@ impl ViewLog {
         }
     }
 
-    /// Make `anchor` the child's current one. The replaced anchor is returned
-    /// with its reference to its version, which its replacing record keeps.
+    /// The returned anchor keeps its version reference, which its replacing record takes over.
     fn install(&mut self, handle: &str, anchor: ChildAnchor) -> Option<ChildAnchor> {
         if let Some(version) = &anchor.version {
             self.retain(version);
@@ -586,9 +556,7 @@ impl ViewLog {
         Some(previous)
     }
 
-    /// A child's details as one version: whole if the current children still
-    /// fit their share of the bound with it, otherwise a header naming its
-    /// encoded size.
+    /// Whole if current children still fit their share of the bound with it, else a header naming its encoded size.
     fn version(&mut self, view: &ChildView, cut: &ChildCut) -> Arc<ChildVersion> {
         let handle = &view.snapshot.id;
         let mut info = child_info(view);
@@ -630,8 +598,6 @@ impl ViewLog {
         self.bytes
     }
 
-    /// Serialized suffix payload and shared child versions, independently of
-    /// the suffix accounting. Compact current activity is measured separately.
     #[cfg(test)]
     pub(super) fn retained_payload(&self) -> usize {
         fn count(
@@ -712,9 +678,7 @@ impl ViewLog {
         self.closed
     }
 
-    /// Every broker observation for this session, in broker order. A message
-    /// commit is the journal's own cut: an agent finishes and commits a
-    /// response before it runs that response's tools.
+    /// An agent commits a response before running its tools, so a message commit is the journal's cut.
     pub(super) fn observe(&mut self, observation: &SessionObservation, session_id: &str) {
         let source = &observation.source;
         let journal = if source.parent_agent_id.as_deref() == Some(session_id) {
@@ -774,8 +738,7 @@ impl ViewLog {
                     .map(|version| version.attempt()),
             ),
         };
-        // Pending questions and approvals are state, not transcript: readers
-        // that are recovering, or that skip this observation, still learn them.
+        // Pending questions and approvals are state: readers that skip this observation must still learn them.
         let pending_changed = match &observation.event {
             SessionEvent::Tool(ToolEvent::UserRequestReady { tool_call_id, .. }) => {
                 self.asking.insert(tool_call_id.clone());
@@ -795,10 +758,7 @@ impl ViewLog {
         };
         self.activity.observe(self.next, journal.clone(), &record);
         self.push(record, bytes, None);
-        // InputAccepted/host Started may precede initial goal persistence. The
-        // runner flushes goal changes before ExecutionStarted, Turn::Started,
-        // and goal-tool completion. ModelResponseStarted waits for provider
-        // output, so new rounds must wake state readers at Turn::Started too.
+        // Goal changes flush before these events; InputAccepted may precede initial goal persistence.
         let goal_boundary = matches!(journal, Journal::Root)
             && own_agent
             && match &observation.event {
@@ -819,16 +779,13 @@ impl ViewLog {
         }
     }
 
-    /// A producer-confirmed durable cut. A cut taken while the journal's agent
-    /// is streaming would drop its unsaved response from readers, so it is
-    /// left to that response's own commit, which contains it.
+    /// A cut taken while the agent streams would drop its unsaved response from readers.
     pub(super) fn committed(&mut self, journal: Journal, target: &SessionLeafTarget) {
         if !self.responding.contains(&journal) {
             self.push_checkpoint(journal, leaf(target));
         }
     }
 
-    /// A settled request's final root cut. Nothing of the request is unsaved.
     pub(super) fn settled(&mut self, target: &SessionLeafTarget) {
         self.responding.remove(&Journal::Root);
         self.push_checkpoint(Journal::Root, leaf(target));
@@ -882,15 +839,12 @@ impl ViewLog {
         self.branch += 1;
     }
 
-    /// The branch change ended without moving the active branch.
     pub(super) fn keep_branch(&mut self) {
         assert!(self.changing(), "only a branch change ends");
         self.branch += 1;
         self.state();
     }
 
-    /// The branch change ended on `target`: readers rebuild from it with the
-    /// state captured when it changed.
     pub(super) fn reset(&mut self, target: &SessionLeafTarget, state: api::ViewState) {
         assert!(self.changing(), "a reset ends a branch change");
         self.branch += 1;
@@ -924,8 +878,6 @@ impl ViewLog {
         self.push(Record::State, RECORD_BYTES, None);
     }
 
-    /// A child's lifecycle as read after its change; later child activity
-    /// carries its attempt.
     pub(super) fn child(&mut self, view: &ChildView) {
         let handle = view.snapshot.id.clone();
         let (order, cut) = self.children.get(&handle).map_or_else(
@@ -949,8 +901,7 @@ impl ViewLog {
         );
     }
 
-    /// A child that predates this log, at its saved cut, as of every position.
-    /// A change already reported for it is newer and wins.
+    /// A change already reported for the child is newer and wins.
     pub(super) fn seed_child(&mut self, view: &ChildView, cut: ChildCut) {
         let handle = &view.snapshot.id;
         if self.children.contains_key(handle) {
@@ -982,8 +933,7 @@ impl ViewLog {
         self.push(Record::Completed(completion), bytes, None);
     }
 
-    /// Capture at the head, independently of delta retention. A lag reset
-    /// replaces the entire projection rather than replaying a partial prefix.
+    /// A lag reset replaces the entire projection rather than replaying a partial prefix.
     pub(super) fn capture(&self, delivered: Option<u64>) -> Option<(Start, u64)> {
         debug_assert!(delivered.is_none_or(|position| position < self.next));
         if self.changing() {
@@ -1000,14 +950,11 @@ impl ViewLog {
         ))
     }
 
-    /// State, cuts and children stayed unchanged during the state read.
-    /// Token deltas do not invalidate an already captured activity snapshot.
+    /// Token deltas do not invalidate an activity snapshot already taken.
     pub(super) const fn unchanged(&self, branch: u64) -> bool {
         self.branch == branch
     }
 
-    /// Children as of `position`: the current ones with every later change
-    /// undone. Every record after `position` is retained.
     fn children_at(&self, position: u64) -> Vec<(Arc<ChildVersion>, ChildCut)> {
         let after = usize::try_from(position + 1 - self.first())
             .expect("records after a start position are retained");
@@ -1054,7 +1001,6 @@ impl ViewLog {
         }
     }
 
-    /// Whether to deliver current state for the state record at `position`.
     pub(super) fn state_read(&self, position: u64) -> StateRead {
         if position < self.first() {
             return StateRead::Superseded;
@@ -1097,8 +1043,7 @@ fn leaf(target: &SessionLeafTarget) -> Option<String> {
     }
 }
 
-/// The SDK's JSON-encoded size of `value`, counted without building it. A
-/// value that cannot be encoded is too large to retain.
+/// A value that cannot be encoded counts as too large to retain.
 fn encoded_len(value: &impl serde::Serialize) -> usize {
     struct Count(usize);
     impl std::io::Write for Count {
@@ -1115,7 +1060,6 @@ fn encoded_len(value: &impl serde::Serialize) -> usize {
     serde_json::to_writer(&mut count, value).map_or(MAX_BYTES + 1, |()| count.0)
 }
 
-/// Retained size: the event's encoded size plus its lineage.
 fn observation_bytes(observation: &SessionObservation) -> usize {
     let source = &observation.source;
     RECORD_BYTES
@@ -1235,15 +1179,12 @@ fn view_observation(
     }))
 }
 
-/// One plugin reader. Holding it does not keep the session alive, and it
-/// holds nothing of the log between reads.
+/// Holding it does not keep the session alive.
 pub(crate) struct PublicView {
     reader: super::delivery::ViewReader,
     controller: Weak<SessionController>,
     lifecycle_only: bool,
-    /// The last position delivered, once a start has been.
     delivered: Option<u64>,
-    /// A start is owed: the first one, or a restart after lag.
     restart: bool,
 }
 
@@ -1262,8 +1203,6 @@ impl PublicView {
         }
     }
 
-    /// Capture state, root cut, children and cursor together; `None` once the
-    /// view has closed or its state cannot be read.
     async fn start(&mut self, controller: &SessionController) -> Option<api::ViewEvent> {
         loop {
             let (start, branch) = self.reader.capture(self.delivered).await?;
@@ -1298,9 +1237,7 @@ impl PublicView {
         }
     }
 
-    /// Current state for the state record at `position`, unless a later
-    /// record supersedes it. It is never read while the branch moves, and a
-    /// read the branch moved under is read again.
+    /// State is never read while the branch moves, and is read again if the branch moved during the read.
     async fn state(
         &self,
         controller: &SessionController,
@@ -1404,7 +1341,6 @@ impl SessionView for PublicView {
     }
 }
 
-/// Lifecycle readers observe request and tool progress, not streamed content.
 fn lifecycle_observation(event: &SessionEvent) -> bool {
     matches!(
         event,
@@ -1444,8 +1380,7 @@ impl SessionController {
         )))
     }
 
-    /// Current host-confirmed state. Reads saved requests without flushing or
-    /// otherwise writing the journal.
+    /// Reads saved requests without flushing or otherwise writing the journal.
     pub(crate) async fn view_state(&self) -> Result<api::ViewState, SessionError> {
         let state = self
             .memory
@@ -1457,8 +1392,6 @@ impl SessionController {
         Ok(super::plugin::view_state(self, &state))
     }
 
-    /// Every native child, current attempt and saved journal cut, without
-    /// claiming completions.
     pub(crate) async fn view_children(&self) -> Result<Vec<api::ChildInfo>, SessionError> {
         let mut children = Vec::new();
         for child in self.subagents().children() {
@@ -1470,10 +1403,7 @@ impl SessionController {
         Ok(children)
     }
 
-    /// Restored children predate the view log: they enter it at their saved
-    /// cuts before the first root cut is published, while nothing can run. A
-    /// child whose journal cannot be read enters without a cut rather than
-    /// failing the conversation.
+    /// Must run before the first root cut is published, while nothing can run.
     pub(crate) async fn seed_view_children(&self) {
         let seeds = self.subagents().children().into_iter().map(|child| async {
             let leaf = self.child_leaf(&child.snapshot.id).await;
@@ -1508,14 +1438,12 @@ impl SessionController {
         }
     }
 
-    /// Child journals live under their parent and are read with a separate
-    /// store so a read never shares the child writer's cache.
+    /// A separate store, so a read never shares the child writer's cache.
     pub(crate) fn child_journals(&self) -> mimir_memory::JsonlSessionStore {
         mimir_memory::JsonlSessionStore::with_cwd(&self.child_journal_dir, &self.cwd)
     }
 }
 
-/// A child's public details, without a cut.
 fn child_info(child: &ChildView) -> api::ChildInfo {
     use crate::agent::guest_presentation_codec::{status_to_wit, subagent_to_wit};
     let snapshot = &child.snapshot;

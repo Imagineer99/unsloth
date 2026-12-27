@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Branch path indexing for tree-shaped session transcripts.
-
 use std::{
     borrow::Borrow,
     collections::{HashMap, HashSet},
@@ -14,7 +12,6 @@ use mimir_types::{MimirError, Result};
 
 use super::{SessionEntry, SessionLeafTarget};
 
-/// Entry data needed to resolve root-to-leaf session paths.
 pub(crate) trait SessionPathEntry {
     fn id(&self) -> &str;
     fn parent_id(&self) -> Option<&str>;
@@ -35,7 +32,6 @@ impl SessionPathEntry for SessionEntry {
     }
 }
 
-/// Index for resolving entry ids without rebuilding maps at every call site.
 #[derive(Debug, Clone)]
 pub(crate) struct SessionPathIndex<K = String> {
     by_id: HashMap<K, usize>,

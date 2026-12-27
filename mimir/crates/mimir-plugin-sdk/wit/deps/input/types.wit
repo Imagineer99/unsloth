@@ -4,7 +4,6 @@
 
 package mimir:input@2.0.0;
 
-/// Durable input and admission vocabulary shared by commands and sessions.
 interface types {
     record image { media-type: string, data: list<u8> }
     /// A half-open UTF-8 byte range in the input text.
@@ -15,7 +14,7 @@ interface types {
         visible-text: string,
         text-range: option<text-range>,
     }
-    /// Selects native subagent context, never launches a child or grants permissions.
+    /// Selects subagent context; never launches a child or grants permissions.
     record subagent-selection {
         name: string,
         text-range: text-range,

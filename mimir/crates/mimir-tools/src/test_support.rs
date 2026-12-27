@@ -27,7 +27,6 @@ pub(crate) fn tool_context_with_session(
     }
 }
 
-/// A real process parked on an explicit input gate after acknowledging startup.
 #[cfg(unix)]
 pub(crate) async fn gated_shell() -> (
     tokio::process::Child,
@@ -64,7 +63,7 @@ pub(crate) async fn gated_shell() -> (
     (child, ownership)
 }
 
-/// Deterministically pauses the actual force step without replacing any signal.
+/// Pauses the actual force step without replacing any signal.
 pub(crate) async fn before_shell_force() {
     let Some(root) = std::env::var_os("MIMIR_OWNER_LOSS_FIXTURE") else {
         return;

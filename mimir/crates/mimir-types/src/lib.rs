@@ -2,11 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! mimir-types: provider-agnostic message, error, and stream types.
-//!
-//! The transcript message model uses role-specific enum variants so tool
-//! results cannot be constructed without their required linkage fields.
-
 mod compaction;
 
 mod delegation;
@@ -96,7 +91,7 @@ pub use subagents::{SubagentBrief, SubagentRole};
 #[doc(inline)]
 pub use usage::Usage;
 
-/// Internal tool-result metadata key used to account child-agent model usage exactly once.
+/// Keeps child-agent usage counted exactly once.
 pub const SUBAGENT_USAGE_METADATA_KEY: &str = "mimir_subagent_usage";
 
 /// One-use host bootstrap capability; never a guest or provider environment input.

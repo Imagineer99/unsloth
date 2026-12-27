@@ -307,9 +307,7 @@ pub(super) async fn record_model_response(
     Ok(cumulative)
 }
 
-/// Commits the original assistant response. A tool-use response is committed
-/// before tool admission; effective tool inputs are recorded separately by
-/// admission, never by rewriting this entry.
+/// A tool-use response is committed before tool admission, which never rewrites this entry.
 pub(super) async fn record_completed_model_turn(
     agent: &Agent,
     event_tx: &crate::SessionEventEmitter,

@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! One cache-availability policy over owned provider metadata or a borrowed JSON projection.
 use std::fmt;
 
 use serde::{
@@ -113,9 +112,7 @@ pub(super) fn from_json(value: &RawValue) -> bool {
     reported(Metadata::Json(value))
 }
 
-// Deserialize only the small set of fields the policy can inspect. Values remain
-// borrowed, unknown payloads allocate nothing, and duplicate keys use the same
-// last-key-wins semantics as serde_json::Value (including a later null/scalar).
+// Values stay borrowed, and duplicate keys are last-key-wins like `serde_json::Value`.
 struct Fields<'a>([Option<&'a RawValue>; FIELDS.len()]);
 
 impl<'de> Deserialize<'de> for Fields<'de> {

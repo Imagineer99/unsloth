@@ -2,21 +2,15 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Runtime context is part of canonical history, not a mutable provider tail.
-//!
-//! Reconstruct from the actual request projection. No separate cache survives a
-//! rewind, compaction, failed append, or session reopen.
+//! Runtime context lives in canonical history; rebuild it from the request projection, never a separate cache.
+
 use std::{collections::BTreeMap, fmt::Write as _};
 
 use mimir_types::{ContentBlock, Message, MessageContent, MimirError, Result, SystemMessage};
 
 use crate::contract::ContractBlock;
 
-// The envelope is both the model-visible protocol and the persisted
-// representation. Only host/system messages can carry it; user text is not
-// parsed. Section bodies stay raw text so long instructions read as written.
-// The stable instructions explain how to apply updates once, so an update
-// carries only its changed sections.
+// Only host/system messages can carry the envelope; user text is not parsed.
 const OPEN_RESET: &str = "<runtime_context reset=\"true\">";
 const OPEN_DELTA: &str = "<runtime_context reset=\"false\">";
 const CLOSE: &str = "</runtime_context>";
@@ -84,8 +78,7 @@ impl Update {
     }
 }
 
-// Reversible escaping of only the closing tag: `</section` gains one
-// backslash (`<\/section`), and every already-escaped form gains one more.
+// Each escape adds one backslash, so it is reversible.
 fn escape_body(content: &str) -> String {
     rewrite_close_tags(content, true)
 }
@@ -142,8 +135,7 @@ fn baseline(history: &[Message]) -> Option<BTreeMap<String, String>> {
         if update.reset {
             baseline = Some(BTreeMap::new());
         }
-        // A compaction may retain only a suffix of the updates. Without its
-        // baseline, that suffix is not enough: emit a fresh complete reset.
+        // A suffix of updates without its baseline needs a full reset.
         if let Some(baseline) = &mut baseline {
             for (name, content) in update.sections {
                 match content {
@@ -168,8 +160,7 @@ pub(super) fn pending_update(history: &[Message], sections: Vec<ContractBlock>) 
         .into_iter()
         .map(|section| (section.name, section.content))
         .collect();
-    // A cut answer at the end of a request is a prefix the model goes on from. A
-    // thought alone is none, so unchanged guidance is said again after it.
+    // A cut answer is a prefix to go on from; a bare thought is not, so unchanged guidance is repeated after it.
     let after_thought = history.last().is_some_and(|last| {
         matches!(last, Message::Assistant(_)) && last.model_text().trim().is_empty()
     });
@@ -195,8 +186,6 @@ pub(super) fn pending_update(history: &[Message], sections: Vec<ContractBlock>) 
     })
 }
 
-/// Validate the retained chain after interception. Historical host updates are
-/// immutable, but interception may replace or remove the newly proposed update.
 /// Persist the effective value, never the pre-interception candidate.
 pub(super) fn effective_update(
     previous: &[Message],
@@ -213,9 +202,7 @@ pub(super) fn effective_update(
             .collect::<Vec<_>>()
     };
     let new_update = if pending {
-        // Actual removal shortens the request by one. Replacement must remain
-        // a valid host envelope at the canonical append boundary, not move
-        // earlier or leave unpersisted text in the admitted request.
+        // A replacement stays at the append boundary and leaves no unpersisted text in the request.
         if effective.len() == history_len {
             None
         } else if effective.len() == previous.len()

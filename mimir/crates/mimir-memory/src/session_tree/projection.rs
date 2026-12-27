@@ -2,20 +2,16 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Project active session paths into model-visible entries.
-
 use mimir_types::{Message, metrics};
 
 use super::schema::{SessionCompaction, SessionEntry};
 
-/// A projected model message and the entry that produced it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ProjectedMessage {
     pub entry_id: String,
     pub message: Message,
 }
 
-/// A projected transcript entry.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub enum ProjectedSessionEntry {
     Message(ProjectedMessage),
@@ -24,7 +20,6 @@ pub enum ProjectedSessionEntry {
 }
 
 impl ProjectedSessionEntry {
-    /// Returns the source session entry id.
     #[must_use]
     pub fn entry_id(&self) -> &str {
         match self {
@@ -33,7 +28,6 @@ impl ProjectedSessionEntry {
         }
     }
 
-    /// Returns the model-visible message for this projected entry.
     #[must_use]
     pub fn message(&self) -> Message {
         match self {

@@ -143,8 +143,7 @@ async fn sdk_services_share_state_and_recover_owned_work() {
     command("start", "pending").await.unwrap();
     let wait = command("wait", "");
     tokio::pin!(wait);
-    // Poll through admission before sending the next command; spawning alone
-    // would allow status/stop to run before the stalled command was submitted.
+    // Spawning alone would let status run before the stalled command.
     assert!(futures::poll!(wait.as_mut()).is_pending());
     command("status", "").await.unwrap();
     assert!(futures::poll!(wait.as_mut()).is_pending());

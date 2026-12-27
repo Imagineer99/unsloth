@@ -2,14 +2,13 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Owner-authored tool semantics. These values are public display data, never model input.
+//! These values are public display data, never model input.
 
 use serde::{Deserialize, Serialize};
 
 use crate::SubagentRunPresentation;
 
-/// Host identity and resolved semantics of one admitted invocation.
-/// The provider's call ID remains on the enclosing tool-call block.
+/// Host identity of the invocation; the provider's call ID remains on the enclosing tool-call block.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolInvocation {
     pub id: String,
@@ -40,11 +39,9 @@ impl ToolInvocationStart {
     }
 }
 
-/// A resolved, durable presentation shared by live and replay consumers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolPresentation {
     pub title: String,
-    /// Owner-authored progressive label used only while execution is active.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub running_title: Option<String>,
     pub display_kind: ToolDisplayKind,
@@ -54,7 +51,6 @@ pub struct ToolPresentation {
     pub preview: ToolPreviewPolicy,
     pub subagent: Option<SubagentRunPresentation>,
 
-    /// Public content semantics for frontends that can render richer tool results.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub semantic_content: Option<ToolSemanticContent>,
     /// A quiet call shows only with transcript details expanded, unless it fails.
@@ -113,7 +109,6 @@ impl ToolPresentation {
         self
     }
 
-    /// Marks the tool's public result with frontend-independent semantic content.
     #[must_use]
     pub const fn with_semantic_content(mut self, semantic: ToolSemanticContent) -> Self {
         self.semantic_content = Some(semantic);
@@ -132,8 +127,7 @@ impl ToolPresentation {
     }
 }
 
-/// Adjacent calls from one model turn that share `key` render as one row:
-/// "<label> · <item>, <item>".
+/// Adjacent calls from one model turn that share `key` render as one row: "<label> · <item>, <item>".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolRowGroup {
     pub key: String,
@@ -141,14 +135,11 @@ pub struct ToolRowGroup {
     pub item: String,
 }
 
-/// How a running call's row reads, as its owner set it during execution.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolRowStyle {
-    /// Replaces the catalog title while the call runs.
     pub title: Option<String>,
     pub quiet: bool,
     pub group: Option<ToolRowGroup>,
-    /// The latest state of the worker the call runs, when its owner reports one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subagent: Option<Box<SubagentRunPresentation>>,
 }
@@ -164,8 +155,7 @@ impl ToolRowStyle {
     }
 }
 
-/// Only absent fields inherit start semantics. Generic and Full are real values,
-/// so a plugin can deliberately override a native kind or compact preview.
+/// Only absent fields inherit start semantics; `Generic` and `Full` are real overrides.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolPresentationOverride {
     pub title: Option<String>,
@@ -237,7 +227,6 @@ impl From<ToolPresentation> for ToolPresentationOverride {
     }
 }
 
-/// Semantic identity of public tool result content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolSemanticContent {
@@ -248,7 +237,7 @@ pub enum ToolSemanticContent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolLocation {
     pub path: String,
-    /// One-based source line, if known.
+    /// One-based.
     pub line: Option<u32>,
 }
 

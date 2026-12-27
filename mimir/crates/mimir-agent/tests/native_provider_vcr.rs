@@ -2,8 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Real native-provider recordings around a small, deterministic agent workload.
-//! Normal tests replay offline. Capture is explicit and writes candidates only.
+//! Tests replay offline; capture writes candidates only.
 
 use std::{
     path::Path,
@@ -159,9 +158,7 @@ const SWATCHES: [(&str, [u8; 3]); 3] = [
     ("green.png", [30, 170, 60]),
 ];
 
-/// Three runs in one conversation, each viewing one more image. Every request
-/// replays the earlier images byte for byte, so each run after the first
-/// starts from the prompt cache.
+/// Each request replays the earlier images byte for byte.
 async fn image_exercise(endpoint: &str, record: bool) -> mimir_types::Result<Vec<AgentOutput>> {
     let directory = tempfile::Builder::new()
         .prefix("mimir-replay-")

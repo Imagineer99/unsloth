@@ -32,8 +32,7 @@ impl App {
         self.handle_event_outcome(stream_kind, EventOutcome::from_event(&event), plan);
     }
 
-    // This intentionally flat match is the single exhaustive SessionEvent projection boundary.
-    // Cohesive handlers own all effects; keeping every variant here makes enum growth a compile error.
+    // Keeping every variant in this flat match makes enum growth a compile error.
     #[expect(
         clippy::too_many_lines,
         reason = "the event outcome dispatcher preserves frontend effect ordering across all variants"
@@ -141,7 +140,6 @@ impl App {
                 visible_text,
             } => self.handle_steering_applied(command_id, visible_text),
             EventOutcome::PluginNoticesDelivered(notices) => {
-                // Like steering, delivery follows the preceding model/tool work.
                 if self.state.transcript.commit_assistant() {
                     self.state.stats.record_assistant_turn();
                 }

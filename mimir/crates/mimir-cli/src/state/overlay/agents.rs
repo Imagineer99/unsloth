@@ -2,16 +2,13 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! State for the `/agents` run, catalog, and widget dialog.
-
 use crate::{
     config::{AgentWidgetMode, SubagentSettings},
     state::{TextEdit, TextEditor},
     subagents::runs::{SubagentSnapshot, SubagentType},
 };
 
-// These bounded choices cover useful interactive values without turning a compact modal into a
-// numeric form. Values loaded from disk advance to the next larger choice before wrapping.
+// Values loaded from disk advance to the next larger choice before wrapping.
 const CONCURRENCY_CHOICES: [usize; 5] = [1, 2, 4, 8, 16];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -102,8 +99,7 @@ pub struct AgentsOverlay {
     pub(crate) catalog_warnings: Vec<String>,
     pub(crate) settings: SubagentSettings,
     pub(crate) run_mode: AgentsRunMode,
-    /// Runs stay inspectable, steerable and stoppable while the session works;
-    /// catalog reloads and settings changes wait for an idle session.
+    /// Catalog reloads and settings changes wait for an idle session; run actions do not.
     busy: bool,
     /// Why the last steer or stop was refused; cleared by the next key.
     notice: Option<String>,
@@ -166,8 +162,7 @@ impl AgentsOverlay {
         }
         self.definitions = definitions;
         self.catalog_warnings = catalog_warnings;
-        // Actions belong to one attempt and close when it ends. A steering draft
-        // stays visible instead: the runtime refuses it for an ended attempt.
+        // A steering draft stays visible after its attempt ends: the runtime refuses it.
         if let AgentsRunMode::Actions {
             run_id, attempt, ..
         } = &self.run_mode
@@ -298,8 +293,6 @@ impl AgentsOverlay {
         }
     }
 
-    /// Applies the runtime's answer to a steer or stop: delivered guidance
-    /// consumes the draft; a refusal keeps it and explains why.
     pub(crate) fn finish_run_action(&mut self, outcome: Result<(), String>) {
         match outcome {
             Ok(()) => {
@@ -315,7 +308,6 @@ impl AgentsOverlay {
         self.notice = None;
     }
 
-    /// The refusal of the last run action, or why an open draft cannot be delivered.
     pub(crate) fn run_notice(&self) -> Option<String> {
         if let Some(notice) = &self.notice {
             return Some(notice.clone());

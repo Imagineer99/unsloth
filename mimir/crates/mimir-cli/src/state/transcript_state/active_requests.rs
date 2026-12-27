@@ -154,9 +154,7 @@ impl ActiveRequests {
         true
     }
 
-    /// Matches shown requests to the pending ones by request ID: withdraws
-    /// those no longer pending and shows each pending request not shown yet
-    /// after them. A question whose request is not known yet stays.
+    /// A question whose request is not known yet stays.
     pub(super) fn sync(
         &mut self,
         pending: impl IntoIterator<Item = (ToolStartedUpdate, Option<String>)>,

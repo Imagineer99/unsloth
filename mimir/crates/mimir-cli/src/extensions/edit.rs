@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Source-bound human drafts. Rendering never writes files or calls runtimes.
 use super::{ExtensionScope, ExtensionTab, ExtensionTarget, plugins::PluginEdit};
 use crate::{
     config::{ConfigStore, DocumentSnapshot, HookEdit, JsonEntry, SkillPolicyDocument},

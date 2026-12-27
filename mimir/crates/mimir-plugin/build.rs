@@ -2,8 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Give host Message, display-entry and retained view values the SDK's JSON
-//! encoding without a second DTO schema.
+//! Gives host Message, display-entry and retained view values the SDK's JSON encoding without a second DTO schema.
+
 use std::{collections::BTreeSet, env, fmt::Write as _, fs, path::PathBuf};
 
 use heck::ToUpperCamelCase;
@@ -46,8 +46,7 @@ fn main() {
     let mut resolve = Resolve::default();
     resolve.push_dir(wit).expect("shared WIT parses");
     let mut seen = BTreeSet::new();
-    // Messages, public transcript entries and retained view values are sized
-    // and chunked in the encoding SDK readers deserialize.
+    // These types are sized and chunked in the encoding SDK readers deserialize.
     for (interface, root) in [
         ("agent-types", "message"),
         ("session-control", "display-entry"),

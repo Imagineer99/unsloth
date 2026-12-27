@@ -49,7 +49,6 @@ impl Drop for ToolUpdateScope {
     }
 }
 
-/// The session's catalog and execution path, scoped to its caller's accounting.
 #[derive(Clone)]
 pub struct ToolInvocationBroker {
     catalog: mimir_tools::ToolCatalogView,
@@ -66,7 +65,6 @@ impl std::fmt::Debug for ToolInvocationBroker {
 }
 
 impl ToolInvocationBroker {
-    /// Uses the same execution path for calls made outside a model turn.
     #[must_use]
     pub fn for_session(
         catalog: mimir_tools::ToolCatalogView,
@@ -124,8 +122,6 @@ pub(super) struct ToolBatchMetadata {
 
 const CUT_CALL: &str = "This call was cut off before it was complete and did not run.";
 
-/// One call's request, with an invocation-local context that carries the
-/// batch's broker and collects the call's nested artifact publications.
 fn batch_request(
     agent: &Agent,
     tool_ctx: &ToolContext,
@@ -199,9 +195,7 @@ pub(super) async fn run_tools_parallel_pinned(
         .map(|(index, block)| {
             let (request, nested_artifacts) =
                 batch_request(agent, tool_ctx, snapshot, &broker, block, &metadata);
-            // File tools take file access in call order and hold their turn
-            // until they finish; shell waits for earlier file calls too. Other
-            // calls, shell included, release their turn at once.
+            // File tools hold their turn until done; shell waits for earlier file calls but releases its own at once.
             let call_turn = call_order.turn(index);
             let (orders, follows) = request.tool.as_ref().map_or((false, false), |tool| {
                 (
@@ -301,7 +295,6 @@ impl ToolInvocationBroker {
         self.catalog.snapshot()
     }
 
-    /// Invokes an exact generation through the shared production execution path.
     pub async fn invoke(
         &self,
         tool: mimir_tools::PinnedTool,
@@ -310,8 +303,7 @@ impl ToolInvocationBroker {
     ) -> ToolResult {
         let runtime = &self.runtime;
         let metadata = &self.metadata;
-        // Only calls nested under a model or user tool call are evidence of the
-        // conversation's work. Ambient plugin calls keep their rows and results.
+        // Only calls nested under a model or user tool call count as evidence of the conversation's work.
         let attributable = context.extensions.get::<ToolInvocationLineage>().is_some();
         let events = context.extensions.get::<crate::SessionEventEmitter>();
         let nested_artifacts = context.extensions.get::<NestedArtifactPublications>();
@@ -319,8 +311,7 @@ impl ToolInvocationBroker {
             Ok(call) => call,
             Err(error) => return ToolResult::error(error),
         };
-        // An escaped attempt context has no authority to start a new call, even
-        // while its retained conversation still accepts later attempts.
+        // A cancelled attempt context must not start a call, even while its conversation accepts later attempts.
         if context.cancel_token.is_cancelled() {
             return ToolResult::error("Tool execution cancelled");
         }
@@ -489,12 +480,10 @@ pub(super) struct ToolRunRequest {
     pub(super) tool_id: String,
     pub(super) tool_name: String,
     pub(super) tool_input: serde_json::Value,
-    /// One short description per input repair applied by dispatch
-    /// normalization; consumed once by result finalization.
+    /// Consumed once by result finalization.
     input_repairs: Vec<String>,
 
     tool: Option<mimir_tools::PinnedTool>,
-    /// The corrective result for a model call to a tool outside the snapshot.
     unknown_tool: Option<String>,
     presentation: ToolPresentation,
     pub(super) tool_ctx: ToolContext,
@@ -696,8 +685,7 @@ async fn run_single_tool(
     let shown = result.full_output.is_some().then(|| result.content.clone());
     (executed_input, result) =
         run_tool_post_execution(interception, &request, executed_input, result, pre.context).await;
-    // An interceptor that rewrote the shown text may have removed something
-    // from it on purpose, so the unedited output is not saved.
+    // An interceptor may have removed text on purpose, so the unedited output is not saved.
     if shown.is_some_and(|shown| shown != result.content) {
         result.full_output = None;
     }
@@ -721,10 +709,7 @@ async fn run_tool_dispatch_bounded<T>(
         () = wait_for_invocation_deadline(deadline) => Bounded::Deadline,
     };
 
-    // The canonical tool owns its cancellation protocol and structured result.
-    // Keep polling it through settlement so shell cleanup and child-token
-    // cancellation complete, but do not let middleware stalled before or after
-    // `next` outlive the host boundary.
+    // Keep polling the canonical tool until it settles, so shell cleanup and child cancellation complete.
     while terminal_phase.load(Ordering::Acquire) == 1 {
         let settled = terminal_settled.notified();
         if terminal_phase.load(Ordering::Acquire) != 1 {
@@ -740,10 +725,7 @@ async fn run_tool_dispatch_bounded<T>(
         return Bounded::Completed(result);
     }
 
-    // Cancel every accepted around-listener continuation and keep polling the
-    // dispatch until its cancellation path drains. This prevents an escaped
-    // `next` task from reaching the canonical tool after the host operation
-    // has already returned, and releases all pinned registration leases.
+    // Drain the dispatch so an escaped `next` task cannot reach the tool after the host operation returned.
     dispatch_cancel.cancel();
     let _ = future.await;
     boundary
@@ -936,8 +918,6 @@ async fn finish_tool_execution_observed(
     finish_tool_execution(request, executed_input, result, start)
 }
 
-/// Renders the bounded one-line notice for input repairs applied by
-/// dispatch normalization; `None` when the input needed no repair.
 fn input_repair_notice(repairs: &[String]) -> Option<String> {
     const NOTICE_BUDGET: usize = 400;
     if repairs.is_empty() {
@@ -1042,8 +1022,7 @@ async fn execute_with_cancel(
     // A submitted user answer is durable input and wins over a simultaneous interrupt.
     let prefer_completed_result = tool.name() == mimir_tools::tool_names::ASK_USER;
 
-    // Shell observes cancellation and deadlines internally so it can drain partial output,
-    // persist terminal state, remove its private side channel, and return authoritative metadata.
+    // Shell handles cancellation and deadlines itself, to drain partial output and persist terminal state.
     if tool.name() == mimir_tools::tool_names::SHELL {
         return execution.await;
     }

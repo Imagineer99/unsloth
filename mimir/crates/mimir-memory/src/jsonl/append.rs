@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! JSONL session store.
-
 use super::{
     JsonlSessionStore, MimirError, Result, SessionAppendItem, SessionAppendOutcome,
     SessionAppendParent, SessionAppendResult, SessionEntry, SessionHeader, SessionPathIndex,
@@ -45,10 +43,7 @@ fn new_entry_id() -> String {
 }
 
 impl JsonlSessionStore {
-    /// Persist and acknowledge every pending mutation in a goal controller.
-    ///
-    /// # Errors
-    /// Returns an error if the goal changes cannot be appended atomically.
+    /// Persists pending goal changes, then acknowledges them.
     pub async fn append_goal_changes(
         &self,
         session_id: &str,
@@ -72,10 +67,6 @@ impl JsonlSessionStore {
         Ok(())
     }
 
-    /// Append typed entries to a session transcript.
-    ///
-    /// # Errors
-    /// Returns an error if the transcript cannot be read, validated, or written.
     pub async fn append_entries(
         &self,
         session_id: &str,
@@ -127,10 +118,6 @@ impl JsonlSessionStore {
             }
         }
     }
-    /// Append a batch only if the live session revision still matches.
-    ///
-    /// # Errors
-    /// Returns an error if validation, persistence, or rollback fails.
     pub async fn append_entries_if_revision(
         &self,
         session_id: &str,
@@ -141,22 +128,7 @@ impl JsonlSessionStore {
             .await
     }
 
-    /// Append a checkpoint computed from `compaction.source_revision`.
-    ///
-    /// The checkpoint applies when the session is still at its source. The one
-    /// admitted exception is input the user queued while the summary was being
-    /// prepared: a linear run of new `Queued` prompt commands on the source
-    /// leaf. Pending input is reduced from the whole path and never enters the
-    /// model projection, so a checkpoint after it neither hides nor reorders it.
-    ///
-    /// Anything else makes the append stale, because live state restored after
-    /// the checkpoint or the summary itself may depend on it: tool completions,
-    /// plan lifecycle, mode, file context, other prompt statuses, run
-    /// lifecycle, navigation, and other branches. A plan handoff embeds the
-    /// reviewed plan, so it requires the exact source.
-    ///
-    /// # Errors
-    /// Returns an error if validation, persistence, or rollback fails.
+    /// Only newly queued prompts may follow the source revision; a plan handoff requires the exact source.
     pub async fn append_compaction(
         &self,
         session_id: &str,
@@ -177,8 +149,7 @@ impl JsonlSessionStore {
         .await
     }
 
-    /// Whether every entry since `source` queues a new prompt command as a
-    /// linear descendant of the source leaf, ending at the `current` leaf.
+    /// Pending input never enters the model projection, so a checkpoint after it neither hides nor reorders it.
     fn only_queued_input_since(
         &self,
         session_id: &str,
@@ -189,8 +160,7 @@ impl JsonlSessionStore {
         let Some(session) = cached.get(session_id) else {
             return false;
         };
-        // Generations count every persisted entry, so the suffix after the
-        // source generation is exactly what was appended since.
+        // Generations count every persisted entry, so this suffix is exactly what was appended since the source.
         let Some(appended) = usize::try_from(source.generation)
             .ok()
             .and_then(|start| session.entries.get(start..))
@@ -201,8 +171,7 @@ impl JsonlSessionStore {
         let Ok(source_path) = session.active_path_entries(&source.active_leaf.to_target()) else {
             return false;
         };
-        // A reused command id would rewrite an existing request's status
-        // rather than add pending input.
+        // A reused command id would rewrite an existing request's status rather than add pending input.
         let mut command_ids = source_path
             .iter()
             .filter_map(|entry| entry.prompt_command())
@@ -277,10 +246,6 @@ impl JsonlSessionStore {
         }
     }
 
-    /// Returns the current concrete live session revision.
-    ///
-    /// # Errors
-    /// Returns an error if the session cannot be read or parsed.
     pub async fn session_revision(&self, session_id: &str) -> Result<SessionRevision> {
         crate::validate_session_id(session_id)?;
         let session_lock = self.session_lock(session_id);

@@ -415,7 +415,6 @@ impl TextSelection {
         self.snapshot = None;
     }
 
-    /// Rows inserted at `at` move transcript points at or below it onto the same text.
     pub(crate) fn insert_transcript_rows(&mut self, at: usize, rows: usize) {
         for anchor in [&mut self.anchor, &mut self.focus] {
             if let Some(SelectionAnchor::Transcript(point)) = anchor
@@ -543,8 +542,7 @@ impl TextSelection {
     }
 }
 
-// Linked cells contain one visible grapheme surrounded by our OSC 8 pair.
-// Buffer-based views must copy the grapheme, not its terminal encoding.
+// Copy the visible grapheme of a linked cell, not the OSC 8 escape pair around it.
 fn visible_cell_text(symbol: &str) -> &str {
     symbol
         .strip_prefix("\x1b]8;;")

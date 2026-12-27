@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Agent-runtime file context tracking.
-
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -11,7 +9,6 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// A persisted observation about one file in session context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileContextRecord {
     pub path: PathBuf,
@@ -21,7 +18,6 @@ pub struct FileContextRecord {
     pub requires_reread: bool,
 }
 
-/// Source of a file-context observation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileContextSource {
@@ -31,21 +27,14 @@ pub enum FileContextSource {
     FileMentioned,
 }
 
-/// How an agent's last observation of a file compares with its content.
-///
-/// An observation is the fingerprint of the whole file when a read, grep or
-/// edit last touched it, not the set of lines the agent was shown.
+/// An observation fingerprints the whole file, not the lines the agent was shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ObservedContent {
-    /// Never read or written in this session.
     Unseen,
-    /// Changed since it was last observed, or awaiting a reread.
     Stale,
-    /// Unchanged since it was last observed.
     Current,
 }
 
-/// Tracks session file context and lazy filesystem watchers.
 #[derive(Clone, Default)]
 pub struct FileContextStore {
     inner: Arc<FileContextStoreInner>,
@@ -58,7 +47,6 @@ struct FileContextStoreInner {
     mimir_writes: parking_lot::Mutex<HashMap<String, usize>>,
 }
 
-/// Guard that marks one file write as Mimir-owned for watcher events.
 pub struct MimirFileWriteGuard {
     inner: Arc<FileContextStoreInner>,
     key: String,
@@ -82,12 +70,10 @@ impl FileContextStore {
         }
     }
 
-    /// Records visible or newly written file content.
     pub fn record_content(&self, path: &Path, content: &str, source: FileContextSource) {
         self.record_fingerprint(path, sha256_hex(content.as_bytes()), source, false);
     }
 
-    /// Records an already-computed file fingerprint.
     pub fn record_fingerprint(
         &self,
         path: &Path,
@@ -109,8 +95,6 @@ impl FileContextStore {
         self.record(record, true);
     }
 
-    /// Compares the last observation of `path` with content whose fingerprint
-    /// is `content_fingerprint`.
     pub(crate) fn observed(&self, path: &Path, content_fingerprint: &str) -> ObservedContent {
         let key = file_context_key(&canonical_runtime_path(path));
         match self.inner.contexts.get(&key) {
@@ -135,7 +119,6 @@ impl FileContextStore {
         }
     }
 
-    /// Marks any tracked files whose current content differs from stored state.
     pub fn refresh_stale_files(&self) -> Vec<PathBuf> {
         let keys = self
             .inner
@@ -148,7 +131,6 @@ impl FileContextStore {
             .collect()
     }
 
-    /// Returns files that must be reread before further edits.
     #[must_use]
     pub fn stale_paths(&self) -> Vec<PathBuf> {
         let _ = self.refresh_stale_files();
@@ -164,7 +146,6 @@ impl FileContextStore {
         paths
     }
 
-    /// Returns the latest tracked context for compaction snapshots.
     #[must_use]
     pub fn snapshot(&self) -> Vec<FileContextRecord> {
         let mut records = self
@@ -177,7 +158,6 @@ impl FileContextStore {
         records
     }
 
-    /// Drains records that should be appended to ordered session storage.
     #[must_use]
     pub fn drain_pending(&self) -> Vec<FileContextRecord> {
         std::mem::take(&mut *self.inner.pending.lock())
@@ -265,7 +245,6 @@ fn same_observation(left: &FileContextRecord, right: &FileContextRecord) -> bool
         && left.requires_reread == right.requires_reread
 }
 
-/// Returns a deterministic lowercase SHA-256 hex digest.
 #[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();

@@ -59,7 +59,6 @@ mod tests {
         executions: Arc<AtomicUsize>,
     }
 
-    /// A tool whose provider can go down, rather than be hidden by policy.
     struct DownTool(Arc<AtomicBool>);
 
     struct NestedTool {
@@ -1585,7 +1584,6 @@ mod tests {
             .expect("agent should build");
         let state = tool_state(&agent);
 
-        // The second edit only matches after the first has applied.
         let results = run_tools_parallel(
             &agent,
             &state.tool_ctx,
@@ -2424,8 +2422,6 @@ mod tests {
         }
     }
 
-    /// Runs `calls` `StrictSchema` calls in one batch under an interceptor that
-    /// asks for each, answering the approval for call `index` with `decide(index)`.
     async fn run_asked_batch(
         calls: usize,
         decide: impl Fn(usize) -> mimir_tools::ask_user::AskUserAnswer,
@@ -2499,7 +2495,6 @@ mod tests {
                     .expect("the approval names its call");
                 asked.push((index, id));
             }
-            // Answer in reverse order: each request is independent of the others.
             for (index, id) in asked.into_iter().rev() {
                 assert!(state.tool_ctx.tool_runtime.user_requests().answer(
                     &id,
@@ -3140,8 +3135,7 @@ mod tests {
         assert!(cycle.is_error);
         assert!(cycle.result.contains("CycleA -> CycleB -> CycleA"));
 
-        // Generation identities are local to their catalog. Carrying ancestry
-        // into a different conversation must not reject its first generation.
+        // Generation identities are local to their catalog.
         let other_catalog = mimir_tools::ToolCatalog::new();
         other_catalog
             .add(
@@ -3281,8 +3275,7 @@ mod tests {
                 .recv_timeout(std::time::Duration::from_secs(5))
                 .unwrap();
         }));
-        // The escaped invocation pauses before taking the reader fence. Its
-        // caller token remains live even after the session's permanent closure.
+        // The caller token remains live even after the session's permanent closure.
         let invocation =
             tokio::spawn(async move { Box::pin(broker.invoke(tool, json!({}), context)).await });
         tokio::time::timeout(std::time::Duration::from_secs(2), arrival)
@@ -3537,7 +3530,6 @@ mod tests {
             memory.load("standalone-tools").await.unwrap().is_empty(),
             "standalone calls do not fabricate model messages"
         );
-        // Replacing a model generation must leave the owning session usable.
         let agent = Agent::builder()
             .provider(mimir_test_support::NoopProvider::new())
             .tool_runtime(runtime.clone())
@@ -3979,8 +3971,7 @@ mod tests {
                 1
             );
 
-            // Recovery must join retained processes even while an admitted
-            // model request is still pending, not merely request cancellation.
+            // Recovery must join retained processes even while an admitted model request is pending.
             let stream = if active {
                 let stream = agent.run_stream(crate::RunInput::new("wait with retained work"));
                 tokio::time::timeout(std::time::Duration::from_secs(5), started.notified())

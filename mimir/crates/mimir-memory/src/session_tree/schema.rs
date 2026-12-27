@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Persisted session JSONL schema types.
-
 use mimir_types::{
     ExecutionBudgetSource, ExecutionTerminalCause, GoalChange, Message, PlanArtifactIdentity,
     PromptCommandReference, PromptCommandSkill, PromptCommandSubagentCompletion,
@@ -15,7 +13,6 @@ use serde::ser::SerializeStruct;
 
 use super::leaf::{SessionLeafTarget, SessionRevision};
 
-/// Header metadata for a tree-shaped session transcript.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SessionHeader {
@@ -28,7 +25,6 @@ pub struct SessionHeader {
     pub origin: Option<SessionForkOrigin>,
 }
 
-/// Exact source lineage for a forked session.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -37,11 +33,8 @@ pub struct SessionForkOrigin {
     pub entry_id: String,
 }
 
-/// Maximum persisted size of one plugin snapshot plain-text fallback.
 pub const MAX_PLUGIN_SNAPSHOT_TEXT_BYTES: usize = 32 * 1024;
-/// Maximum number of semantic rows retained in one inert plugin snapshot.
 pub const MAX_PLUGIN_SNAPSHOT_LINES: usize = 256;
-/// Maximum number of styled spans retained in one inert plugin snapshot.
 pub const MAX_PLUGIN_SNAPSHOT_SPANS: usize = 1_024;
 
 /// Immutable, callback-free plugin display saved explicitly by the user.
@@ -110,7 +103,6 @@ pub enum PluginSnapshotEmphasis {
     Dim,
 }
 
-/// Common envelope for one typed session record.
 #[derive(Debug, Clone)]
 pub struct SessionEntry {
     id: String,
@@ -299,7 +291,6 @@ impl SessionEntry {
         }
     }
 
-    /// Creates a message entry.
     #[must_use]
     pub fn new_message(
         id: String,
@@ -315,7 +306,6 @@ impl SessionEntry {
         }
     }
 
-    /// Creates a compaction entry.
     #[must_use]
     pub fn new_compaction(
         id: String,
@@ -331,7 +321,6 @@ impl SessionEntry {
         }
     }
 
-    /// Creates a token measurement associated with a persisted compaction.
     #[must_use]
     pub fn new_compaction_measurement(
         id: String,
@@ -346,7 +335,6 @@ impl SessionEntry {
             payload: SessionEntryPayload::CompactionMeasurement(measurement),
         }
     }
-    /// Creates a file-context entry.
     #[must_use]
     pub fn new_file_context(
         id: String,
@@ -362,7 +350,6 @@ impl SessionEntry {
         }
     }
 
-    /// Creates a branch summary entry.
     #[must_use]
     pub fn new_branch_summary(
         id: String,
@@ -378,7 +365,6 @@ impl SessionEntry {
         }
     }
 
-    /// Creates a session mode entry.
     #[must_use]
     pub fn new_mode(
         id: String,
@@ -393,7 +379,6 @@ impl SessionEntry {
             payload: SessionEntryPayload::Mode(mode),
         }
     }
-    /// Creates a generic provider/model/reasoning branch-state entry.
     #[must_use]
     pub fn new_branch_state(
         id: String,
@@ -409,7 +394,6 @@ impl SessionEntry {
         }
     }
 
-    /// Creates an active leaf selection entry.
     #[must_use]
     pub fn new_active_leaf(id: String, timestamp: String, target_leaf_id: Option<String>) -> Self {
         Self {
@@ -420,7 +404,6 @@ impl SessionEntry {
         }
     }
 
-    /// Creates a prompt command lifecycle entry.
     #[must_use]
     pub fn new_prompt_command(
         id: String,
@@ -436,7 +419,6 @@ impl SessionEntry {
         }
     }
 
-    /// Creates a run lifecycle entry.
     #[must_use]
     pub fn new_run_lifecycle(
         id: String,
@@ -452,7 +434,6 @@ impl SessionEntry {
         }
     }
 
-    /// Creates a plan lifecycle entry.
     #[must_use]
     pub fn new_plan_lifecycle(
         id: String,
@@ -468,7 +449,6 @@ impl SessionEntry {
         }
     }
 
-    /// Creates a persistent goal mutation entry.
     #[must_use]
     pub fn new_goal_change(
         id: String,
@@ -484,7 +464,6 @@ impl SessionEntry {
         }
     }
 
-    /// Creates an inert, callback-free plugin display snapshot.
     #[must_use]
     pub fn new_plugin_snapshot(
         id: String,
@@ -500,25 +479,21 @@ impl SessionEntry {
         }
     }
 
-    /// Returns this entry's stable id.
     #[must_use]
     pub fn id(&self) -> &str {
         &self.id
     }
 
-    /// Returns this entry's parent id.
     #[must_use]
     pub fn parent_id(&self) -> Option<&str> {
         self.parent_id.as_deref()
     }
 
-    /// Returns this entry's timestamp.
     #[must_use]
     pub fn timestamp(&self) -> &str {
         &self.timestamp
     }
 
-    /// Returns this entry's message when it is a message entry.
     #[must_use]
     pub fn message(&self) -> Option<&Message> {
         match &self.payload {
@@ -527,7 +502,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns this entry's compaction record when present.
     #[must_use]
     pub fn compaction(&self) -> Option<SessionCompactionRef<'_>> {
         match &self.payload {
@@ -542,7 +516,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns this entry's checkpoint token measurement when present.
     #[must_use]
     pub fn compaction_measurement(&self) -> Option<&SessionCompactionMeasurement> {
         match &self.payload {
@@ -551,7 +524,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns this entry's file context when present.
     #[must_use]
     pub fn file_context(&self) -> Option<&SessionFileContextRecord> {
         match &self.payload {
@@ -560,7 +532,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns this entry's branch summary fields when present.
     #[must_use]
     pub fn branch_summary(&self) -> Option<SessionBranchSummaryRef<'_>> {
         match &self.payload {
@@ -576,7 +547,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns this entry's generic provider/model/reasoning branch state when present.
     #[must_use]
     pub fn branch_state(&self) -> Option<&SessionBranchState> {
         match &self.payload {
@@ -585,7 +555,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns this entry's session mode when present.
     #[must_use]
     pub fn mode(&self) -> Option<&SessionMode> {
         match &self.payload {
@@ -594,7 +563,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns this entry's prompt command when present.
     #[must_use]
     pub fn prompt_command(&self) -> Option<&SessionPromptCommand> {
         match &self.payload {
@@ -603,7 +571,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns this entry's run lifecycle when present.
     #[must_use]
     pub fn run_lifecycle(&self) -> Option<&SessionRunLifecycle> {
         match &self.payload {
@@ -612,7 +579,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns this entry's plan lifecycle when present.
     #[must_use]
     pub fn plan_lifecycle(&self) -> Option<&SessionPlanLifecycle> {
         match &self.payload {
@@ -621,7 +587,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns this entry's persistent goal mutation when present.
     #[must_use]
     pub fn goal_change(&self) -> Option<&GoalChange> {
         match &self.payload {
@@ -630,7 +595,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns an inert plugin display snapshot when present.
     #[must_use]
     pub fn plugin_snapshot(&self) -> Option<&PluginDisplaySnapshot> {
         match &self.payload {
@@ -639,7 +603,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns this entry's explicit active leaf selection when present.
     #[must_use]
     pub fn active_leaf_target(&self) -> Option<SessionLeafTarget> {
         match &self.payload {
@@ -650,7 +613,6 @@ impl SessionEntry {
         }
     }
 
-    /// Returns whether this persisted entry is a legal tree navigation point.
     #[must_use]
     pub(crate) fn is_tree_selectable(&self) -> bool {
         matches!(
@@ -664,7 +626,6 @@ impl SessionEntry {
     pub(crate) fn is_branch_entry(&self) -> bool {
         !matches!(self.payload, SessionEntryPayload::ActiveLeaf(_))
     }
-    /// Returns editable user prompt text for tree navigation.
     #[must_use]
     pub fn user_prompt_text(&self) -> Option<String> {
         match &self.payload {
@@ -687,7 +648,6 @@ impl SessionEntry {
     }
 }
 
-/// An applied model-projection checkpoint.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -699,7 +659,6 @@ pub struct SessionCompaction {
     pub messages: Vec<Message>,
 }
 
-/// Token-count basis for one persisted checkpoint measurement.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionCompactionMeasurementBasis {
@@ -709,7 +668,6 @@ pub enum SessionCompactionMeasurementBasis {
     ProjectedMessages,
 }
 
-/// Token measurement recorded after a checkpoint has been applied.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -720,7 +678,6 @@ pub struct SessionCompactionMeasurement {
     pub after_tokens: u64,
 }
 
-/// A persisted observation about one file in session context.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -732,7 +689,6 @@ pub struct SessionFileContextRecord {
     pub requires_reread: bool,
 }
 
-/// Source of a persisted file-context observation.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionFileContextSource {
@@ -742,7 +698,6 @@ pub enum SessionFileContextSource {
     FileMentioned,
 }
 
-/// A branch summary entry without generated tree metadata.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -755,7 +710,6 @@ pub struct SessionBranchSummary {
     pub usage: mimir_types::Usage,
 }
 
-/// Lifecycle status for a submitted prompt command.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PromptCommandStatus {
@@ -766,7 +720,6 @@ pub enum PromptCommandStatus {
     Errored,
 }
 
-/// Persisted prompt command lifecycle entry.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -778,7 +731,6 @@ pub struct SessionPromptCommand {
     pub skills: Vec<PromptCommandSkill>,
     pub subagents: Vec<PromptCommandSubagentMention>,
     pub subagent_completions: Vec<PromptCommandSubagentCompletion>,
-    /// Plugin status notices delivered as hidden boundary input.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugin_notices: Vec<mimir_types::PluginNotice>,
     pub images: Vec<PromptCommandImage>,
@@ -797,7 +749,6 @@ pub struct PromptCommandImage {
     pub source: mimir_types::ImageSource,
 }
 
-/// Lifecycle status for an agent run.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RunLifecycleStatus {
@@ -809,7 +760,6 @@ pub enum RunLifecycleStatus {
     Errored,
 }
 
-/// Persisted run lifecycle entry.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -842,7 +792,6 @@ where
     Option::<T>::deserialize(deserializer)
 }
 
-/// Lifecycle status for one active plan artifact.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PlanLifecycleStatus {
@@ -855,29 +804,24 @@ pub enum PlanLifecycleStatus {
 }
 
 impl PlanLifecycleStatus {
-    /// Returns whether this plan remains active on a session branch.
     #[must_use]
     pub const fn is_active(self) -> bool {
         !matches!(self, Self::Completed | Self::Abandoned)
     }
 }
 
-/// Persisted active-plan lifecycle entry.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionPlanLifecycle {
     pub artifact: PlanArtifactIdentity,
     pub status: PlanLifecycleStatus,
-    /// SHA-256 of the artifact as this entry recorded it; different file
-    /// content means the file was edited afterwards.
+    /// SHA-256 of the artifact as this entry recorded it; a file that differs was edited afterwards.
     pub fingerprint: String,
-    /// Immutable public Markdown at this lifecycle transition, without frontmatter.
     /// None means the saved lifecycle has no body; never substitute today's file.
     pub markdown: Option<String>,
 }
 
-/// Borrowed branch summary fields from a session entry.
 #[derive(Debug, Clone, Copy)]
 pub struct SessionBranchSummaryRef<'a> {
     pub summary: &'a str,
@@ -888,7 +832,6 @@ pub struct SessionBranchSummaryRef<'a> {
     pub usage: &'a mimir_types::Usage,
 }
 
-/// Trigger persisted for an applied compaction.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionCompactionTrigger {
@@ -898,7 +841,6 @@ pub enum SessionCompactionTrigger {
     PlanHandoff,
 }
 
-/// Borrowed fields from an applied compaction.
 #[derive(Debug, Clone, Copy)]
 pub struct SessionCompactionRef<'a> {
     pub trigger: SessionCompactionTrigger,

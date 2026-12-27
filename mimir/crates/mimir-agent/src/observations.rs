@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Ordered, immutable session observations and their owner-scoped broker.
-
 use std::{
     collections::{BTreeMap, VecDeque},
     future::Future,
@@ -26,7 +24,6 @@ use crate::events::{RunEvent, SessionEvent, StreamEvent, ToolEvent, TurnEvent};
 
 const MAX_RETAINED_DIAGNOSTICS: usize = 256;
 
-/// Immutable event envelope delivered by the session's sole observation source.
 #[derive(Debug, Clone)]
 pub struct SessionObservation {
     pub sequence: u64,
@@ -34,7 +31,6 @@ pub struct SessionObservation {
     pub event: SessionEvent,
 }
 
-/// Complete source lineage assigned when an event is accepted by the broker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionObservationSource {
     pub session_id: String,
@@ -48,7 +44,6 @@ pub struct SessionObservationSource {
     pub tool_call_id: Option<String>,
 }
 
-/// Stable attribution for one native or guest observer registration.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ObservationOwner(String);
 
@@ -69,7 +64,7 @@ impl ObservationOwner {
     }
 }
 
-/// An attributed observer failure. Failures never alter the observed operation.
+/// Observer failures never alter the observed operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObservationDiagnostic {
     pub sequence: u64,
@@ -197,7 +192,6 @@ impl SessionObservationBroker {
         }
     }
 
-    /// Registers one owner-bound observer in stable registration order.
     #[must_use]
     pub fn observe<F, Fut>(&self, owner: ObservationOwner, callback: F) -> ObservationRegistration
     where
@@ -207,13 +201,8 @@ impl SessionObservationBroker {
         self.register(owner, |_, _| true, None, None, callback)
     }
 
-    /// Registers a bounded fail-stop observer. Reaching `capacity` excludes the
-    /// exact generation and reports overflow to its owning lifecycle.
+    /// Reaching `capacity` excludes this observer and calls `overflow`; panics if `capacity` is zero.
     #[must_use]
-    ///
-    /// # Panics
-    ///
-    /// Panics if `capacity` is zero or the observation registry mutex is poisoned.
     pub fn observe_fail_stop<F, Fut, O>(
         &self,
         owner: ObservationOwner,
@@ -236,7 +225,6 @@ impl SessionObservationBroker {
         )
     }
 
-    /// Registers an observer restricted to matching source/event pairs.
     #[must_use]
     pub fn observe_matching<M, F, Fut>(
         &self,
@@ -382,12 +370,7 @@ impl SessionObservationBroker {
         }
     }
 
-    /// Enqueues work after all previously accepted observations have finished,
-    /// before any subsequently accepted observations are dispatched.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the observation worker has stopped while its broker is still alive.
+    /// Runs `action` after all previously accepted observations finish and before any later ones.
     pub fn enqueue_after_drain(&self, action: impl FnOnce() + Send + 'static) {
         self.ensure_worker();
         self.core
@@ -397,10 +380,6 @@ impl SessionObservationBroker {
     }
 
     #[must_use]
-    ///
-    /// # Panics
-    ///
-    /// Panics if the observation registry mutex is poisoned.
     pub fn take_diagnostics(&self) -> Vec<ObservationDiagnostic> {
         self.core
             .state
@@ -614,7 +593,6 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
         .unwrap_or_else(|| "non-string panic payload".to_string())
 }
 
-/// Exact registration identity retained for exclusion and quiescent recovery.
 pub struct ObservationRegistration {
     broker: SessionObservationBroker,
     entry: Arc<ObserverEntry>,
@@ -657,7 +635,7 @@ struct PublisherState {
     stream_tool_calls: BTreeMap<usize, String>,
 }
 
-/// Agent-bound publisher that snapshots event lineage at acceptance time.
+/// Snapshots event lineage at acceptance time.
 #[derive(Clone, Debug)]
 pub(crate) struct ObservationPublisher {
     broker: SessionObservationBroker,
@@ -821,7 +799,6 @@ fn tool_call_id(event: &SessionEvent, state: &PublisherState) -> Option<String> 
     }
 }
 
-/// Agent-scoped event ingress for tools and frontend adapters.
 #[derive(Clone, Debug)]
 pub struct SessionEventEmitter {
     publisher: ObservationPublisher,
@@ -853,7 +830,6 @@ impl SessionEventEmitter {
         .new_activity()
     }
 
-    /// Installs the standard tool event publishers for this activity.
     pub fn attach(&self, context: &mimir_tools::ToolContext) {
         context.extensions.insert(self.clone());
         let events = self.clone();
@@ -900,7 +876,6 @@ impl SessionEventEmitter {
         Self { publisher }
     }
 
-    /// Creates an isolated activity lineage on the same session broker.
     pub(crate) fn new_activity(&self) -> Self {
         Self::new(self.publisher.new_activity())
     }
@@ -909,7 +884,6 @@ impl SessionEventEmitter {
         self.publisher.activity_id()
     }
 
-    /// Accepts one event into the session's sole ordered observation broker.
     pub fn emit(&self, event: SessionEvent) {
         self.publisher.publish(event);
     }

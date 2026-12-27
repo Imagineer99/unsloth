@@ -2,9 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! One bounded frontend delivery suffix, anchored to a producer-confirmed journal
-//! cut. The public view log shares this owner and lock, so native and plugin
-//! readers see request settlement and root cuts in the same order.
+//! Native and plugin readers share one lock, so they see request settlement and root cuts in the same order.
 use std::{
     collections::{BTreeSet, VecDeque},
     sync::{
@@ -56,8 +54,7 @@ struct Inner {
 #[derive(Debug)]
 pub(crate) struct SessionDelivery(Arc<Inner>);
 
-/// The cursor is part of the snapshot. Retain it while preparing history; making
-/// a fresh subscription when the prepared history is installed loses updates.
+/// Retain this cursor while preparing history; a fresh subscription afterwards loses updates.
 #[derive(Debug)]
 pub(crate) struct DeliveryReceiver {
     inner: Arc<Inner>,
@@ -172,8 +169,7 @@ impl SessionDelivery {
         })
     }
 
-    /// Every observation reaches the public view. Independent root tool
-    /// activity outside the request driver also reaches native frontends.
+    /// Root tool activity outside the request driver also reaches native frontends, not only the public view.
     pub(super) fn observe(&self, observation: &mimir_agent::SessionObservation, session_id: &str) {
         let native = observation.source.session_id == session_id
             && observation.source.parent_agent_id.is_none()
@@ -210,8 +206,7 @@ impl SessionDelivery {
         }
     }
 
-    /// A child lifecycle change, read under the view lock so concurrent
-    /// changes enter the log in the order their results are read.
+    /// Reads the child under the view lock so concurrent changes are logged in the order they are read.
     pub(crate) fn child_changed(&self, runs: &crate::subagents::runs::SubagentRuns, handle: &str) {
         self.0.update_view(|view| {
             if let Some(child) = runs.child(handle) {
@@ -228,19 +223,16 @@ impl SessionDelivery {
         self.0.update_view(|view| view.completed(completion));
     }
 
-    /// Hold public readers' state reads while the active branch may move. Take
-    /// it before anything can move the journal.
+    /// Take this before anything can move the journal; it holds public readers' state reads.
     pub(crate) fn change_branch(&self) -> BranchChange {
         self.0.update_view(ViewLog::change_branch);
         BranchChange(Some(self.clone()))
     }
 
-    /// Ends public readers once they have read what is retained.
     pub(crate) fn close_view(&self) {
         self.0.update_view(ViewLog::close);
     }
 
-    /// A reader of records published from now on, for tests.
     #[cfg(test)]
     pub(crate) fn view_reader_at_head(&self) -> ViewReader {
         ViewReader {
@@ -279,7 +271,6 @@ impl SessionDelivery {
             .head()
     }
 
-    /// A public reader; it captures its start when it first reads.
     pub(crate) fn open_view(&self) -> ViewReader {
         ViewReader {
             inner: self.0.clone(),
@@ -335,10 +326,7 @@ impl SessionDelivery {
         sequence
     }
 
-    /// Only the producer settling an exact durable operation may advance this
-    /// cut. A later read of Default/active history is not a publication receipt.
-    /// Native frontends take it only between requests; the public view also
-    /// takes it during one, except mid-response.
+    /// Only the producer settling an exact durable operation may advance this cut.
     pub(crate) fn checkpoint(&self, target: SessionLeafTarget) {
         assert!(!matches!(target, SessionLeafTarget::Default));
         let mut state = self
@@ -355,9 +343,7 @@ impl SessionDelivery {
         self.0.notify();
     }
 
-    /// Capture history and its exact live suffix atomically. If the suffix is
-    /// incomplete, the receiver suppresses transcript mutations until a durable
-    /// cut, rather than presenting a tail as a complete response.
+    /// With an incomplete suffix, the receiver suppresses transcript mutations until a durable cut.
     pub(crate) fn snapshot(&self) -> (Arc<DeliveryCheckpoint>, DeliveryReceiver) {
         let state = self
             .0
@@ -500,16 +486,13 @@ impl DeliveryReceiver {
     }
 }
 
-/// A public view's cursor. It reads only records the host retains; a reader
-/// that falls behind is restarted rather than shown a gap.
+/// A reader that falls behind is restarted rather than shown a gap.
 pub(crate) struct ViewReader {
     inner: Arc<Inner>,
     next: u64,
 }
 
 impl ViewReader {
-    /// Waits until `ready` yields under the view lock; `None` once the view
-    /// has closed instead.
     async fn until<T>(&self, mut ready: impl FnMut(&ViewLog) -> Option<T>) -> Option<T> {
         loop {
             let notified = self.inner.view_changed.notified();
@@ -564,18 +547,13 @@ impl ViewReader {
         }
     }
 
-    /// A start captured outside a branch change, with the branch it belongs
-    /// to; reading continues after it. `delivered` is the last position of a
-    /// reader restarting after lag.
+    /// `delivered` is the last position of a reader restarting after lag.
     pub(crate) async fn capture(&mut self, delivered: Option<u64>) -> Option<(Start, u64)> {
         let (start, branch) = self.until(|view| view.capture(delivered)).await?;
         self.next = start.next;
         Some((start, branch))
     }
 
-    /// The branch in which to read current state for the state record at
-    /// `position`, once no branch change is under way; `None` if a later
-    /// record supersedes it.
     pub(crate) async fn state_branch(&self, position: u64) -> Option<u64> {
         self.until(|view| match view.state_read(position) {
             StateRead::Changing => None,
@@ -586,7 +564,6 @@ impl ViewReader {
         .flatten()
     }
 
-    /// Whether no branch change began since `branch` was captured.
     pub(crate) fn unchanged(&self, branch: u64) -> bool {
         self.inner
             .state
@@ -624,13 +601,10 @@ impl ViewReader {
     }
 }
 
-/// The view's branch barrier, held from before the active branch can move
-/// until the move is published. Dropping it ends the change without a move.
+/// Dropping it ends the change without a move.
 pub(crate) struct BranchChange(Option<SessionDelivery>);
 
 impl BranchChange {
-    /// The active branch moved to `target`; readers rebuild from it and the
-    /// state captured with it.
     pub(crate) fn reset(
         mut self,
         target: &SessionLeafTarget,

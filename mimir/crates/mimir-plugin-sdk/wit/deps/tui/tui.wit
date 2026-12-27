@@ -2,24 +2,19 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-/// Transport-neutral immutable scene contributions. The host alone chooses terminal
-/// geometry, clipping, responsive variants, and final rendering.
+/// Scenes are immutable; the host alone chooses terminal geometry, clipping, responsive variants and rendering.
 interface tui-broker {
     record question-choice { label: string, description: string }
     record question { prompt: string, choices: list<question-choice> }
     record selected-answer { index: u32, label: string }
     variant question-answer { selected(selected-answer), custom(string), cancelled }
 
-    /// Waits for one broker-owned question. Native input completes the answer
-    /// without requiring another callback into the waiting guest Activation.
+    /// Waits for one question; native input completes it without another callback into the waiting guest Activation.
     ask: async func(question: question) -> result<question-answer, string>;
 
-    /// A guest-created input callback that scenes, lines, table rows and controls borrow.
     resource input-handler {
         constructor();
         /// Stable for the handler's lifetime and unique within its activation.
-        /// The owned handle and every borrow passed to `tui-input-handler.input`
-        /// report the same value, so a guest can tell which handler fired.
         id: func() -> u64;
     }
     resource surface-handle;
@@ -39,29 +34,22 @@ interface tui-broker {
     enum emphasis { plain, bold, dim }
     flags decoration { italic, underline }
     /// `link` is an absolute http, https, mailto or file URL of at most 2048 bytes.
-    /// The host renders it as a terminal hyperlink; clicking an http, https or
-    /// mailto link opens it instead of firing the row's callback.
     record span { text: string, tone: tone, emphasis: emphasis, decoration: decoration, link: option<string> }
     /// None means an unknown total; a known total must be positive and at least current.
     record progress { label: list<span>, current: u64, total: option<u64> }
     record line { spans: list<span>, callback: option<borrow<input-handler>> }
 
     enum align { start, end }
-    /// `fixed` columns (at most the maximum scene width) are sized first, `fit`
-    /// wants its widest cell and `fill` columns share what remains. On overflow
-    /// fill columns give way first, then the widest fit column shrinks.
+    /// On overflow fill columns give way first, then the widest fit column shrinks.
     variant column-width { fit, fixed(u16), fill }
     record column { width: column-width, align: align }
-    /// One cell per column. Cells never wrap; the host clips them with "…".
+    /// One cell per column; cells never wrap, the host clips them.
     record table-row { cells: list<list<span>>, callback: option<borrow<input-handler>> }
-    /// 1 to 16 columns, separated by two host-owned spaces. A header is an
-    /// ordinary first row.
+    /// 1 to 16 columns; a header is an ordinary first row.
     record table { columns: list<column>, rows: list<table-row> }
 
     record control { id: string, handler: borrow<input-handler> }
-    /// `filled` highlights the selected tab's background, like native tabs;
-    /// `plain` marks it with accent text only. Unselected tabs are subtle. The
-    /// host restyles only normal-tone spans.
+    /// The host restyles only normal-tone spans.
     enum tab-style { filled, plain }
     record tab { id: string, label: list<span> }
     /// `selected` names one of `items`.
@@ -93,16 +81,11 @@ interface tui-broker {
         footer: list<block>,
     }
     enum layout-class { wide, narrow, tiny }
-    /// The scene for one layout class. A visible surface supplies `wide` and at
-    /// most one scene per class; the host falls back to `wide` for a missing
-    /// class. A hidden surface supplies none.
+    /// A visible surface supplies `wide` and at most one scene per class; a hidden one supplies none.
     record sized-scene { layout: layout-class, scene: scene }
     enum panel-role { navigation, inspection, activity }
     enum host-slot { above-transcript, below-transcript, above-composer }
-    /// Composer replaces the native input/status/footer/menu, not the transcript.
-    /// It is content-sized up to half the available rows; overflow scrolls.
-    /// Native questions temporarily suspend the view without changing its selection
-    /// or the native draft. Present/dismiss and activation recovery apply as usual.
+    /// `composer` replaces the native input, status, footer and menu, not the transcript.
     enum view-extent { content, terminal, composer }
     enum host-region { header, composer-status, footer, work-status, subagents }
     record view { title: string, extent: view-extent }
@@ -111,7 +94,6 @@ interface tui-broker {
     /// Temporary interactive transcript content. Save is always explicit.
     record inline { title: string, fallback: string, saveable: bool }
     record overlay { modal: bool }
-    /// Where a contribution appears; its scenes travel beside it.
     variant surface { view(view), panel(panel), host-slot(host-slot), inline(inline), overlay(overlay), replacement(host-region), hidden(host-region) }
     record contribution {
         stable-id: string,
@@ -125,18 +107,16 @@ interface tui-broker {
         contribution: contribution,
     }
 
-    /// Atomically publish activation-owned surfaces from activation or any admitted callback.
+    /// Publishes the surfaces atomically, from activation or any admitted callback.
     commit: func(contributions: list<contribution>) -> result<list<surface-handle>, string>;
 
-    /// Atomically update surfaces after activation, preserving their owned handles.
-    /// Failure leaves every surface unchanged. Drop a handle to withdraw its surface.
+    /// Failure leaves every surface unchanged; drop a handle to withdraw its surface.
     refresh: func(refreshes: list<scene-refresh>) -> result<_, string>;
     variant focus-target { handler(borrow<input-handler>), control(string) }
     focus: func(surface: borrow<surface-handle>, target: focus-target) -> result<_, string>;
     /// Open a view or restore a dismissed overlay.
     present: func(surface: borrow<surface-handle>) -> result<_, string>;
     dismiss: func(surface: borrow<surface-handle>) -> result<_, string>;
-    /// Freeze the current bounded display as an inert session entry.
     /// Returns false when this exact surface revision was already saved.
     save: async func(surface: borrow<surface-handle>) -> result<bool, string>;
 }
@@ -149,7 +129,6 @@ interface tui-input-handler {
 }
 
 
-/// Native composer access scoped to the attached TUI session.
 interface composer {
     use mimir:commands/human-commands@4.0.0.{registration};
     use tui-broker.{key, modifiers};
@@ -170,7 +149,6 @@ interface composer {
     edit: func(edit: text-edit) -> result<draft, string>;
 }
 
-/// Optional bounded completion callback exported by composer-aware plugins.
 interface completion-handler {
     use mimir:plugin-core/plugin-runtime@3.0.0.{call-context};
     use composer.{completion-provider, draft, text-edit};

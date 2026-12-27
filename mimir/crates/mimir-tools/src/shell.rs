@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Unified retained shell execution.
-
 use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::{Read, Seek, SeekFrom};
@@ -32,45 +30,34 @@ use crate::{
     ToolContext, ToolContract, ToolDisplayKind, ToolPresentation, ToolResult, ToolUpdateEmitter,
 };
 
-/// Model-facing shell tool.
 pub struct ShellTool;
 
-/// The shell of a run that ends its processes when it exits with nobody there
-/// to go on: a command can also be started to stay up afterwards.
+/// The shell of an unattended run: a command can also be started to stay up after the run exits.
 pub struct UnattendedShellTool;
 
-/// One command the shell is about to start, offered to the [`ShellLaunchPolicy`].
 #[derive(Debug, Clone)]
 pub struct ShellLaunch {
-    /// The shell call's context: its tool call, mode, cancellation and deadline.
     pub context: ToolContext,
     pub command: String,
     pub working_directory: PathBuf,
 }
 
-/// A trusted program that starts a shell command for the host. The shell runs
-/// `program arguments... <shell> <shell arguments...>` and writes one JSON
-/// object to its stdin: `{"env": {...}, "writable": [...]}`.
+/// The shell runs `program arguments... <shell> <shell arguments...>` with JSON `env` and `writable` on stdin.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellLauncher {
     pub program: String,
     pub arguments: Vec<String>,
 }
 
-/// Decides how each shell command starts. A host places one in
-/// [`ToolContext::extensions`] as `Arc<dyn ShellLaunchPolicy>`; without one,
-/// every command starts directly.
+/// A host places one in [`ToolContext::extensions`] as `Arc<dyn ShellLaunchPolicy>`; without it all start directly.
 #[async_trait]
 pub trait ShellLaunchPolicy: Send + Sync {
-    /// `Ok(None)` starts the command directly, `Ok(Some)` through the
-    /// launcher, and `Err` refuses it with a reason the model reads.
+    /// `Ok(None)` starts directly, `Ok(Some)` through the launcher, `Err` refuses with a reason the model reads.
     async fn launcher(&self, launch: ShellLaunch) -> Result<Option<ShellLauncher>, String>;
 }
 
 const MAX_TERMINAL_READ_BYTES: u64 = 64 * 1024;
-/// A finished command's unread output beyond `HEAD + TAIL` bytes keeps its
-/// start and its end, where test and build summaries are, and names the
-/// omitted lines with a hint to narrow the command.
+/// Longer unread output of a finished command keeps its start and its end, where summaries are.
 const FINISHED_OUTPUT_HEAD_BYTES: usize = 4 * 1024;
 const FINISHED_OUTPUT_TAIL_BYTES: usize = 12 * 1024;
 const MAX_TERMINAL_LOG_BYTES: u64 = 8 * 1024 * 1024;
@@ -296,12 +283,10 @@ struct PreparedShellCommand {
     cwd: PathBuf,
     env: Vec<(String, String)>,
     env_remove: Vec<String>,
-    /// Private per-launch directory holding the shell-state file; the only
-    /// path a launcher must make writable.
+    /// Private per-launch directory of the shell-state file; the only path a launcher must make writable.
     state_dir: PathBuf,
     state_sequence: u64,
     launcher: Option<ShellLauncher>,
-    /// Background processes of the command ended with it.
     stopped_background: bool,
 }
 
@@ -364,8 +349,6 @@ impl PreparedShellCommand {
         self.state_dir.join("state")
     }
 
-    /// The wrapped shell script, and for a launched command a capture of the
-    /// environment it starts with.
     fn script(&self, command: &str) -> String {
         if self.launcher.is_some() {
             wrap_launched_state_command(self.shell.kind, command)
@@ -374,8 +357,6 @@ impl PreparedShellCommand {
         }
     }
 
-    /// The launcher's stdin: the variables the shell sets for the command and
-    /// the paths the command must be able to write.
     fn launch_request(&self) -> Vec<u8> {
         let env = self
             .env
@@ -389,10 +370,7 @@ impl PreparedShellCommand {
         .expect("launch request serializes")
     }
 
-    /// Re-reads a launched command's final environment as if it had started
-    /// from the environment a direct launch gives it, so variables the
-    /// launcher itself set or dropped are not taken for the command's own
-    /// exports or unsets.
+    /// Keeps variables the launcher set or dropped from being taken for the command's own exports or unsets.
     fn rebase_launched_env(&self, end: Vec<(String, String)>) -> Vec<(String, String)> {
         let Some(start) = std::fs::read_to_string(self.state_path().with_extension("start"))
             .ok()
@@ -418,7 +396,6 @@ impl PreparedShellCommand {
         env.into_iter().collect()
     }
 
-    /// Applies final cwd/environment state captured by the wrapped command.
     fn complete(&mut self, runtime: &ToolRuntimeState) -> RetainedShellState {
         let mut change = RetainedShellState {
             stopped_background: self.stopped_background,
@@ -600,9 +577,7 @@ async fn run_command(input: &ShellInput, ctx: &ToolContext) -> ToolResult {
         }
         drain_session(ctx, &launched, Duration::ZERO, true, wait_info).await
     };
-    // The caller owns the session only once it receives this result, so a
-    // cancellation before then stops the launch, even while another
-    // inspection holds the drain lock.
+    // The caller owns the session only once it receives this result, so an earlier cancellation stops the launch.
     tokio::select! {
         biased;
         () = ctx.cancel_token.cancelled() => {}
@@ -618,9 +593,7 @@ async fn run_command(input: &ShellInput, ctx: &ToolContext) -> ToolResult {
     drain_session(ctx, &launched, Duration::ZERO, true, wait_info).await
 }
 
-/// Starts a process this session does not own: nothing here stops it later,
-/// and its output goes to a file that stays. One that ends within the wait is
-/// reported like any finished command.
+/// Starts a process this session does not own: nothing here stops it later, and its output file stays.
 async fn start_kept_process(input: &ShellInput, ctx: &ToolContext) -> ToolResult {
     crate::file_access::wait_for_call_turn(ctx).await;
     let (session_id, prepared, log_path, log_file) = match prepare_command(input, ctx).await {
@@ -765,8 +738,7 @@ async fn start_retained_command(
             ))));
         }
     };
-    // Release the parent's pre-exec socket endpoint so failed guardian startup
-    // produces EOF rather than leaving identity admission blocked indefinitely.
+    // Release the parent's pre-exec socket endpoint so a failed guardian startup gives EOF, not a hang.
     drop(command);
     let Some(pid) = child.id() else {
         ctx.tool_runtime.release_terminal_session_id(session_id);
@@ -803,8 +775,7 @@ async fn start_retained_command(
         limit: MAX_TERMINAL_LOG_BYTES,
         truncated: false,
     }));
-    // The call's sink closes when it returns; a weak reference keeps readers
-    // from extending the session publisher's lifetime past that.
+    // A weak reference keeps readers from extending the session publisher's lifetime past the call.
     let emitter = ctx
         .extensions
         .get::<ToolUpdateEmitter>()
@@ -831,8 +802,7 @@ async fn start_retained_command(
         ));
     }
 
-    // A launcher that never reads its request must not hold up output settlement,
-    // so the write is owned apart from the readers and ends with the supervisor.
+    // A launcher that never reads its request must not hold up output settlement, so readers do not own the write.
     let mut launch_request = tokio::task::JoinSet::new();
     if let Some(mut stdin) = child.stdin.take() {
         let request = prepared.launch_request();
@@ -893,8 +863,7 @@ async fn start_retained_command(
             () = stopped => false,
         };
         if !readers_drained {
-            // Whatever still holds the output pipes belongs to the shell's
-            // process group; the shell's own PID is not signalled once reaped.
+            // Output holders are in the shell's process group; the shell's own PID is not signalled once reaped.
             #[cfg(target_os = "linux")]
             let _ = monitored.terminate().await;
             #[cfg(not(target_os = "linux"))]
@@ -916,10 +885,7 @@ async fn start_retained_command(
         prepared.stopped_background = reason != TerminationReason::Timeout
             && uses_background
             && ownership.has_other_processes();
-        // Keep descendants alive while output drains; retire the exact group only
-        // after settlement, or immediately if the native owner dies meanwhile.
-        // Only an expired command lifetime is a timeout; bounded forced cleanup
-        // before it keeps the result the leader already settled.
+        // Retire the group only after output settles, or at once if the native owner dies meanwhile.
         match ownership.retire(deadline).await {
             Ok(true) => {
                 status = RetainedTerminalStatus::Terminated;
@@ -1220,8 +1186,7 @@ fn terminal_result_content(
 
 const STOPPED_BACKGROUND: &str = "What this command left in the background was stopped when the command ended: it is not running now. To keep a server or watcher up, make it the command itself, without nohup or &.\n";
 
-/// Whether the command text uses `&` to start something in the background. A
-/// quoted `&` counts too: this only decides whether to look for processes.
+/// A quoted `&` counts too: this only decides whether to look for processes.
 fn starts_background_process(command: &str) -> bool {
     let bytes = command.as_bytes();
     bytes.iter().enumerate().any(|(at, byte)| {
@@ -1330,8 +1295,7 @@ fn read_terminal_output(
     Ok((output, u64::try_from(consumed).unwrap_or(u64::MAX)))
 }
 
-/// Reads all `len` unread bytes of a finished command, consuming everything.
-/// The text keeps the first and last lines within the head and tail budgets.
+/// Consumes all `len` unread bytes, even those the text omits.
 fn read_terminal_head_and_tail(
     path: &Path,
     start: u64,
@@ -1393,8 +1357,7 @@ fn normalize_terminal_output(text: &str) -> String {
             continue;
         }
         if ch == '\r' {
-            // `\r\n` (Windows line end, also `\r\r\n`) is a newline; only a lone
-            // `\r` redraws the line.
+            // `\r ` (also `\r\r `) is a newline; only a lone `\r` redraws the line.
             while chars.peek() == Some(&'\r') {
                 let _ = chars.next();
             }
@@ -1503,9 +1466,7 @@ fn shell_state_snapshot(
             .is_some_and(|name| name.eq_ignore_ascii_case("powershell"))
         && lookup_env_value(&env_vars, "PSModulePath", true).is_none()
     {
-        // An intermediate process inherits PS7's module paths without its PS5 isolation.
-        // Empty lets PS5 discover its default modules instead of using PS7's paths.
-        // Explicit session overrides remain authoritative.
+        // Empty lets PS5 discover its default modules instead of inheriting PS7's paths.
         env_vars.insert("PSModulePath".to_string(), String::new());
     }
     let removed_env_vars = shell_state
@@ -1592,12 +1553,10 @@ fn apply_non_interactive_env(env: &mut HashMap<String, String>) {
     }
 }
 
-/// Variables every shell sets for itself: the working directory is tracked
-/// as `cwd`, and the rest describe the shell process, not the user's session.
+/// The working directory is tracked as `cwd`; the rest describe the shell process, not the session.
 const SHELL_MANAGED_ENV: &[&str] = &["PWD", "OLDPWD", "SHLVL", "_"];
 
-/// Keys the host sets on every launch or the shell manages itself, so they
-/// are never persisted as exported or removed session variables.
+/// Keys the host sets on every launch or the shell manages, so never persisted as exported or removed variables.
 fn is_host_owned_env_key(key: &str, case_insensitive: bool) -> bool {
     if mimir_types::is_host_private_environment_key(key) {
         return true;
@@ -1636,9 +1595,7 @@ fn retained_log_path(runtime_session_id: &str, process_session_id: u32) -> PathB
         .chars()
         .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' })
         .collect::<String>();
-    // TMPDIR can be removed while Mimir runs (a cleanup deleting its parent);
-    // recreate it rather than failing every later command. Opening the file
-    // reports the error if that fails too.
+    // TMPDIR can be removed while Mimir runs, so recreate it; opening the file reports the error if that fails.
     let temp = std::env::temp_dir();
     let _ = std::fs::create_dir_all(&temp);
     temp.join(format!(
@@ -1683,7 +1640,6 @@ mod tests {
             ShellOutputStream::Stderr,
         ));
 
-        // Tiny writes are collected without waiting for EOF; split UTF-8 is unchanged.
         for byte in "€ hello".as_bytes() {
             writer.write_all(&[*byte]).await.unwrap();
         }
@@ -1695,7 +1651,6 @@ mod tests {
         assert_eq!(first.0, ShellOutputStream::Stderr);
         assert_eq!(std::fs::read(file.path()).unwrap(), first.1);
 
-        // A full batch publishes immediately, and the final partial batch flushes at EOF.
         let burst = vec![b'x'; 64 * 1024];
         writer.write_all(&burst).await.unwrap();
         let full = tokio::time::timeout(Duration::from_secs(1), rx.recv())
@@ -1736,8 +1691,7 @@ mod tests {
         full.working_dir = workspace.path().to_path_buf();
         let gate = Gate(workspace.path().join("release"));
         let mut ids = Vec::new();
-        // Exercise the actual native limit (MAX_RETAINED_TERMINALS = 32) with
-        // real running processes, not a frontend scheduler or mocked refusal.
+        // 32 is `MAX_RETAINED_TERMINALS`.
         for _ in 0..32 {
             let result = ShellTool
                 .execute(
@@ -1887,9 +1841,7 @@ mod tests {
         std::fs::create_dir(workspace.path().join("moved")).unwrap();
         let mut ctx = test_ctx("settled-supervisor");
         ctx.working_dir = workspace.path().to_path_buf();
-        // The shell records its state and exits at once, but a holder in its own
-        // session keeps stdout open past group termination until the test opens
-        // the gate, so the supervisor stays blocked on its readers.
+        // The holder keeps stdout open past group termination, so the supervisor stays blocked on its readers.
         let started = ShellTool
             .execute(
                 serde_json::json!({
@@ -1932,18 +1884,16 @@ mod tests {
             );
             tokio::time::sleep(Duration::from_millis(10)).await;
         };
-        // The command has finished, so the gate exists and the holder is started.
         let gate = Gate(workspace.path().join("gate"));
 
         ctx.tool_runtime.settle_shell().await;
-        // The supervisor owned the state file; it is gone once settlement returns.
         assert!(
             !state_path.exists(),
             "settlement left the supervisor running"
         );
         assert!(ctx.tool_runtime.retained_terminals().is_empty());
         assert_eq!(ctx.tool_runtime.shell_state_snapshot().cwd, None);
-        // Opening the gate blocks until the holder reads it, then releases it.
+        // Opening the gate blocks until the holder reads it.
         drop(gate);
 
         let next = ShellTool
@@ -2035,7 +1985,6 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_powershell_cmdlets_work_through_intermediate_process() {
-        // Capture PS7's environment as a Rust parent would inherit it.
         let Ok(inherited) = std::process::Command::new("pwsh")
             .args([
                 "-NoProfile",
@@ -2269,8 +2218,7 @@ mod tests {
         assert!(ctx.tool_runtime.retained_terminals().is_empty());
     }
 
-    /// A background launch that outlives its termination grace, so a stop is
-    /// still in progress for a while after it begins.
+    /// Outlives its termination grace, so a stop stays in progress for a while.
     #[cfg(target_os = "linux")]
     async fn term_ignoring_launch(name: &str) -> (ToolContext, RetainedTerminal) {
         let ctx = test_ctx(name);
@@ -2470,7 +2418,6 @@ mod tests {
         assert!(ctx.tool_runtime.retained_terminals().is_empty());
     }
 
-    /// A reaped or zombie process no longer runs.
     #[cfg(target_os = "linux")]
     fn process_alive(pid_path: &Path) -> bool {
         let pid = std::fs::read_to_string(pid_path).expect("published pid");
@@ -2490,8 +2437,6 @@ mod tests {
         }
     }
 
-    /// Cancellation stops only what the cancelled request launched, never a
-    /// server an earlier completed request or idle plugin work left running.
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn cancellation_stops_only_launches_of_the_cancelled_request() {
@@ -2552,9 +2497,7 @@ mod tests {
         assert!(!process_alive(&retained) && !process_alive(&idle));
     }
 
-    // `setsid` (util-linux) moves the output holder out of the shell's group.
-    // The holder's own lifetime is bounded and teardown never waits on it, so
-    // the test cannot block even when `setsid` is absent and nothing escapes.
+    // The holder's lifetime is bounded, so the test cannot block even when `setsid` is absent.
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn terminate_settles_while_an_escaped_holder_keeps_output_open() {

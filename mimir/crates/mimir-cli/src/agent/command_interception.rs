@@ -24,8 +24,7 @@ pub(crate) struct CommandRegistrations {
 }
 
 impl CommandRegistrations {
-    /// Close admission to both listener families, then await all accepted calls.
-    /// The host retains this future across cancellation of its cleanup wait.
+    /// The host keeps this future when its cleanup wait is cancelled.
     pub(crate) async fn retire(self) {
         let interceptions = futures::future::join_all(
             self.interceptions

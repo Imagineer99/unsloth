@@ -9,10 +9,6 @@ use super::{
 };
 
 impl TuiBrokerService {
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for invalid scenes, duplicate/current identities, exhausted generations, or unavailable broker state.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "the admission boundary accepts owned service and publication snapshots that are cloned into independently retained registrations"
@@ -66,13 +62,7 @@ impl TuiBrokerService {
         Ok(registrations)
     }
 
-    /// Atomically replaces the complete scene set for a long-lived native owner.
-    /// Unchanged snapshots retain their current generations, while every changed
-    /// commit receives fresh generations and removes only this owner's prior set.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for invalid scenes, exhausted generations, or unavailable broker state.
+    /// Atomically replaces the owner's whole scene set; unchanged snapshots keep their generations.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "this boundary consumes an owned request or service snapshot even when the current implementation only inspects or clones its contents"
@@ -172,10 +162,6 @@ impl TuiBrokerService {
         Ok(generations)
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if broker state is unavailable.
     pub fn retire_owner(&self, owner: &TuiOwner) -> Result<(), TuiBrokerError> {
         self.retire_composer_owner(owner);
         self.sync_owner(owner.clone(), Vec::new())?;
@@ -194,10 +180,6 @@ impl TuiBrokerService {
         Ok(())
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for invalid scenes, stale ownership, exhausted generations, or unavailable broker state.
     pub fn replace(
         &self,
         owner: TuiOwner,
@@ -256,16 +238,7 @@ impl TuiBrokerService {
         Ok(registration)
     }
 
-    /// Atomically refreshes current surfaces. Every target must still be current for
-    /// this owner; otherwise the complete refresh is rejected and last-good scenes remain.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for invalid scenes, stale ownership, exhausted generations, or unavailable broker state.
-    ///
-    /// # Panics
-    ///
-    /// Panics if a validated refresh target disappears while the broker lock is held, indicating an ownership invariant violation.
+    /// Atomic: one stale target rejects the whole refresh and the last good scenes remain.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "this boundary consumes an owned request or service snapshot even when the current implementation only inspects or clones its contents"

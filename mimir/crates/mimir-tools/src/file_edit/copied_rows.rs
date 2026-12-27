@@ -2,29 +2,19 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! What models copy along from tool output into their strings: a code fence
-//! around the text, or the line-number gutters of read and grep rows. It is
-//! removed only when the strings as sent match nowhere.
+//! Copied code fences and line-number gutters are removed only when the strings as sent match nowhere.
 
 use super::{Document, Strings, split_final_break};
 use crate::source_rows::{RowMark, split_row};
 
-/// `old_string` and `new_string` without what a model copied along from tool
-/// output, when the raw strings match nowhere.
+/// Strings without what a model copied from tool output; used only when the raw strings match nowhere.
 pub(super) struct Cleaned {
     pub(super) strings: Strings,
-    /// What was removed, such as "a code fence and line numbers (N<TAB>)".
     pub(super) removed: String,
-    /// 1-based line a match must start on to count, when the copied gutter
-    /// alone is weak evidence.
     pub(super) confirm_line: Option<usize>,
 }
 
-/// Removes a code fence wrapping `old_string` (and one wrapping
-/// `new_string`), and the read (`N<TAB>`) or grep (`N:`/`N-`) gutters of
-/// copied rows. `new_string` loses gutters only when they continue the rows
-/// `old_string` was copied from: of the same style, numbered from the same
-/// line, and on every line.
+/// `new_string` loses gutters only if every line has one, in `old_string`'s style and from the same number.
 pub(super) fn clean(document: &Document<'_>, strings: &Strings) -> Result<Option<Cleaned>, String> {
     let mut removed = Vec::new();
     let (mut old, mut new) = (strings.old.clone(), strings.new.clone());
@@ -58,7 +48,6 @@ pub(super) fn clean(document: &Document<'_>, strings: &Strings) -> Result<Option
     }))
 }
 
-/// The text inside a code fence that wraps all of it.
 fn unfenced(text: &str) -> Option<String> {
     let lines = text.trim_matches('\n').split('\n').collect::<Vec<_>>();
     let (opening, closing) = (lines.first()?.trim(), lines.last()?.trim());
@@ -72,9 +61,7 @@ fn unfenced(text: &str) -> Option<String> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum GutterStyle {
-    /// `N<TAB>`, from read rows.
     Read,
-    /// `N:` for matches and `N-` for context, from grep rows.
     Grep,
 }
 
@@ -87,7 +74,6 @@ impl GutterStyle {
     }
 }
 
-/// The number, style and content of a row copied with its gutter.
 fn gutter(line: &str) -> Option<(usize, GutterStyle, &str)> {
     let (number, mark, content) = split_row(line)?;
     let style = match mark {
@@ -97,22 +83,14 @@ fn gutter(line: &str) -> Option<(usize, GutterStyle, &str)> {
     Some((number, style, content))
 }
 
-/// Text without the gutters of copied rows.
 struct Stripped {
     text: String,
     style: GutterStyle,
-    /// 1-based line the first copied row came from.
     base: usize,
     confirm_line: Option<usize>,
 }
 
-/// `text` without its gutters, when every non-blank line starts with one of
-/// a single style and the numbers count up by one from line to line, as the
-/// rows they came from did.
-///
-/// A row of an empty line may have lost its tab. A grep gutter on a single
-/// line is much like text (`12:30`), so it counts only where the match
-/// starts on line `N`.
+/// A lone grep gutter looks like text (`12:30`), so the match must start on line `N`.
 fn strip_gutters(text: &str, line_count: usize) -> Option<Stripped> {
     let (body, trailing) = split_final_break(text);
     let lines = body.split('\n').collect::<Vec<_>>();
@@ -155,10 +133,7 @@ enum NewGutters {
     Partial,
 }
 
-/// `new_string` without gutters of `style` numbered from `base`, the line
-/// `old_string`'s rows start on; numbers from elsewhere are text, such as a
-/// tab-separated column. Later numbers need not count up, since inserted
-/// lines have none to copy.
+/// Numbers not starting at `base` are text, such as a tab-separated column.
 fn strip_new_gutters(text: &str, style: GutterStyle, base: usize) -> NewGutters {
     let (body, trailing) = split_final_break(text);
     let (mut with, mut without) = (0, 0);

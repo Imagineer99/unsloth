@@ -109,8 +109,7 @@ pub(super) struct MessageAppendFailure {
     pub source: MimirError,
 }
 
-/// Retain the exact producer-confirmed cut alongside message accounting. Reading
-/// the active leaf later could accidentally publish another invocation's write.
+/// Rereading the active leaf later could publish another invocation's write.
 struct PersistedMessages {
     messages: usize,
     target: Option<mimir_memory::SessionLeafTarget>,
@@ -243,8 +242,7 @@ async fn persist_messages_with_file_contexts(
     }
 }
 
-// Only model-response appends supply an emitter. Tool-result batches must wait
-// for their Finished events and must not project future terminal state early.
+// Tool-result batches must pass no emitter: they wait for their Finished events.
 fn emit_committed_messages(
     event_tx: Option<&crate::SessionEventEmitter>,
     entry_ids: &[String],

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! JSONL session store.
-
 use super::{
     JsonlSessionStore, Message, MimirError, SessionCheckpointError, SessionCheckpointOutcome,
     SessionCheckpointResult, SessionEntry, SessionFileContextRecord, SessionHeader,
@@ -101,10 +99,6 @@ fn checkpoint_rewrite_error() -> SessionCheckpointError {
 }
 
 impl JsonlSessionStore {
-    /// Checkpoint messages and file context records for a session.
-    ///
-    /// # Errors
-    /// Returns an error if the transcript cannot be read, validated, or written.
     pub async fn checkpoint(
         &self,
         session_id: &str,

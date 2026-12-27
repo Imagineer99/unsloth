@@ -168,13 +168,10 @@ def main():
         assert state["usage"]["prompt_tokens"] is not None, state
         execution = state["usage"]["execution"]
         assert execution["duration_ms"] is not None and execution["started_at_ms"] > 0, state
-        # The loopback provider reports no output tokens, so there is no rate.
         assert state["usage"]["last_response"] is None, state
         checked("observed-native-usage-and-request-timing")
         compression = command("compress", operation="compression-operation")
         assert compression["outcome"] == "submitted", compression
-        # Native manual compression uses a dedicated summary prompt, not the
-        # ordinary primary objective. Answer that actual provider HTTP request.
         body, summary_stream = provider.pending.get(timeout=60)
         assert (body["model"], body.get("reasoning_effort")) == ("summary", "low"), body
         provider.complete(summary_stream, "Completed original task. Public answer was delivered; no outstanding work.")
@@ -196,8 +193,6 @@ def main():
         hydrated = owner.expanded(conversation, current)
         assert any(row.get("text") == "Conversation context compacted." for row in hydrated), hydrated
         checked("real-native-compression-completion-and-public-history-preservation")
-        # Reattach a fresh atomic view before inspecting a deliberately discarded
-        # display acknowledgment: lookup is read-only and contains the exact result.
         receipt_view = call("view")
         receipt = call("command_receipt", {"operation_id":"display-operation"})
         assert receipt["result"] == shown
@@ -230,14 +225,11 @@ def main():
         acknowledged = next(index for index, frame in enumerate(response_order) if frame.get("id") == close_request)
         assert all(response_order.index(frame) < acknowledged for frame in closed), "view termination is separate from awaited close acknowledgement"
         report["close_notifications"] = closed
-        # Native close cancels the callback, and both futures must settle without
-        # blocking the pipe pump or leaving its host process running.
         if held_close not in owner.responses:
             frame = owner.frame()
             assert frame["id"] == held_close, frame
             owner.responses[held_close] = frame
         assert owner.responses[held_close]["error"]["code"] in ["failed", "cancelled"]
-        # The unrelated owner/view remains usable; close is not runtime shutdown.
         owner.call("configure", {"conversation_id":independent, "configuration":{"mode":"plan"}})
         owner.event(lambda frame: frame.get("subscription") == independent_view
                     and frame.get("event", {}).get("type") == "state"
@@ -247,8 +239,6 @@ def main():
         assert not Path(f"/proc/{close_pid}").exists()
         checked("explicit-close-drains-held-native-command-and-owned-process")
         processes.remove(owner)
-        # Saved conversation reopens after process loss, but volatile receipts
-        # do not fabricate an outcome or replay the contributed command.
         reopened = Consumer(binary, env, home, out, "reopened", trace)
         processes.append(reopened)
         reopened.call("open", {"conversation_id":conversation, "summary_model":summary})

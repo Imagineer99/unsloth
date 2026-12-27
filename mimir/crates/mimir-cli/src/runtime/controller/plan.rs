@@ -11,11 +11,7 @@ use mimir_types::TaskIntent;
 use super::SessionController;
 
 impl SessionController {
-    /// Publishes the durable plan lifecycle transition after an implementing run settles.
-    ///
-    /// Plan decisions publish their own lifecycle entry; without this publication the
-    /// run-driven `Implementing` through `Completed` transitions stay durable-only and
-    /// frontends keep a stale actionable review for the finished plan.
+    /// Without this publication, frontends keep a stale actionable review for the finished plan.
     pub(super) async fn publish_implementing_plan_lifecycle(&self, input: &RunInput) {
         let TaskIntent::PlanImplement { artifact, .. } = input.task_intent() else {
             return;

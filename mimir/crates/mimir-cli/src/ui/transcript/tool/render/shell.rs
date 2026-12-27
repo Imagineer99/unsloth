@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! One visual projection for live, completed, and correlated shell calls.
 use std::time::Duration;
 
 use mimir_tools::RetainedTerminalStatus;
@@ -102,7 +101,6 @@ pub(in crate::ui::transcript) fn shell_lines(
     lines.extend(body);
 
     if mode == ToolOutputMode::Preview {
-        // The red marker already says it failed; the note only adds why, quietly.
         let exit = last
             .shell_execution
             .as_ref()
@@ -283,7 +281,6 @@ fn output_lines(tools: &[&ToolCall], width: u16) -> (Vec<LinkedLine>, bool) {
     (body, clipped)
 }
 
-/// Green once a command succeeded, like the other outcomes' own marker tones.
 fn marker_style(status: ToolStatus) -> Style {
     if status == ToolStatus::Done {
         tool_status_style(status).fg(theme::success_color())
@@ -292,7 +289,6 @@ fn marker_style(status: ToolStatus) -> Style {
     }
 }
 
-/// `✓ • 1.2s`, or `✗ (2) • 1.2s` for a failed call, once the call has an outcome.
 fn outcome_line(tool: &ToolCall, title: &str, width: u16) -> Option<LinkedLine> {
     let shell = tool.shell_execution.as_ref();
     let mut spans = vec![Span::styled(TOOL_BODY_PREFIX, theme::block_border_style())];

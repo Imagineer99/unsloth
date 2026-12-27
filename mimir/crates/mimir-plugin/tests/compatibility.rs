@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Current-major directional linking and structural compatibility checks.
-
 use mimir_plugin::{CarrierStage, FoundationHost, Frontend, Package, PluginRuntime};
 use mimir_runtime::Context;
 
@@ -83,7 +81,7 @@ async fn activation_rejects_undropped_borrow_handles() {
 async fn current_major_lifecycle_callbacks_link_and_activate_across_patch_and_minor() {
     let source = include_str!("../src/carrier_tests/testdata/valid_component.wat");
     for version in ["3.0.1", "3.1.0"] {
-        // Change only the guest export: the import remains the host's 3.0.0.
+        // The import remains the host's 3.0.0.
         let source = source.replace("lifecycle@3.0.0", &format!("lifecycle@{version}"));
         activate(&wat::parse_str(source).unwrap(), None).await;
     }

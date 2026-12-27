@@ -2,11 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Sparse metadata advertised for an exact upstream request ID.
-
 use serde::{Deserialize, Serialize};
 
-/// One model advertised by a provider's listing endpoint.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredModel {
@@ -17,15 +14,11 @@ pub struct DiscoveredModel {
     pub metadata: DiscoveredModelMetadata,
 }
 
-/// Discovery does not infer accepted reasoning controls from capability flags.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredModelMetadata {
-    /// Display name the provider gives the model.
     pub name: Option<String>,
-    /// Provider ranking, lowest first, when the listing orders its models.
     pub rank: Option<u32>,
-    /// Reasoning effort labels the provider declares for the model.
     pub reasoning_efforts: Option<Vec<String>>,
     pub context_length: Option<u64>,
     pub max_input_tokens: Option<u64>,
@@ -98,8 +91,7 @@ pub(crate) fn parse_discovered_models(data: Vec<WireModelEntry>) -> Vec<Discover
                         .and_then(serde_json::Value::as_bool)
                         .map(|loaded| u32::from(!loaded)),
                     reasoning_efforts: None,
-                    // llama-server reports the context of one slot as `meta.n_ctx`,
-                    // vLLM and SGLang as `max_model_len`.
+                    // llama-server reports one slot's context as `meta.n_ctx`, vLLM and SGLang as `max_model_len`.
                     context_length: number(&[
                         "/context_length",
                         "/limit/context",

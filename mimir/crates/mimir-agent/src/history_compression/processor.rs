@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Background preparation and stable-revision session history processing.
-
 use std::{
     sync::Arc,
     time::{Duration, Instant},
@@ -53,7 +51,7 @@ const TOOL_SUMMARY_MAX_TOKENS: u32 = 512;
 
 const TOOL_SUMMARY_CONCURRENCY: usize = 4;
 const TOOL_SUMMARY_TIMEOUT: Duration = Duration::from_secs(30);
-/// A preparation that ends sooner is not shown, so that nothing flickers.
+/// A preparation that ends sooner is not shown, to avoid flicker.
 const PREPARATION_NOTICE_DELAY: Duration = Duration::from_millis(300);
 const TOOL_SUMMARY_MAX_CHARS: usize = 2_000;
 const TASK_SECTION_CHARS: usize = 40_000;
@@ -70,7 +68,6 @@ const SUBAGENT_SECTION_CHARS: usize = 12_000;
 
 const TOOL_SECTION_CHARS: usize = 10_000;
 const CONVERSATION_SUMMARY_TURN_CHARS: usize = 20_000;
-/// A dropped tool call's arguments in the rolling summary input.
 const DROPPED_CALL_CHARS: usize = 400;
 const CONVERSATION_SUMMARY_CHARS: usize = 4_000;
 const DISCOVERIES: usize = 7;
@@ -83,20 +80,17 @@ pub(crate) const CHECKPOINT_ISSUE_UPDATES_KEY: &str = "checkpoint_issue_updates"
 const UNRESOLVED_FOOTER: &str = "\n## UNRESOLVED WORK\nPreserve explicit pending items, failures, constraints, and user decisions shown above. Verify current files before editing.\n";
 const ACTIVE_CHECKPOINT_FOOTER: &str = "Checkpoint code is abridged; copy edit_file strings only from rows still visible in tool output, and reread the affected path/range when they are gone.\n";
 const ACTIVE_RECENT_TOOL_ROUNDS: usize = 1;
-/// The newest tool round stays verbatim only while it takes at most this
-/// share of the context window; a larger one folds like older rounds.
+/// The newest tool round, once seen, stays verbatim only up to this share of the context window.
 const ACTIVE_RECENT_ROUND_WINDOW_DIVISOR: u64 = 3;
 /// Section budgets are sized for this window; smaller windows divide them.
 const FULL_CHECKPOINT_WINDOW: u64 = 262_144;
-/// A screenshot this many tool rounds old or newer stays verbatim; older ones
-/// fold into the checkpoint, which keeps their path for another look.
+/// Rounds a screenshot stays verbatim; older ones fold, and the checkpoint keeps their path.
 const ACTIVE_IMAGE_ROUNDS: usize = 4;
 
 const MIN_CHECKPOINT_SAVINGS_CHARS: usize = 30_000;
 const MIN_CHECKPOINT_SAVINGS_CHARS_BIG: usize = 150_000;
 const OVERSIZED_OBSERVATION_CHARS: usize = 300_000;
 
-/// Prepares completed history in the background and applies it at a stable revision.
 #[derive(Debug, Default)]
 pub(crate) struct HistoryProcessor {
     preparation: parking_lot::Mutex<Option<PreparationTask>>,
@@ -114,15 +108,13 @@ pub(crate) struct ActiveCheckpointContext<'a> {
     pub(crate) cut: ActiveCut,
 }
 
-/// What a checkpoint during a run may fold and must save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ActiveCut {
     /// The reply still has room: only a cut above the savings floor pays.
     Proactive,
     /// The reply has too little room: any saving counts.
     Pressed,
-    /// The provider refused the request: any saving counts, and the newest
-    /// round may fold although the model has not seen it.
+    /// The provider refused the request: any saving counts, and even an unseen newest round may fold.
     Refused,
 }
 
@@ -151,11 +143,8 @@ impl Drop for PreparationTask {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CheckpointKind {
-    /// Before the next run, after the latest run completed.
     Completed,
-    /// Before the next run, after the latest run was interrupted, cancelled, or failed.
     Stopped,
-    /// During an active run, at a complete tool-round boundary.
     Active,
 }
 
@@ -172,17 +161,12 @@ struct PreparedCheckpoint {
     timing: CheckpointTiming,
 }
 
-/// Wall-clock phases of one checkpoint, logged once at `mimir::compaction`.
 #[derive(Debug, Default, Clone, Copy)]
 struct CheckpointTiming {
-    /// The snapshot load that fed preparation.
     load: Duration,
-    /// Foreground wait for a background preparation that was reused.
     background_wait: Option<Duration>,
-    /// Summary calls plus fact assembly.
     prepare: Duration,
     summary_jobs: SummaryJobTiming,
-    /// The rolling conversation summary call, when one was made.
     final_summary: Option<Duration>,
 }
 
@@ -190,7 +174,6 @@ struct CheckpointTiming {
 struct SummaryJobTiming {
     count: usize,
     slowest: Duration,
-    /// Wall time of all jobs, which run with bounded concurrency.
     wall: Duration,
 }
 
@@ -283,9 +266,7 @@ impl CompressionCancellation {
     }
 }
 
-/// Whether a checkpoint the user did not ask for sends summary requests. In a
-/// small window it comes every few steps, its requests took longer than the
-/// work, and a summary next to the quoted lines did not help.
+/// Whether an automatic checkpoint sends summary requests: in a small window they took longer than the work and did not help.
 fn asks_for_summaries(agent: &Agent) -> bool {
     !agent.window().is_small()
 }
@@ -328,19 +309,13 @@ async fn prepare_checkpoint<'a>(
     })
 }
 
-/// Candidate state for applying a terminal-run checkpoint.
 enum PreparedCandidate {
     Ready(Box<PreparedCheckpoint>),
-    /// Pressure fired, but projected savings do not clear the automatic
-    /// floor.
     BelowFloor(&'static str),
-    /// No eligible terminal run, or preparation is unavailable.
     NotEligible,
 }
 
-/// Applies the automatic savings floor to a prepared terminal-run
-/// checkpoint. Manual compression bypasses the floor: the user explicitly
-/// requested the rewrite.
+/// Manual compression bypasses the floor: the user explicitly requested the rewrite.
 fn terminal_candidate(
     prepared: PreparedCheckpoint,
     current: &Arc<SessionProjectionSnapshot>,
@@ -397,10 +372,7 @@ async fn prepare_active_checkpoint<'a>(
     let calls = counts_calls(context_window, cut);
     let current_chars = message_chars(snapshot.model_messages.iter().cloned(), calls);
 
-    // Only the newest complete tool round stays verbatim. The model has not
-    // seen a new one yet, so it stays whatever its size: folded, it would be
-    // asked for again and again. Rounds the previous checkpoint kept fold
-    // now, so a run with one new round since then can still be compacted.
+    // The model has not seen a new round yet; folded, it would be asked for again and again.
     let carried_rounds = complete_tool_rounds(carried);
     let raw_rounds = complete_tool_rounds(raw_entries);
     let newest_round = raw_rounds
@@ -439,8 +411,7 @@ async fn prepare_active_checkpoint<'a>(
             .collect::<Vec<_>>()
     };
     let carried_folded = carried_folds(true);
-    // While there is room, tool rounds alone decide on a checkpoint: the
-    // request may be about the long answer just before it.
+    // While there is room, only tool rounds decide: the request may be about the long answer just before it.
     let carried_reason = carried_folds(cut != ActiveCut::Proactive);
     let folded = |carried: &[ProjectedSessionEntry], cut: Option<usize>| {
         carried
@@ -466,8 +437,7 @@ async fn prepare_active_checkpoint<'a>(
     } else {
         0
     };
-    // The latest screenshot stays verbatim only while that still leaves a
-    // worthwhile cut; otherwise it folds into the summary like any result.
+    // The latest screenshot stays verbatim only while that still leaves a worthwhile cut.
     let raw_cut = active_tool_round_cut(raw_entries, true, keep_rounds)
         .filter(|cut| clears_floor(Some(*cut)))
         .or_else(|| active_tool_round_cut(raw_entries, false, keep_rounds));
@@ -486,10 +456,7 @@ async fn prepare_active_checkpoint<'a>(
         return Ok(None);
     }
     let dropped = folded(&carried_folded, raw_cut);
-    // Each eligible folded output gets its own short summary request, and the
-    // rolling conversation summary sees the tool calls. At 32k this solved
-    // more and evaluated fewer uncached prompt tokens than deterministic
-    // outcomes or one summary request over every dropped output.
+    // One summary request per folded output solved more at 32k, with fewer uncached tokens, than one over all.
     let (mut usage, summary_jobs) = facts
         .ingest_messages(&dropped, summary, cancellation)
         .await?;
@@ -508,8 +475,7 @@ async fn prepare_active_checkpoint<'a>(
         kept_carried_round,
     );
     let raw_kept = raw_cut.map_or(0, |cut| cut.saturating_add(1));
-    // The retained tail stays verbatim, including follow-ups the task has not
-    // finished acting on; they fold into the current task at a later checkpoint.
+    // The tail keeps follow-ups the task has not finished acting on; a later checkpoint folds them.
     observation_messages.extend(
         raw_entries[raw_kept..]
             .iter()
@@ -525,9 +491,7 @@ async fn prepare_active_checkpoint<'a>(
         .chain(observation_messages.iter().cloned()),
         calls,
     );
-    // Proactive mid-run cuts must clear the automatic projected-savings floor.
-    // Overflow recovery
-    // accepts any reduction: a small cut still lets the retried request fit.
+    // Overflow recovery accepts any reduction: a small cut still lets the retried request fit.
     let reducing = if cut == ActiveCut::Proactive {
         checkpoint_reducing(
             candidate_chars,
@@ -566,9 +530,7 @@ async fn prepare_active_checkpoint<'a>(
     }))
 }
 
-/// Entry index ending the last tool round to fold, keeping the newest
-/// `keep_rounds` complete rounds. `keep_latest_image` moves the cut before a
-/// recent image round so the model still sees it.
+/// Returns the entry index ending the last tool round to fold.
 fn active_tool_round_cut(
     entries: &[ProjectedSessionEntry],
     keep_latest_image: bool,
@@ -698,8 +660,7 @@ fn retained_follow_ups(entries: &[ProjectedSessionEntry]) -> Vec<RetainedFollowU
                     semantic_user_turn(&message.model_text())
                     && !prompt.is_empty()
                 {
-                    // Rendering bounds older follow-ups; the newest one is the
-                    // latest user instruction and must survive whole.
+                    // Rendering bounds older follow-ups; the newest user instruction must survive whole.
                     retained.push(RetainedFollowUp {
                         fact: FollowUpFact {
                             prompt,
@@ -728,9 +689,7 @@ fn retained_follow_ups(entries: &[ProjectedSessionEntry]) -> Vec<RetainedFollowU
     retained
 }
 
-/// How many of the messages the previous checkpoint carried belong to turns
-/// that are over, because a newer request came. Kept, these questions would
-/// stand last, after the checkpoint that holds the one asked now.
+/// Carried messages of turns that are over: kept, they would stand last, after the checkpoint that holds the current question.
 fn finished_carried_turns(
     carried: &[ProjectedSessionEntry],
     raw_entries: &[ProjectedSessionEntry],
@@ -762,8 +721,7 @@ fn is_turn_text(entry: &ProjectedSessionEntry) -> bool {
         || preserved_active_user_message(entry).is_some()
 }
 
-/// Messages the previous checkpoint carried that stay: the user messages of the
-/// turn that is not over and, when given, the one tool round still kept verbatim.
+/// Carried messages that stay: the user messages of the running turn and, when given, the one tool round kept verbatim.
 fn preserved_active_observations(
     entries: &[ProjectedSessionEntry],
     finished: usize,
@@ -789,7 +747,6 @@ fn preserved_active_observations(
         .collect()
 }
 
-/// Whether a tool round is small enough to stay verbatim through a checkpoint.
 fn recent_round_fits(round: &[ProjectedSessionEntry], context_window: u64) -> bool {
     if context_window == 0 {
         return true;
@@ -802,8 +759,6 @@ fn recent_round_fits(round: &[ProjectedSessionEntry], context_window: u64) -> bo
         <= context_window / ACTIVE_RECENT_ROUND_WINDOW_DIVISOR
 }
 
-/// Divides the checkpoint section budgets for windows below
-/// `FULL_CHECKPOINT_WINDOW`: 1 from about 128k tokens up, 7 at 32k.
 fn checkpoint_budget_divisor(context_window: u64) -> usize {
     if context_window == 0 {
         return 1;
@@ -813,19 +768,14 @@ fn checkpoint_budget_divisor(context_window: u64) -> usize {
         .max(1)
 }
 
-/// An active checkpoint and the round it keeps together take at most this
-/// share of the window, so a checkpoint leaves room for several new rounds
-/// before the next one instead of firing every few requests.
+/// A checkpoint and its kept round take at most this share, leaving room for several new rounds.
 const ACTIVE_CHECKPOINT_WINDOW_DIVISOR: u64 = 8;
 /// The most an active checkpoint's deterministic sections shrink to fit.
 const MAX_CHECKPOINT_SHRINK: usize = 16;
 /// The least room of the lists of commands and of viewed files.
 const LISTED_CHARS: usize = 1_000;
 
-/// Shrinks the deterministic sections (commands, viewed code, artifacts and
-/// tool results) until the rendered checkpoint and the messages it keeps fit
-/// `context_window / ACTIVE_CHECKPOINT_WINDOW_DIVISOR`. The task, changes,
-/// conversation summary and discoveries keep their budgets.
+/// The task, changes, conversation summary and discoveries keep their budgets.
 fn fit_checkpoint_budget(
     facts: &mut CheckpointFacts,
     observation_messages: &[Message],
@@ -839,8 +789,7 @@ fn fit_checkpoint_budget(
         crate::context_analyzer::analyze_context(None, None, observation_messages, context_window)
             .total_tokens;
     if kept >= budget {
-        // The share cannot be met. The sections get half of it, or the list of
-        // what was done would shrink to one row.
+        // The share cannot be met; half of it keeps the list of what was done from shrinking to one row.
         kept = budget / 2;
     }
     while facts.shrink < MAX_CHECKPOINT_SHRINK {
@@ -874,15 +823,12 @@ fn preserved_active_user_message(entry: &ProjectedSessionEntry) -> Option<Messag
         .then_some(message)
 }
 
-/// Whether the savings of a checkpoint count tool calls. A written file is all
-/// in the call, and its result is one line, so a small window or a refused
-/// request would see nothing to save. A large window keeps its start.
+/// A written file is all in the call, so without calls a small window or a refused request would see nothing to save.
 const fn counts_calls(context_window: u64, cut: ActiveCut) -> bool {
     crate::context_analyzer::is_small_window(context_window) || matches!(cut, ActiveCut::Refused)
 }
 
-/// Characters the messages put into a request: their text, and their tool
-/// calls when asked for.
+/// Characters the messages put into a request, with their tool calls if `calls`.
 fn message_chars(messages: impl IntoIterator<Item = Message>, calls: bool) -> usize {
     messages
         .into_iter()
@@ -908,7 +854,6 @@ fn message_chars(messages: impl IntoIterator<Item = Message>, calls: bool) -> us
         .sum()
 }
 
-/// Require meaningful projected history reduction before rewriting the prefix.
 /// Character savings are not a measurement of cache invalidation or billing.
 fn checkpoint_reducing(
     candidate_chars: usize,
@@ -931,9 +876,7 @@ fn checkpoint_reducing(
     current_chars - candidate_chars >= floor
 }
 
-/// Cache-aware savings floor for a context window: one eighth of the window
-/// converted from tokens to chars, capped at the initial 30k-character floor
-/// so large windows keep a fixed minimum.
+/// One eighth of the window in chars (4 per token), capped at `MIN_CHECKPOINT_SAVINGS_CHARS`.
 fn checkpoint_savings_floor(context_window: u64) -> usize {
     let proportional = context_window.saturating_div(2);
     usize::try_from(proportional)
@@ -985,7 +928,7 @@ impl HistoryProcessor {
         }
     }
 
-    /// Starts preparation after a terminal run is durably recorded.
+    /// Call after the terminal run is durably recorded.
     pub(crate) async fn prepare_after_run(&self, agent: &Agent) -> Result<()> {
         #[cfg(test)]
         let gate = { self.post_run_gate.lock().take() };
@@ -1044,7 +987,7 @@ impl HistoryProcessor {
         Ok(())
     }
 
-    /// Applies prepared terminal-run history before the next persisted input.
+    /// Call before the next input is persisted.
     pub(crate) async fn process_before_run(
         &self,
         agent: &Agent,
@@ -1154,7 +1097,7 @@ impl HistoryProcessor {
         result
     }
 
-    /// Applies a reducing checkpoint at a persisted complete tool-round boundary.
+    /// Call only at a persisted complete tool-round boundary.
     pub(crate) async fn process_active_run(
         &self,
         agent: &Agent,
@@ -1288,7 +1231,6 @@ impl HistoryProcessor {
         .await
     }
 
-    /// Persists and emits token counts measured after a checkpoint rebuild.
     pub(crate) async fn record_measurement(
         agent: &Agent,
         event_tx: &crate::SessionEventEmitter,
@@ -1375,7 +1317,7 @@ impl HistoryProcessor {
         Ok(refreshed_projection)
     }
 
-    /// Immediately compresses completed work while the agent is idle.
+    /// Call only while the agent is idle.
     pub(crate) async fn process_manual(
         &self,
         agent: &Agent,
@@ -1388,8 +1330,7 @@ impl HistoryProcessor {
         let context_window =
             agent.model_context_window(agent.model.model.as_deref().unwrap_or_default());
         let before_tokens = projected_prompt_tokens(&before, agent.window());
-        // `terminal_candidate` only returns BelowFloor for automatic
-        // checkpoints; manual compression forces the rewrite.
+        // `terminal_candidate` returns BelowFloor only for automatic checkpoints; manual compression forces the rewrite.
         let PreparedCandidate::Ready(prepared) = self
             .prepared_checkpoint(agent, SessionCompactionTrigger::Manual, &cancellation)
             .await?
@@ -1448,9 +1389,7 @@ impl HistoryProcessor {
         })
     }
 
-    /// Clears the model's view of the conversation so `accepted_plan` is
-    /// implemented from a fresh context. The plan travels in the persisted
-    /// checkpoint message, so it outlives request-local guidance.
+    /// The plan travels in the persisted checkpoint message, so it outlives request-local guidance.
     pub(crate) async fn process_plan_handoff(
         &self,
         agent: &Agent,
@@ -1507,9 +1446,7 @@ impl HistoryProcessor {
         result
     }
 
-    /// Appends `compaction` unless the session changed in a way it would hide
-    /// (see `JsonlSessionStore::append_compaction`) and installs the resulting
-    /// model view. Reports a skip and returns `None` when it cannot apply.
+    /// Returns `None` and reports a skip when the session changed in a way `compaction` would hide.
     async fn commit(
         agent: &Agent,
         event_tx: &crate::SessionEventEmitter,
@@ -1581,9 +1518,7 @@ impl HistoryProcessor {
                         ));
                     }
                     tracing::debug!(target: "mimir_agent", reason = "stale_preparation", "rebuilding checkpoint preparation");
-                    // Run admission can advance the journal after background
-                    // preparation. Await a fresh checkpoint below instead of
-                    // repeatedly offering a stale revision to the commit gate.
+                    // Run admission can advance the journal after background preparation, so a fresh checkpoint is built below.
                 }
                 Err(MimirError::Cancelled) => return Err(MimirError::Cancelled),
                 Err(_) if trigger == SessionCompactionTrigger::Automatic => {
@@ -1706,7 +1641,6 @@ impl HistoryProcessor {
     }
 }
 
-/// The model-visible remainder of a conversation cleared for plan handoff.
 const PLAN_HANDOFF_NOTE: &str = "The earlier conversation was cleared so the accepted plan below can be implemented in a fresh context.";
 
 fn finish_applied_checkpoint(
@@ -1803,25 +1737,16 @@ struct CheckpointFacts {
     subagent_entry_boundary: Option<String>,
     subagent_command_boundary: Option<String>,
     tool_outcomes: Vec<ToolOutcomeFact>,
-    /// Rolling narrative summary of the conversation turns already compacted
-    /// away, updated by one bounded summary call per checkpoint.
     conversation_summary: Option<String>,
     narrative_carried_forward: bool,
-    /// Durable knowledge-transfer items extracted with the rolling summary.
     discoveries: Vec<String>,
-    /// A large window shows the code of all viewed files or, when they are too
-    /// many, of none: code that fills a checkpoint leaves no room for the next
-    /// files. A small one shows the newest that fit.
+    /// A large window shows the code of all viewed files or, if too many, of none, to leave room for the next. A small one shows the newest that fit.
     views_whole_or_none: bool,
-    /// Divides section and outcome budgets so a checkpoint fits a small
-    /// window; 0 and 1 keep the full budgets.
+    /// Divides section and outcome budgets to fit a small window; 0 and 1 keep the full budgets.
     budget_divisor: usize,
-    /// Further divides the commands, viewed code, artifacts and tool results
-    /// sections so an active checkpoint fits its share of the window; 0 and 1
-    /// keep them.
+    /// Further divides the commands, viewed code, artifacts and tool results sections; 0 and 1 keep them.
     shrink: usize,
-    /// Exact lines of folded results. Never recovered from an earlier
-    /// checkpoint: each one chooses them from the saved originals.
+    /// Never recovered from an earlier checkpoint: each one chooses lines from the saved originals.
     evidence: String,
 }
 
@@ -1868,8 +1793,7 @@ struct ViewedCodeFact {
 }
 
 impl ViewedCodeFact {
-    /// Whether both views show a common line of one file. A view without a
-    /// line range showed no rows, and is superseded by any later view.
+    /// A view without a line range showed no rows, and is superseded by any later view.
     fn overlaps(&self, other: &Self) -> bool {
         self.path == other.path
             && match (
@@ -1908,11 +1832,9 @@ struct SubagentFact {
     changed_files: Vec<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
     omitted_changed_files: usize,
-    /// Runs folded into this fact; terminal runs with the same agent name
-    /// collapse into one folded row with their combined count.
+    /// Terminal runs with the same agent name collapse into one folded row with their combined count.
     #[serde(default = "default_subagent_count", skip_serializing_if = "is_one")]
     count: usize,
-    /// Older terminal runs folded by name/status with a bounded actionable preview.
     #[serde(default, skip_serializing_if = "is_false")]
     folded: bool,
 }
@@ -1958,8 +1880,6 @@ impl SubagentFact {
         }
     }
 
-    /// Degrades a terminal fact to the compact folded tier: the agent
-    /// name, terminal status, count, and a short actionable preview survive.
     fn folded(fact: &Self) -> Self {
         Self {
             agent_id: String::new(),
@@ -2081,8 +2001,6 @@ impl<'a> CheckpointFactEvent<'a> {
 }
 
 impl CheckpointFacts {
-    /// Details of the checkpoint message: artifacts, the status snapshot, the
-    /// subagent ingestion boundary and the preserved issue updates.
     fn message_details(
         &self,
         trigger: SessionCompactionTrigger,
@@ -2124,8 +2042,7 @@ impl CheckpointFacts {
     ) -> Result<(Self, Usage, CheckpointTiming)> {
         let summary = summary.into();
         let (mut facts, raw_entries) = recover_checkpoint(&snapshot.projected_entries);
-        // An active checkpoint kept the turns after its cut word for word, so
-        // they are not in its facts yet. Its tool rounds are quoted anew.
+        // An active checkpoint kept the turns after its cut verbatim, so its facts lack them. Its tool rounds are quoted anew.
         let carried = snapshot.projected_entries.len() - raw_entries.len();
         let turns = snapshot.projected_entries[..carried]
             .iter()
@@ -2153,13 +2070,7 @@ impl CheckpointFacts {
         Ok((facts, usage, timing))
     }
 
-    /// Rolls the narrative conversation summary forward with one bounded
-    /// summary call: the prior recovered summary plus only the user and
-    /// assistant turns dropping out of verbatim history. Without new material
-    /// the previous narrative rolls forward unchanged; on any failure,
-    /// timeout, or invalid answer the previous narrative remains historical;
-    /// deterministic facts and newer user decisions take precedence.
-    /// Also returns how long the summary call took, when one was made.
+    /// On failure, timeout or an invalid answer the previous narrative is kept as historical. Also returns how long a summary call took.
     async fn roll_conversation_summary<'a>(
         &mut self,
         dropped: &[ProjectedSessionEntry],
@@ -2168,9 +2079,7 @@ impl CheckpointFacts {
     ) -> Result<(Usage, Option<Duration>)> {
         let summary = summary.into();
         let turns: Vec<String> = dropped.iter().filter_map(dropped_turn_text).collect();
-        // Trivially small deltas are already captured verbatim by the
-        // deterministic task facts; an LLM call would be pure waste, the
-        // same character bound short_response applies to tool outputs.
+        // The deterministic task facts already capture trivially small deltas verbatim.
         let Some(summary) = summary.filter(|_| !short_turn_delta(&turns)) else {
             self.narrative_carried_forward |=
                 self.conversation_summary.is_some() && !turns.is_empty();
@@ -2182,8 +2091,7 @@ impl CheckpointFacts {
             self.conversation_summary.as_deref().unwrap_or_default(),
             self.discoveries.join("\n"),
             bounded(
-                // The summarizer reads tasks chronologically; only the working
-                // model needs the current task last.
+                // The summarizer reads tasks chronologically; only the working model needs the current task last.
                 &self.render_with(
                     SessionCompactionTrigger::Automatic,
                     CheckpointKind::Active,
@@ -2352,8 +2260,7 @@ impl CheckpointFacts {
         chars / self.budget_divisor.max(1)
     }
 
-    /// Characters for what the user wrote, about a fifth of a small window. It
-    /// can stand nowhere else: a file can be read again.
+    /// Characters for what the user wrote, about a fifth of a small window: unlike a file, it cannot be read again.
     fn request_room(&self) -> usize {
         let window = usize::try_from(FULL_CHECKPOINT_WINDOW).unwrap_or(usize::MAX)
             / self.budget_divisor.max(1).saturating_add(1);
@@ -2366,8 +2273,7 @@ impl CheckpointFacts {
         self.budget(chars) / self.shrink.max(1)
     }
 
-    /// Room for a list of what was done. It keeps some rows however far a
-    /// checkpoint shrinks, or the model starts over with the first file.
+    /// Room for the list of what was done: some rows always stay, or the model starts over with the first file.
     fn listed(&self, chars: usize) -> usize {
         if self.evidence.is_empty() {
             self.shrunk(chars).max(self.budget(chars).min(LISTED_CHARS))
@@ -2612,8 +2518,6 @@ impl CheckpointFacts {
         }
     }
 
-    /// A view replaces the earlier views it overlaps; other ranges of the
-    /// same file stay.
     fn merge_viewed(&mut self, incoming: ViewedCodeFact) {
         self.viewed_code.retain(|old| !old.overlaps(&incoming));
         self.viewed_code.push(incoming);
@@ -2665,8 +2569,7 @@ impl CheckpointFacts {
         self.render_with(trigger, kind, kind == CheckpointKind::Active)
     }
 
-    /// `current_task_last` renders the newest task as the final section, where
-    /// the model reads it immediately before the retained recent tool rounds.
+    /// `current_task_last` puts the newest task right before the retained recent tool rounds.
     fn render_with(
         &self,
         trigger: SessionCompactionTrigger,
@@ -2702,8 +2605,7 @@ impl CheckpointFacts {
             self.listed(COMMAND_SECTION_CHARS),
         );
         let mut viewed = self.viewed_code.clone();
-        // The newest views keep their code while it fits; the others keep their
-        // path and range.
+        // The newest views keep their code while it fits; the others keep their path and range.
         let mut lines = VIEWED_LINES
             / u64::try_from(
                 self.budget_divisor
@@ -2798,8 +2700,7 @@ impl CheckpointFacts {
                 if section != "CONVERSATION SUMMARY" || is_checkpoint_section_heading(heading) {
                     section = heading;
                 } else {
-                    // Model-generated headings inside the narrative summary
-                    // are content, not section switches.
+                    // Model-generated headings inside the narrative summary are content, not section switches.
                     summary_lines.push(line);
                 }
                 continue;
@@ -2842,9 +2743,7 @@ impl CheckpointFacts {
     }
 }
 
-/// Headings that bound checkpoint sections. Inside the narrative
-/// conversation summary, any other heading is model-generated content and
-/// must not switch sections.
+/// Any other heading inside the conversation summary is model-generated and must not switch sections.
 fn is_checkpoint_section_heading(heading: &str) -> bool {
     matches!(
         heading,
@@ -2906,9 +2805,7 @@ fn parse_push<T: for<'de> Deserialize<'de>>(line: &str, output: &mut Vec<T>) {
     }
 }
 
-/// Older records fill the remaining budget newest first; the newest task's
-/// record is never evicted by the section budget. Records past the budget leave
-/// out the answers, and the requests go on up to `request_room`.
+/// The newest task's record is never evicted. Records past the budget lose their answers; requests go on up to `request_room`.
 fn push_task_section(
     output: &mut String,
     older: &[TaskFact],
@@ -2937,8 +2834,7 @@ fn push_task_section(
         }
         used = used.saturating_add(line_chars(&record));
         if used > request_room {
-            // An older request must not stand where a newer one, which may
-            // correct it, is gone.
+            // An older request must not stay when a newer one, which may correct it, is gone.
             break;
         }
         lines.push(record);
@@ -2955,9 +2851,7 @@ fn push_task_section(
     }
 }
 
-/// Trims older follow-ups first, then the longest remaining field. The current
-/// task's newest follow-up is the latest user instruction: it is never shortened
-/// and does not count against the record budget.
+/// The current task's newest follow-up is the latest user instruction: never shortened, outside the budget.
 fn bounded_task_record(task: &TaskFact, current: bool) -> TaskFact {
     let mut task = task.clone();
     let protected_chars = task
@@ -3100,10 +2994,7 @@ fn push_subagent_section(output: &mut String, subagents: &[SubagentFact]) {
     }
 }
 
-/// Degrades older terminal subagent runs to the folded tier, folding runs
-/// with the same `agent` name into one fact with a run count. Facts are
-/// ordered by their most recent occurrence, so the newest names survive the
-/// `SUBAGENT_NAMES` cap.
+/// Facts are ordered by most recent occurrence, so the newest names survive the `SUBAGENT_NAMES` cap.
 fn fold_terminal_subagents(older: &[SubagentFact]) -> Vec<SubagentFact> {
     let mut folded: Vec<SubagentFact> = Vec::new();
     for fact in older {
@@ -3219,7 +3110,6 @@ fn extract_last_tag<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
     tag_body(text, tag, opening_tag_ends(text, tag).last().copied()?)
 }
 
-/// Offsets just past each `<tag>` or `<tag attr="…">` opening tag.
 fn opening_tag_ends(text: &str, tag: &str) -> Vec<usize> {
     let open = format!("<{tag}");
     text.match_indices(&open)
@@ -3274,8 +3164,7 @@ async fn summarize_jobs<'a, T: AsRef<str> + Send>(
             (result, started.elapsed())
         });
     }
-    // Settle every admitted summary even when one job is cancelled or fails.
-    // Early-returning collection would drop sibling usage and cleanup paths.
+    // Settle every summary: an early return would drop sibling usage and cleanup paths.
     let settled = stream::iter(pending)
         .buffered(TOOL_SUMMARY_CONCURRENCY)
         .collect::<Vec<_>>()
@@ -3382,9 +3271,7 @@ fn clip_summary_input(text: &str, max_chars: usize) -> String {
     )
 }
 
-/// One entry dropping out of verbatim history, as the model saw it: user
-/// text, and assistant text with the tool calls it made. Tool output is left
-/// to the deterministic facts; hidden reasoning is never included.
+/// Tool output is left to the deterministic facts; hidden reasoning is never included.
 fn dropped_turn_text(entry: &ProjectedSessionEntry) -> Option<String> {
     let message = match entry {
         ProjectedSessionEntry::Message(message)
@@ -3432,10 +3319,7 @@ fn dropped_turn_text(entry: &ProjectedSessionEntry) -> Option<String> {
     }
 }
 
-/// Assembles the rolling summary input: the prior recovered summary plus only
-/// the turns dropping out of verbatim history. Every part is truncated
-/// head/tail and the whole input is bounded, so the newest turns win when the
-/// budget is tight.
+/// The whole input is bounded, and the newest turns win when the budget is tight.
 fn conversation_summary_input(prior: Option<&str>, turns: &[String], budget: usize) -> String {
     let prior_block = prior
         .filter(|prior| !prior.trim().is_empty())
@@ -3460,8 +3344,7 @@ fn conversation_summary_input(prior: Option<&str>, turns: &[String], budget: usi
             continue;
         }
         if kept.is_empty() {
-            // The newest turn alone would not fit: keep a clipped fragment
-            // instead of dropping every conversational turn.
+            // The newest turn alone would not fit: keep a clipped fragment of it.
             kept.push(truncate_head_tail(turn, remaining.saturating_sub(2)));
         }
         break;
@@ -3476,9 +3359,6 @@ fn conversation_summary_input(prior: Option<&str>, turns: &[String], budget: usi
     input
 }
 
-/// Head/tail truncation: short texts pass through; long ones keep the head
-/// and tail halves with a marker so opening framing and newest outcome both
-/// survive.
 fn truncate_head_tail(text: &str, limit: usize) -> String {
     const MARKER: &str = "\n...\ntruncated\n...\n";
     let trimmed = text.trim();
@@ -3496,9 +3376,7 @@ fn truncate_head_tail(text: &str, limit: usize) -> String {
     format!("{head}{MARKER}{tail}")
 }
 
-/// Requires the summary section, tolerating heading decoration. The prompt
-/// lets the model omit the discoveries, and then the earlier ones stay.
-/// Invalid structure never replaces the previous narrative or discoveries.
+/// The prompt lets the model omit the discoveries; `None` keeps the earlier ones.
 fn parse_conversation_summary_output(output: &str) -> (Option<String>, Option<Vec<String>>) {
     let mut summary: Option<Vec<&str>> = None;
     let mut discoveries: Vec<String> = Vec::new();
@@ -3532,27 +3410,19 @@ fn parse_conversation_summary_output(output: &str) -> (Option<String>, Option<Ve
     (conversation_summary, in_discoveries.then_some(discoveries))
 }
 
-/// Normalizes one discovery line: bullet markers are stripped, empty lines
-/// are dropped, and the item is bounded to one brief line.
 fn discovery_line(line: &str) -> Option<String> {
     let item = line.trim();
     let item = item.trim_start_matches(['-', '*', '•']).trim();
     (!item.is_empty()).then(|| bounded(item, DISCOVERY_CHARS))
 }
 
-/// Case-insensitive section heading match ignoring `#` prefixes and a
-/// trailing colon, e.g. `## CONVERSATION SUMMARY` or `Summary:`.
 fn matches_section_heading(line: &str, title: &str) -> bool {
     let heading = line.trim().trim_start_matches('#').trim();
     let heading = heading.strip_suffix(':').unwrap_or(heading).trim();
     heading.eq_ignore_ascii_case(title)
 }
 
-/// Conversational deltas too small to be worth a summary call: the
-/// deterministic task facts already capture them verbatim, so an LLM roll
-/// would be pure waste. Mirrors the character bound `short_response` applies
-/// to tool outputs; line counts are unusable here because turn wrappers
-/// already span several lines.
+/// Line counts are unusable here because turn wrappers already span several lines.
 fn short_turn_delta(turns: &[String]) -> bool {
     turns.iter().map(|turn| turn.chars().count()).sum::<usize>() <= 100
 }
@@ -3576,10 +3446,7 @@ fn viewed_line_count(start: Option<u64>, end: Option<u64>, total_lines: u64) -> 
     }
 }
 
-/// The code `path` shows in a `read_file` result: the rows of its own
-/// section without their line-number gutters. Range notes, continuation hints,
-/// the lengths shown for long lines and the sections of other paths are not
-/// code.
+/// Range notes, continuation hints, long-line lengths and sections of other paths are not code.
 fn read_content(text: &str, path: &str) -> String {
     use mimir_tools::source_rows::{is_hidden_line, split_numbered_row};
 
@@ -3642,10 +3509,7 @@ struct ActiveCheckpointDiagnostics<'a> {
     execution: &'a ExecutionController,
 }
 
-/// Awaits an automatic preparation and reports it as running: from the moment
-/// it turns out to be slow, at the latest when its checkpoint is ready. What
-/// was reported and then stops or fails is taken back; the caller reports a
-/// preparation that has nothing to apply.
+/// Reports an automatic preparation once it is slow or ready, and takes that back if it stops or fails. The caller reports one with nothing to apply.
 async fn announced<T>(
     event_tx: &crate::SessionEventEmitter,
     cause: Option<String>,
@@ -4002,9 +3866,6 @@ mod tests {
         assert!(Arc::ptr_eq(&returned, &projection));
     }
 
-    /// An agent over a durable session holding one finished exchange, a
-    /// second writer on the same session file, and the checkpoint `trigger`
-    /// would commit for the exchange.
     async fn checkpoint_race(
         temp: &tempfile::TempDir,
         trigger: SessionCompactionTrigger,
@@ -4088,7 +3949,6 @@ mod tests {
             &[SessionAppendItem::ToolStarted(start)],
         )
         .await;
-        // The tool finishes while the summary is held.
         let Message::ToolResult(mut result) =
             Message::tool_result("ambient-1", "bash", "test result: ok", false)
         else {
@@ -4118,7 +3978,6 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let (agent, memory, other, compaction) =
             checkpoint_race(&temp, SessionCompactionTrigger::PlanHandoff, &[]).await;
-        // ImplementFresh captured plan A; another writer submits plan B.
         other
             .append_entries(
                 "race",
@@ -4510,7 +4369,6 @@ mod tests {
                 .await
                 .expect("summary checkpoint should prepare");
 
-        // Exactly one bounded conversation-summary call per checkpoint.
         let requests = provider.requests.lock().expect("capture lock");
         assert_eq!(requests.len(), 1);
         assert_eq!(
@@ -4554,7 +4412,6 @@ mod tests {
 
     #[test]
     fn a_checkpoint_quotes_what_an_earlier_one_dropped() {
-        // The earlier checkpoint has the task and no word of the reports.
         let checkpoint = ProjectedSessionEntry::Compaction(mimir_memory::ProjectedMessage {
             entry_id: "checkpoint".to_string(),
             message: Message::user(
@@ -4644,7 +4501,6 @@ mod tests {
         ];
         let snapshot = active_snapshot("summary-fallback", entries);
 
-        // Provider failure preserves prior narrative as historical context.
         let (_, provider) = summary_capture(Duration::ZERO, "unused");
         let failing = SummaryRuntime::new(
             Arc::new(SummaryCapture {
@@ -4666,7 +4522,6 @@ mod tests {
         assert_eq!(facts.discoveries, prior.discoveries);
         assert_eq!(usage, Usage::default());
 
-        // Empty completion: the same fallback, with observed usage.
         let (empty, _) = summary_capture(Duration::ZERO, "");
         let (facts, usage, _) =
             CheckpointFacts::from_snapshot(&snapshot, &empty, &test_cancellation())
@@ -4685,7 +4540,6 @@ mod tests {
             }
         );
 
-        // Unparseable output without section headers: the same fallback.
         let (plain, _) = summary_capture(Duration::ZERO, "just prose without sections");
         let (facts, _, _) = CheckpointFacts::from_snapshot(&snapshot, &plain, &test_cancellation())
             .await
@@ -4847,8 +4701,6 @@ mod tests {
         assert!(prepared.timing.final_summary.is_some());
         assert!(prepared.timing.prepare >= prepared.timing.summary_jobs.wall);
 
-        // Exactly one conversation-summary request, fed with the prior
-        // narrative and only the turns dropping out of verbatim history.
         let requests = provider.requests.lock().expect("capture lock");
         let conversation: Vec<_> = requests
             .iter()
@@ -5156,9 +5008,7 @@ mod tests {
         assert!(!checkpoint_reducing(1_000, 1_000, true, floor));
         assert!(!checkpoint_reducing(1_000, 1_000 + floor - 1, false, floor));
         assert!(checkpoint_reducing(1_000, 1_000 + floor, false, floor));
-        // One oversized dropped observation qualifies any reduction.
         assert!(checkpoint_reducing(999, 1_000, true, floor));
-        // Very large histories require a bigger win to justify the rewrite.
         let big = 1_000 + OVERSIZED_OBSERVATION_CHARS;
         assert!(!checkpoint_reducing(
             big - MIN_CHECKPOINT_SAVINGS_CHARS_BIG + 1,
@@ -5203,9 +5053,7 @@ mod tests {
             represented_observation_sequence: None,
             timing: CheckpointTiming::default(),
         };
-        // The checkpoint renders far below the dropped history, so automatic
-        // checkpoints refuse the marginal rewrite that would kill the warm
-        // prompt prefix cache.
+        // Automatic checkpoints refuse a marginal rewrite that would kill the warm prompt prefix cache.
         assert!(matches!(
             terminal_candidate(
                 prepared(),
@@ -5215,7 +5063,6 @@ mod tests {
             ),
             PreparedCandidate::BelowFloor("insufficient final savings")
         ));
-        // Manual compression forces the rewrite regardless of savings.
         assert!(matches!(
             terminal_candidate(
                 prepared(),
@@ -5229,14 +5076,12 @@ mod tests {
 
     #[tokio::test]
     async fn active_checkpoint_savings_floor_gates_proactive_cuts() {
-        // Two large rounds: cutting one keeps the other, so the projected
-        // savings stay below the floor.
+        // Cutting one of two large rounds keeps the other, so projected savings stay below the floor.
         let mut entries = Vec::new();
         append_large_tool_rounds(&mut entries, 0..2, "floor output");
         let (summary, _) = summary_capture(Duration::ZERO, "");
         let snapshot = active_snapshot("active-floor", entries);
 
-        // Overflow recovery accepts any reduction.
         let forced = prepare_active_checkpoint(
             Arc::clone(&snapshot),
             &summary,
@@ -5250,7 +5095,6 @@ mod tests {
         .expect("forced active checkpoint should reduce history");
         drop(forced);
 
-        // The proactive floor refuses the marginal cut.
         let proactive = prepare_active_checkpoint(
             snapshot,
             &summary,
@@ -5266,9 +5110,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_round_the_model_replied_to_folds_when_there_is_no_room() {
-        // One round since the last checkpoint, then a reply cut at the end of
-        // the window: with the round kept nothing was left to fold, and the
-        // run ended.
         let mut entries = vec![projected_message("task", Message::user("active task"))];
         append_large_tool_rounds(&mut entries, 0..1, "seen output");
         for replied in [false, true] {
@@ -6141,8 +5982,7 @@ mod tests {
         assert!(prepare(0, ActiveCut::Refused).await.is_some());
     }
 
-    /// Three questions wait behind a checkpoint made while the third runs. The
-    /// next checkpoint comes in the fourth.
+    /// A checkpoint is made while the third of three questions runs, the next one in the fourth.
     #[tokio::test]
     async fn finished_questions_fold_with_their_answers_before_the_one_asked_now() {
         let ask =
@@ -6300,7 +6140,6 @@ mod tests {
             CheckpointFacts::recover(&current.render(SessionCompactionTrigger::Automatic));
         assert_eq!(&recovered.tasks[0].follow_ups[0].prompt, retained_prompt);
 
-        // Once a newer task supersedes it, bounding keeps only the authoritative mandate.
         let superseded = CheckpointFacts {
             tasks: vec![
                 delegated,
@@ -6776,8 +6615,6 @@ mod tests {
         assert_eq!(prepared.source_boundary, "result-6");
     }
 
-    /// The 32k eval failure: the previous checkpoint kept a round and one new
-    /// round arrived. The carried round now folds instead of blocking the cut.
     #[tokio::test]
     async fn one_new_round_after_a_checkpoint_folds_the_carried_round() {
         let carried = [
@@ -6918,7 +6755,6 @@ mod tests {
         assert_eq!(prepared.source_boundary, "result-0");
         assert!(prepared.observation_messages.is_empty());
 
-        // The same round fits a large window and stays verbatim.
         let unchanged = prepare_active_checkpoint(
             active_snapshot("oversized-round", entries),
             &summary,
@@ -7286,9 +7122,7 @@ mod tests {
         assert_eq!(dropped_turn_text(&result), None);
     }
 
-    /// The 32k eval loop: a model that only makes tool calls never wrote
-    /// text, so every checkpoint after the first skipped the rolling summary
-    /// and the narrative stayed at the first checkpoint's "no edits yet".
+    /// A model that only makes tool calls writes no text, yet the summary must still roll.
     #[tokio::test]
     async fn tool_only_rounds_still_roll_the_conversation_summary() {
         let prior = CheckpointFacts {
@@ -7419,7 +7253,6 @@ mod tests {
         assert!(rendered.contains("Fixed the zero-block product in blockmatrix.py."));
         assert!(rendered.contains("sympy/matrices/expressions/blockmatrix.py"));
 
-        // A large window keeps every section.
         let mut large = CheckpointFacts {
             commands: facts.commands.clone(),
             ..CheckpointFacts::default()

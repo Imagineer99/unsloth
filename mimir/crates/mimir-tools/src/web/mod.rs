@@ -2,9 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Readable web documents for `fetch_url`, and the budget and bounds shared
-//! with `web_search`.
-
 mod document;
 pub(crate) mod parallel;
 mod store;
@@ -21,7 +18,7 @@ use crate::tool_primitives::http::{self, NetworkPolicy};
 pub(crate) use document::Document;
 use document::Unextracted;
 
-/// Each web tool call gets at most this long, within the caller's deadline.
+/// Per web tool call, within the caller's deadline.
 const BUDGET: Duration = Duration::from_secs(30);
 
 pub(crate) struct WebState {
@@ -38,7 +35,6 @@ impl Default for WebState {
     }
 }
 
-/// `ctx` with its deadline capped at the web budget.
 pub(crate) fn budgeted(ctx: &ToolContext) -> ToolContext {
     let mut context = ctx.clone();
     let deadline = tokio::time::Instant::now() + BUDGET;
@@ -71,12 +67,10 @@ pub(crate) fn bounded(text: &str, limit: usize) -> String {
     result
 }
 
-/// The document last read from `url` in this runtime, for continuing at an offset.
 pub(crate) fn recall(url: &str, ctx: &ToolContext) -> Option<Arc<Document>> {
     ctx.tool_runtime.web.documents.lock().get(url)
 }
 
-/// Read `url` and keep the result for continuation.
 pub(crate) async fn read(url: &str, ctx: &ToolContext) -> Result<Arc<Document>, String> {
     let document = fetch(url, ctx).await?;
     Ok(ctx
@@ -101,7 +95,7 @@ async fn fetch(url: &str, ctx: &ToolContext) -> Result<Document, String> {
     Ok(document)
 }
 
-/// GitHub file pages wrap the file in site chrome; read the raw file instead.
+/// GitHub file pages wrap the file in site chrome.
 fn raw_source(url: reqwest::Url) -> reqwest::Url {
     if url.host_str() != Some("github.com") {
         return url;
@@ -122,7 +116,7 @@ fn raw_source(url: reqwest::Url) -> reqwest::Url {
     }
 }
 
-/// Read `url` from this machine, which also reaches local development servers.
+/// Reads from this machine, so local development servers are reachable too.
 async fn direct(url: &str, ctx: &ToolContext) -> Result<Document, Unextracted> {
     let mut headers = HeaderMap::new();
     // Sites that publish Markdown for agents serve it for this preference.
@@ -197,7 +191,6 @@ async fn direct(url: &str, ctx: &ToolContext) -> Result<Document, Unextracted> {
     })
 }
 
-/// Ask Parallel to read a public page this machine could not.
 async fn remote(url: &reqwest::Url, reason: &str, ctx: &ToolContext) -> Result<Document, String> {
     if !http::is_public(url).await {
         return Err(format!("Could not read {url}: {reason}"));

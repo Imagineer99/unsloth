@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Join package/server sources with owner observations before constructing rows.
 use std::{collections::BTreeSet, path::Path};
 
 use super::{
@@ -101,7 +100,6 @@ impl ExtensionInventory {
                     .cloned(),
             )
         {
-            // `dev.mimir.loop · linking: …` reads as `loop · linking: …`.
             let diagnostic = match diagnostic.split_once(" · ") {
                 Some((id, rest)) if mimir_plugin::valid_plugin_id(id) => {
                     let package = catalog.packages.iter().find(|package| package.id == id);
@@ -265,7 +263,6 @@ impl ExtensionInventory {
     }
 }
 
-/// The declared name, else the last segment of the ID; Details keep the full ID.
 fn plugin_name(id: &str, package: Option<&mimir_plugin::Package>) -> String {
     package
         .and_then(|package| package.metadata.name.clone())
@@ -316,7 +313,7 @@ fn plugin_details(package: &mimir_plugin::Package, runtime: bool) -> Vec<Extensi
     details
 }
 
-/// The top-level keys of a configuration object, never its values.
+/// Lists only top-level keys, never configuration values.
 fn config_keys(configuration: &serde_json::Value) -> Option<ExtensionDetail> {
     let keys = configuration
         .as_object()?

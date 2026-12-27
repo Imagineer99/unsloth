@@ -181,7 +181,6 @@ impl GoalRuntime {
         }
     }
 
-    /// Replaces the goal's terms with those `edit` derives from the current goal.
     pub(crate) fn edit(
         &self,
         edit: impl FnOnce(&GoalRecord) -> Result<GoalTerms, &'static str>,

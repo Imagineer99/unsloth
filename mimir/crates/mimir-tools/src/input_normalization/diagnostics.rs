@@ -2,14 +2,12 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Bounded schema feedback: explain the expected shape before showing an example.
 use jsonschema::error::{ValidationError, ValidationErrorKind};
 use serde_json::Value;
 
 use crate::ToolContract;
 
-/// Explains a rejected input; `hint` is what the tool's policy says to do
-/// instead, for an input it recognizes.
+/// `hint` is the tool policy's advice for an input it recognizes.
 pub(crate) fn describe(
     error: &ValidationError<'_>,
     contract: &ToolContract,
@@ -66,8 +64,6 @@ pub(crate) fn describe(
     message
 }
 
-/// Builds an input from a schema's required properties, with named placeholders,
-/// for tools whose contract carries no example.
 fn minimal_example(schema: &Value) -> Option<String> {
     let example = example_value("input", schema, schema, 0);
     example
@@ -76,8 +72,6 @@ fn minimal_example(schema: &Value) -> Option<String> {
         .then(|| example.to_string())
 }
 
-/// An example of `schema`: required object properties and one array item,
-/// down to a bounded depth, with the first allowed value of an enum.
 fn example_value(name: &str, schema: &Value, root: &Value, depth: usize) -> Value {
     let schema = resolve(schema, root);
     if let Some(first) = schema
@@ -118,8 +112,7 @@ fn example_value(name: &str, schema: &Value, root: &Value, depth: usize) -> Valu
     }
 }
 
-// Follow only local references, with a bound for recursive schemas. Diagnostics
-// must never fetch external resources or change the rejected input.
+// Local references only: diagnostics must never fetch external resources.
 fn resolve<'a>(mut schema: &'a Value, root: &'a Value) -> &'a Value {
     for _ in 0..8 {
         let Some(target) = schema
@@ -205,9 +198,7 @@ fn expectation(error: &ValidationError<'_>, root: &Value, depth: usize) -> Strin
     }
 }
 
-// Select an unambiguous intended branch for feedback only. Literal tags take
-// precedence; otherwise a uniquely present required field distinguishes untagged
-// object alternatives such as an inline record versus a manifest path.
+// For feedback only: literal tags take precedence, then a uniquely present required field.
 fn diagnostic_branches<'a>(
     branches: &'a [Value],
     root: &Value,
@@ -304,7 +295,7 @@ fn object_shape(schema: &Value, root: &Value) -> String {
             .join(", ");
         return format!("object {{{fields}}}");
     }
-    // Scalar constraints matter too: type alone would hide enum/minimum failures.
+    // Type alone would hide enum and minimum failures.
     let constraints = [
         "type",
         "const",

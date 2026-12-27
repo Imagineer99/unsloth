@@ -9,8 +9,7 @@ use super::spec::{
     ThinkingLevelValue,
 };
 
-// Newest first, in the order the ChatGPT model listing ranks them. The first entry
-// is the provider default.
+// Newest first, as the ChatGPT model listing ranks them; the first entry is the provider default.
 const CHATGPT_FALLBACK_MODELS: &[(&str, &str, u64)] = &[
     ("gpt-6.2-sol", "GPT-6.2 Sol", 500_000),
     ("gpt-6.2-astra", "GPT-6.2 Astra", 272_000),
@@ -94,13 +93,7 @@ fn fallback_models(provider_id: &str) -> Vec<ModelSpec> {
         .collect()
 }
 
-// Display order in /model: most active users first, from the latest figures reported
-// as of November 2026 for each company's main product: ChatGPT 1.2B weekly, Gemini 1B
-// monthly, Claude about 250M monthly (third-party estimates), DeepSeek about 130M,
-// Grok 117M, Perplexity 100M, OpenRouter 10M developers, Ollama 8.9M monthly, Groq 6M
-// developers, Le Chat about 5M, Together 1M developers and Cerebras 100k developers.
-// Fireworks, Cohere and SambaNova report no user counts. The two OpenAI providers stay
-// together.
+// Display order in /model: most active users first, with the two OpenAI providers kept together.
 const PROFILES: &[ProviderProfile] = &[
     ProviderProfile {
         id: "chatgpt",

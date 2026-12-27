@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Live attributed prompt-section and lazy-skill registry.
-
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fmt,
@@ -33,7 +31,6 @@ impl fmt::Display for PromptGeneration {
     }
 }
 
-/// Activation owner identity plus the stable qualifier for guest-local names.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct PromptOwner {
     id: Arc<str>,
@@ -90,7 +87,6 @@ pub enum PromptLayer {
     Plugin,
 }
 
-/// Whether a section belongs to the stable contract or this request only.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum PromptStability {
     Stable,
@@ -106,9 +102,7 @@ pub struct PromptSectionSpec {
     pub order: i32,
 }
 
-/// Whether the model's skill list names a skill. An unlisted skill stays
-/// readable by its exact name and selectable by people; other skills can
-/// route to it.
+/// An unlisted skill stays readable by its exact name and selectable by people.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum SkillListing {
     #[default]
@@ -265,9 +259,7 @@ impl fmt::Debug for SkillRecord {
     }
 }
 
-/// Host selection policy. Names use the registry's case-insensitive effective
-/// identity; plugin skills must include their plugin qualifier. This never
-/// withdraws contributions or changes already-pinned snapshots.
+/// Plugin skills must include their plugin qualifier; already-pinned snapshots never change.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SkillPolicy {
     disabled: HashSet<String>,
@@ -664,10 +656,10 @@ impl PromptContextRegistry {
         Ok(())
     }
 
-    #[must_use]
     /// # Panics
     ///
     /// Panics if a prior registry mutation poisoned the registry lock.
+    #[must_use]
     pub fn snapshot(&self) -> PromptContextSnapshot {
         self.snapshot_selection(true)
     }
@@ -675,15 +667,17 @@ impl PromptContextRegistry {
     /// Published contributions without skill enablement filtering, for management.
     ///
     /// # Panics
+    ///
     /// Panics if a prior mutation poisoned the registry lock.
     #[must_use]
     pub fn inventory_snapshot(&self) -> PromptContextSnapshot {
         self.snapshot_selection(false)
     }
 
-    /// Replace host policy for future snapshots, retaining all exact generations.
+    /// Replaces host policy for future snapshots, retaining all exact generations.
     ///
     /// # Panics
+    ///
     /// Panics if a prior mutation poisoned the registry lock.
     pub fn set_skill_policy(&self, policy: SkillPolicy) {
         self.state
@@ -707,8 +701,7 @@ impl PromptContextRegistry {
             .filter_map(|generation| state.skills.get(generation).cloned())
             .filter(|record| is_published(record.publication.as_ref()))
             .collect::<Vec<_>>();
-        // Names resolve against every published skill so enablement and
-        // listing never rename another skill.
+        // Names resolve against every published skill so enablement and listing never rename another skill.
         let mut names = short_skill_names(&published);
         let mut skills = published
             .into_iter()
@@ -749,10 +742,7 @@ fn skill_key(record: &SkillRecord) -> (PromptLayer, i32, &str, &str, PromptGener
     )
 }
 
-/// The name people and the model use for each skill. Native names never
-/// change. A plugin skill uses its local name unless another skill shares it,
-/// then `<plugin label>:<local>`, and its canonical name only when that
-/// collides too.
+/// Native names never change; a plugin skill is qualified only when another skill shares its name.
 fn short_skill_names(records: &[Arc<SkillRecord>]) -> HashMap<PromptGeneration, Arc<str>> {
     let compact = |record: &SkillRecord| {
         record
@@ -788,14 +778,12 @@ fn short_skill_names(records: &[Arc<SkillRecord>]) -> HashMap<PromptGeneration, 
         .collect()
 }
 
-/// The last segment of a plugin ID, used to tell same-named skills apart.
 #[must_use]
 pub fn plugin_label(plugin_id: &str) -> &str {
     plugin_id.rsplit('.').next().unwrap_or(plugin_id)
 }
 
-/// The plugin label in a canonical skill identity. Local names cannot contain
-/// `:`, so only a plugin qualifier introduces one.
+/// Local names cannot contain `:`, so only a plugin qualifier introduces one.
 #[must_use]
 pub fn skill_plugin_label(canonical_name: &str) -> Option<&str> {
     canonical_name
@@ -862,13 +850,11 @@ impl PromptContextSnapshot {
         self.skills.iter().cloned()
     }
 
-    /// Skills the model's skill list names.
     pub fn listed_skills(&self) -> impl Iterator<Item = PinnedSkill> + '_ {
         self.skills()
             .filter(|skill| skill.listing() == SkillListing::Listed)
     }
 
-    /// Finds a skill by its canonical identity.
     #[must_use]
     pub fn find_skill_named(&self, name: &str) -> Option<PinnedSkill> {
         self.skills
@@ -877,7 +863,6 @@ impl PromptContextSnapshot {
             .cloned()
     }
 
-    /// Finds a skill by the short name the model sees, listed or not.
     #[must_use]
     pub fn find_short_name(&self, name: &str) -> Option<PinnedSkill> {
         self.skills

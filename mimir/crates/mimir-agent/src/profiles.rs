@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Session-owned live catalog of carrier-neutral child-agent recipes.
-
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fmt,
@@ -16,7 +14,6 @@ use std::{
 
 use mimir_types::SubagentRole;
 
-/// Identifies the authority that contributed one profile generation.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum AgentProfileOwner {
     BuiltIn(Arc<str>),
@@ -92,7 +89,7 @@ impl AgentProfileOwner {
     }
 }
 
-/// Owner-qualified, never-reused identity of one profile contribution.
+/// Never-reused identity of one profile contribution.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct AgentProfileGeneration {
     owner: AgentProfileOwner,
@@ -173,7 +170,6 @@ impl AgentToolFilter {
     }
 }
 
-/// Limits which host-owned MCP connections a child may use.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AgentMcpScope {
     None,
@@ -190,7 +186,6 @@ pub enum AgentBackgroundHint {
     PreferBackground,
 }
 
-/// Execution topology requested by a profile.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum AgentIsolation {
     #[default]
@@ -207,7 +202,6 @@ pub struct AgentProfileRequirements {
     pub trusted_project: bool,
 }
 
-/// Carrier-neutral recipe stored by the Agent Runtime.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AgentProfileDescriptor {
     pub name: String,
@@ -277,7 +271,6 @@ struct CatalogInner {
     state: RwLock<CatalogState>,
 }
 
-/// The sole live Agent Profile catalog for one session Agent Runtime.
 #[derive(Clone)]
 pub struct AgentProfileCatalog {
     inner: Arc<CatalogInner>,
@@ -314,10 +307,6 @@ impl AgentProfileCatalog {
         }
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns a catalog error for invalid profile data, conflicting names, stale ownership, or unavailable registry state.
     pub fn add(
         &self,
         owner: AgentProfileOwner,
@@ -414,14 +403,6 @@ impl AgentProfileCatalog {
         Ok(contributions)
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns a catalog error for invalid profile data, conflicting names, stale ownership, or unavailable registry state.
-    ///
-    /// # Panics
-    ///
-    /// Panics if a validated live generation has no profile slot, indicating a registry invariant violation.
     pub fn replace(
         &self,
         owner: AgentProfileOwner,
@@ -554,10 +535,6 @@ impl AgentProfileCatalog {
         Ok(contributions)
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns a catalog error for invalid profile data, conflicting names, stale ownership, or unavailable registry state.
     pub fn withdraw(
         &self,
         owner: &AgentProfileOwner,
@@ -581,15 +558,7 @@ impl AgentProfileCatalog {
         Ok(())
     }
 
-    /// Copies the source's published guest profiles into this catalog.
-    ///
-    /// Sessions inherit contributions that runtime-scoped plugins registered
-    /// in the process catalog; trusted owners (built-ins and file profiles)
-    /// are never inherited.
-    ///
-    /// # Errors
-    ///
-    /// Returns a catalog error for invalid profile data or conflicting names.
+    /// Trusted owners (built-ins and file profiles) are never inherited.
     pub fn inherit_guest_profiles(&self, source: &Self) -> Result<(), AgentProfileCatalogError> {
         for pinned in source.snapshot().profiles() {
             if !pinned.owner().is_guest() {

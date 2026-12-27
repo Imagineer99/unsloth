@@ -71,7 +71,6 @@ fn a_summary_reports_progress_and_only_the_children_still_working() {
         })
     );
 
-    // A child update replaces that child; a finished one leaves the list.
     assert!(watched.apply(&api::ViewItem::Child(child("agent-a", "completed", None))));
     assert!(watched.apply(&api::ViewItem::Child(child("agent-c", "queued", None))));
     let summary = watched.summary(no_approvals).unwrap();

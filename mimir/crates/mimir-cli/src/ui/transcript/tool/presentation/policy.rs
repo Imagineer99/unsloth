@@ -22,7 +22,7 @@ pub(super) fn detail_policy(
     output_mode: ToolOutputMode,
 ) -> ToolDetailPolicy {
     if tool.status.is_error() {
-        // The row already says why: the owner's failure summary or "interrupted".
+        // The row already says why.
         return if output_mode == ToolOutputMode::Preview
             && (tool.status == ToolStatus::Interrupted || tool.failure_summary)
         {

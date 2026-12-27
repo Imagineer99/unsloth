@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Configuration and invocation-owned runtime authority.
-
 use super::{CallContext, GuestStore, Resource, bindings};
 use bindings::mimir::{plugin_core::plugin_runtime as wit, services::plugin_services};
 use tokio::sync::watch;

@@ -2,14 +2,12 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Read-only desired/live projection. Configuration and connections keep their
-//! existing owners; management never starts, reloads, or retires a server.
+//! Management never starts, reloads or retires a server.
 use std::path::PathBuf;
 
 use super::{BTreeMap, BTreeSet, McpRuntime, McpServerStatus, ServerState, config, read_lock};
 use config::inventory::{McpConfigInventory, McpConfigState};
 
-/// Runtime ownership, not a guess based on whether a disk name is present.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum McpManagementSource {
     Configured,
@@ -30,8 +28,7 @@ pub(crate) struct McpManagementServer {
     pub(crate) desired_state: Option<McpConfigState>,
     pub(crate) desired_path: Option<PathBuf>,
     pub(crate) live: Option<McpServerStatus>,
-    /// Desired enabled configuration differs from the retained configuration,
-    /// including additions and removals. Connection failure alone is not pending.
+    /// Desired enabled config differs from the retained one; a connection failure alone is not pending.
     pub(crate) pending_apply: bool,
     pub(crate) diagnostics: Vec<String>,
 }
@@ -47,14 +44,13 @@ pub(super) struct McpRevisions {
 pub(crate) struct McpManagementSnapshot {
     pub(crate) saved_revision: String,
     pub(crate) applied_revision: Option<String>,
-    /// Identity is (name, source): a disk definition never owns a session row.
+    /// Identity is (name, source).
     pub(crate) servers: Vec<McpManagementServer>,
     pub(crate) diagnostics: Vec<String>,
 }
 
 impl McpRuntime {
-    /// Read-only observation. Never waits for configuration work or takes an
-    /// execution lease. Connection status may evolve after the owner snapshot.
+    /// Never waits for configuration work or takes an execution lease.
     pub(crate) fn desired_revision(&self, inventory: &McpConfigInventory) -> String {
         let key = (inventory.revision, inventory.loaded().servers.clone());
         let mut revisions = super::lock(&self.inner.revisions);
@@ -168,8 +164,7 @@ impl McpManagementSnapshot {
         inventory: &McpConfigInventory,
     ) -> BTreeMap<String, McpManagementServer> {
         for document in &inventory.documents {
-            // Config diagnostics carry source paths, fields and syntax locations,
-            // not resolved transport values or peer output. Keep them actionable.
+            // Config diagnostics carry no resolved transport values or peer output.
             self.diagnostics.extend(document.diagnostics.clone());
         }
         let mut configured = BTreeMap::new();
@@ -200,8 +195,7 @@ impl ServerState {
     fn management_status(&self) -> McpServerStatus {
         let mut status = self.status();
         if status.error.is_some() {
-            // Stdio errors can echo command arguments and peer-provided secrets,
-            // not just configured env values. Manager inspection is conservative.
+            // Stdio errors can echo command arguments and peer-provided secrets.
             status.error = Some("MCP connection failed (transport details redacted)".into());
         }
         status

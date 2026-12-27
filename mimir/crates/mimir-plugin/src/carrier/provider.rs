@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Activation-owned model-provider contributions.
-
 use super::{
     Arc, Future, GuestInterceptor, GuestStore, Pin, Resource, ServiceKey, agent_types, bindings,
 };
@@ -18,7 +16,6 @@ pub const PROVIDER_CATALOG_SERVICE: ServiceKey<ProviderCatalogService> =
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct GuestProviderCallback(pub u32);
 
-/// Exact host invocation metadata for a guest provider callback.
 #[derive(Clone, Debug)]
 pub struct ProviderCallContext {
     pub workspace_id: String,
@@ -29,13 +26,11 @@ pub struct ProviderCallContext {
     pub cancellation: CancellationToken,
 }
 
-/// Guest provider stream and its independent terminal outcome.
 pub struct GuestProviderExecution {
     pub events: tokio::sync::mpsc::Receiver<agent_types::ModelStreamEvent>,
     pub outcome: tokio::sync::oneshot::Receiver<provider_handler::Outcome>,
 }
 
-/// Executable callback for one contributed provider generation.
 #[derive(Clone)]
 pub struct GuestProvider {
     callback: GuestProviderCallback,
@@ -51,10 +46,6 @@ impl GuestProvider {
         }
     }
 
-    /// Invoke the exact guest callback without consulting any other provider.
-    ///
-    /// # Errors
-    /// Returns an error when the guest endpoint is unavailable or the callback fails.
     pub async fn infer(
         &self,
         request: agent_types::ModelRequest,
@@ -124,7 +115,6 @@ type ProviderRegistrar = Arc<
 type NativeProviderRegistrar =
     Arc<dyn Fn(String, String, String, wit::NativeProvider) -> RegistrationFuture + Send + Sync>;
 
-/// Runtime service that connects guest contributions to the host's sole model catalog.
 #[derive(Clone)]
 pub struct ProviderCatalogService {
     register: ProviderRegistrar,
@@ -186,7 +176,6 @@ type ProviderMutation = Arc<dyn Fn(Vec<wit::Model>) -> MutationFuture + Send + S
 type NativeProviderMutation = Arc<dyn Fn(wit::NativeProvider) -> MutationFuture + Send + Sync>;
 type ProviderRetirement = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
 
-/// Exact inverse and update authority returned by the host catalog adapter.
 pub struct ProviderContributionRegistration {
     generation: u64,
     replace_models: ProviderMutation,

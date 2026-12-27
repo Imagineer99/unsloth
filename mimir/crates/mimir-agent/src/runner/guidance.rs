@@ -47,7 +47,6 @@ impl GuidanceQueue {
         )));
     }
 
-    /// Steering an interceptor returned when the turn tried to stop.
     pub(super) fn push_steering(&mut self, steering: String) {
         if !steering.trim().is_empty() {
             self.push(RequestGuidance::Custom(steering));

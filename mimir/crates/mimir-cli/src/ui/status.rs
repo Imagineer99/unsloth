@@ -108,7 +108,6 @@ fn header_line(app: &App, width: u16) -> Line<'static> {
 
 fn context_meter_spans(context: &ContextMeter, width: usize) -> Vec<Span<'static>> {
     let label_width = text_width(&context.label);
-    // Preserve the percentage before the track or path on small terminals.
     let track_width = width
         .saturating_sub(label_width + 4)
         .min(CONTEXT_GAUGE_WIDTH);
@@ -156,8 +155,7 @@ fn lifecycle_spans(app: &App) -> Vec<Span<'static>> {
             Style::default().fg(accent_color()).bg(app_bg()),
         )];
     }
-    // Routine acknowledgements belong to their originating interaction, not
-    // persistent composer chrome. Only typed active work gets a lifecycle label.
+    // Only typed active work gets a lifecycle label; routine acknowledgements do not.
     Vec::new()
 }
 

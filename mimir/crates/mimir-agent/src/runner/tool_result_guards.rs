@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Bounded retry accounting for tools without their own recovery diagnostics.
-
 use std::path::Path;
 
 use mimir_tools::{ToolResult, ToolRetryPolicy};
@@ -16,8 +14,7 @@ pub(super) fn annotate_tool_error_counts(
     tool_input: &serde_json::Value,
     result: &mut ToolResult,
 ) {
-    // Edit errors already identify the failed operation and supply fresh context
-    // or a specific argument correction. A second generic nudge obscures that.
+    // Edit errors already carry their own correction; a second generic nudge would obscure it.
     if tool_name == mimir_tools::tool_names::EDIT_FILE
         && result.retry_policy != ToolRetryPolicy::PolicyDenied
     {
@@ -64,8 +61,7 @@ pub(super) fn annotate_tool_error_counts(
                 "Tool '{tool_name}' cannot run while its provider is down. Continue other work; do not call it again until it is back."
             )
         }
-        // The result already says which call was refused and why; the tool
-        // stays available, so no tool-level guidance applies.
+        // The result already says which call was refused and why; the tool stays available, so no guidance is added.
         ToolRetryPolicy::Refused => {
             state.tool_error_counts.remove(&key);
             return;
@@ -90,7 +86,7 @@ fn tool_error_count_key(
         );
     }
 
-    // Keep command bodies and replacement payloads out of retained retry keys.
+    // Keeps command bodies and payloads out of retained retry keys.
     let digest = mimir_tools::file_context::sha256_hex(tool_input.to_string().as_bytes());
     format!("{tool_name}:input:{digest}")
 }

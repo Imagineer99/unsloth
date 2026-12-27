@@ -2,8 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Native extension management. Configuration and live resources remain owned
-//! by their category; this module projects them for human management.
+//! Configuration and live resources stay owned by their category; this module only projects them.
+
 use std::path::PathBuf;
 
 pub(crate) mod edit;
@@ -13,8 +13,7 @@ pub(crate) mod plugins;
 
 pub(crate) use inventory::SkillSnapshot;
 
-/// Durable mutation and live application are different outcomes; diagnostics
-/// never turn a partial application into an unconditional success message.
+/// Saving and live application are separate outcomes: a partial application is never reported as success.
 #[derive(Debug)]
 pub(crate) enum ExtensionOutcome {
     Saved {
@@ -72,8 +71,7 @@ impl ExtensionScope {
     }
 }
 
-/// Stable source identity, not the selected list position. Mutation validates
-/// the corresponding document revision before touching this target.
+/// Mutation validates the document revision before touching this target.
 #[derive(Debug, Clone)]
 pub(crate) enum ExtensionTarget {
     Hook {
@@ -108,13 +106,10 @@ pub(crate) struct ExtensionEntry {
     pub editable: bool,
 }
 
-/// One fact on an extension's details page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ExtensionDetail {
     Field(&'static str, String),
-    /// Shown with `~` for the home directory and shortened in the middle.
     Path(&'static str, PathBuf),
-    /// A diagnostic or failure reported by the owner.
     Issue(String),
 }
 

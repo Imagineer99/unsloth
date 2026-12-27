@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Bounded, cancellable HTTP transport shared by the web tools.
-
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
@@ -18,7 +16,6 @@ const MAX_REDIRECTS: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkPolicy {
-    /// Direct, user-requested fetches can access local development servers.
     Any,
     /// Discovered sources must not reach local services or cloud metadata.
     PublicOnly,
@@ -78,8 +75,7 @@ fn public_address(ip: IpAddr) -> bool {
                 return public_address(IpAddr::V4(v4));
             }
             let segments = ip.segments();
-            // Conservatively allow global unicast, excluding documentation and
-            // special-purpose protocol assignments (including transition ranges).
+            // Allow global unicast, except documentation and special-purpose ranges.
             segments[0] & 0xe000 == 0x2000
                 && !(segments[0] == 0x2001 && (segments[1] < 0x0200 || segments[1] == 0x0db8))
                 && segments[0] != 0x2002
@@ -88,7 +84,6 @@ fn public_address(ip: IpAddr) -> bool {
     }
 }
 
-/// Resolve `url`'s host once and require every answer to be public.
 async fn public_addresses(url: &Url) -> Result<(&str, Vec<SocketAddr>), String> {
     let host = url.host_str().ok_or("URL is missing a host")?;
     let host = host.trim_matches(['[', ']']);
@@ -113,8 +108,6 @@ async fn public_addresses(url: &Url) -> Result<(&str, Vec<SocketAddr>), String> 
     Ok((host, addresses))
 }
 
-/// Whether `url` resolves only to public addresses, so a remote service may
-/// be asked to read it.
 pub async fn is_public(url: &Url) -> bool {
     public_addresses(url).await.is_ok()
 }
@@ -130,8 +123,7 @@ async fn client_for(url: &Url, policy: NetworkPolicy) -> Result<reqwest::Client,
             " (coding assistant)"
         ));
     if policy == NetworkPolicy::PublicOnly {
-        // Pin the connection to the validated answers. A second DNS lookup
-        // would reintroduce rebinding.
+        // Pin the validated addresses: a second DNS lookup would allow rebinding.
         let (host, addresses) = public_addresses(url).await?;
         builder = builder.no_proxy().resolve_to_addrs(host, &addresses);
     }
@@ -140,8 +132,7 @@ async fn client_for(url: &Url, policy: NetworkPolicy) -> Result<reqwest::Client,
         .map_err(|_| "Could not construct HTTP client".into())
 }
 
-/// Execute one logical request, with a single budget covering DNS, redirects,
-/// headers and streaming body reads. Credentials are never redirected.
+/// One timeout budget covers DNS, redirects, headers and body reads; credentials are never redirected.
 pub async fn request(
     method: Method,
     url: &str,
@@ -185,7 +176,7 @@ async fn request_inner(
             None => request,
         };
         let mut response = request.send().await.map_err(|error| {
-            // reqwest errors can contain complete URLs. Do not leak signed URLs.
+            // reqwest errors can contain signed URLs.
             format!("HTTP request failed: {}", error.without_url())
         })?;
         let status = response.status();

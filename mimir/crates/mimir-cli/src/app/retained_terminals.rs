@@ -11,7 +11,7 @@ use super::App;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Live runtime projection only: never populated from restored transcript metadata.
+/// Never built from saved transcripts.
 #[derive(Default)]
 pub(super) struct RetainedTerminals {
     session_id: String,

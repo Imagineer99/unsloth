@@ -13,7 +13,6 @@ use mimir_plugin_sdk::{
     raw::human_commands,
 };
 
-/// `/count <n>` adds to the `counter` service another plugin provides.
 struct Consumer {
     _command: human_commands::Registration,
 }

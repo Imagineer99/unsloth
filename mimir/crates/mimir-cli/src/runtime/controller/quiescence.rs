@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Idle retirement uses native admission owners, never presentation silence.
 use super::SessionController;
 use mimir_plugin::session_control::{Quiescence, SessionError};
 use std::sync::Arc;
@@ -65,8 +64,7 @@ impl SessionController {
             return Err(SessionError::Closed);
         }
         let epoch = self.eligibility_epoch();
-        // Follow cancellation's lock order: never acquire the child-owner mutex
-        // while holding lifecycle admission.
+        // Lock order: never acquire the child-owner mutex while holding lifecycle admission.
         let children = self.subagents();
         let lifecycle = self
             .lifecycle
@@ -101,8 +99,7 @@ impl SessionController {
         })
     }
 
-    /// Acquires the same exclusions used for native configuration. The closure
-    /// runs while every admission family is fenced, including composition uses.
+    /// The closure runs while every admission family is fenced, including composition uses.
     fn with_quiescence<T>(
         &self,
         action: impl FnOnce(
@@ -158,8 +155,7 @@ impl SessionController {
             }
             lifecycle.retire();
             composition.close_admission();
-            // Escaped tool/MCP/child handles cannot admit work after the native
-            // atomic boundary but before the cleanup task starts.
+            // Escaped tool/MCP/child handles must not admit work before the cleanup task starts.
             self.tool_runtime.close_admission();
             self.mcp.close_admission();
             children.close_admission();

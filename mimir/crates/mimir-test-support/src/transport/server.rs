@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Loopback HTTP/SSE and WebSocket recording/replay server.
-
 use std::{
     collections::HashMap,
     convert::Infallible,
@@ -67,7 +65,6 @@ pub struct RecordingServer {
     path: PathBuf,
 }
 
-/// Credential-free strict cassette server. It never opens an upstream connection.
 pub struct ReplayServer {
     server: Option<Server>,
     finish_completed: bool,
@@ -137,15 +134,9 @@ struct Tasks {
 }
 
 impl RecordingServer {
-    /// Start a loopback recorder forwarding to `upstream`.
-    ///
-    /// No cassette is written until [`RecordingServer::finish`] has stopped the
-    /// listener, awaited every response/socket task, and verified sanitization.
-    ///
     /// # Errors
     ///
-    /// Returns an error for an invalid upstream, normalization policy, HTTP client,
-    /// or loopback listener.
+    /// Returns an error for an invalid upstream, normalization policy, HTTP client, or loopback listener.
     pub async fn start(
         upstream: impl Into<String>,
         path: impl Into<PathBuf>,
@@ -189,22 +180,20 @@ impl RecordingServer {
         })
     }
 
-    /// Loopback base URL to place in a provider's `baseUrl`.
     #[must_use]
     pub fn endpoint(&self) -> String {
         self.server.endpoint()
     }
 
-    /// Stop admission, await all work, scrub, validate, and atomically write the candidate.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when admitted work fails to settle or sanitize, or when
-    /// the candidate cannot be serialized and atomically written.
+    /// Stops admission, awaits all work, scrubs, validates, and atomically writes the candidate.
     ///
     /// # Panics
     ///
     /// Panics only if an internal mutex was previously poisoned by a panic.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when admitted work fails to settle or sanitize, or when the candidate cannot be serialized and atomically written.
     pub async fn finish(self) -> Result<()> {
         let state = self.server.stop().await?;
         let Mode::Record {
@@ -248,12 +237,9 @@ impl RecordingServer {
 }
 
 impl ReplayServer {
-    /// Start strict, read-only replay from `path` with no upstream fallback.
-    ///
     /// # Errors
     ///
-    /// Returns an error when the cassette cannot be read, decoded, validated, or
-    /// served from a loopback listener.
+    /// Returns an error when the cassette cannot be read, decoded, validated, or served from a loopback listener.
     pub async fn start(path: impl AsRef<Path>, options: TransportOptions) -> Result<Self> {
         let bytes = tokio::fs::read(path.as_ref())
             .await
@@ -323,8 +309,6 @@ impl ReplayServer {
         })
     }
 
-    /// Loopback base URL to place in a provider's `baseUrl`.
-    ///
     /// # Panics
     ///
     /// Panics only if called during finalization, which requires exclusive ownership.
@@ -336,24 +320,22 @@ impl ReplayServer {
             .endpoint()
     }
 
-    /// Stop admission, await upgraded sockets, and fail on mismatch, early drop, or unused tape.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for a mismatch, early drop, task failure, extra request,
-    /// or unconsumed interaction.
+    /// Stops admission and fails on mismatch, early drop, or unused tape.
     ///
     /// # Panics
     ///
     /// Panics only if an internal mutex was previously poisoned by a panic.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a mismatch, early drop, task failure, extra request, or unconsumed interaction.
     pub async fn finish(mut self) -> Result<()> {
         let server = self
             .server
             .take()
             .expect("replay server exists before finish");
         let result = server.stop().await;
-        // Cancellation must leave the drop guard armed; a terminal error must
-        // disarm it before propagation to avoid a secondary panic.
+        // Cancellation must leave the drop guard armed; a terminal error must disarm it to avoid a second panic.
         self.finish_completed = true;
         let state = result?;
         let mut failures = state
@@ -451,8 +433,7 @@ impl Server {
                                         }
                                         () = wait_for_shutdown(&mut connection_shutdown) => {
                                             connection.as_mut().graceful_shutdown();
-                                            // A client that stopped reading after its terminal
-                                            // event is the same close as above, seen first here.
+                                            // A client that stopped reading after its terminal event is not an error.
                                             if let Err(error) = connection.await
                                                 && !error.is_incomplete_message()
                                             {
@@ -496,8 +477,7 @@ impl Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        // A dropped/cancelled finish cannot await, but must not detach the listener
-        // or leave an Arc cycle of tasks owning the state that owns their handles.
+        // A dropped finish cannot await, but must not detach the listener or leave an Arc cycle.
         let _ = self.shutdown.send(true);
         self.listener.abort();
         drop(self.state.tasks.close());
@@ -821,14 +801,10 @@ impl State {
                 match next {
                     Ok(bytes) => {
                         chunks.push(bytes.to_vec());
-                        // A provider may continue after a terminal SSE event,
-                        // before HTTP EOF. Bind the first complete response ID
-                        // before forwarding it; stop probing once it is known.
+                        // A provider may continue after a terminal SSE event, so bind the response ID before forwarding it.
                         if !response_identity_bound {
                             let decoded = if sse {
                                 identity_event.extend_from_slice(&bytes);
-                                // Retain only an incomplete event when this
-                                // provider emits no response identity.
                                 let end = identity_event
                                     .windows(2)
                                     .rposition(|pair| pair == b"\n\n")
@@ -944,9 +920,7 @@ impl State {
         let identity = format!("{}#{}", interaction.lane, interaction.sequence);
         let outcome = interaction.response.outcome;
         if outcome == Outcome::Complete && encoded.iter().all(Vec::is_empty) {
-            // Recorded-empty bodies (for example a HEAD reachability probe)
-            // have nothing to stream; hyper never reads such bodies, so a
-            // channel body would falsely report a dropped response.
+            // Hyper never reads recorded-empty bodies, so a channel body would falsely report a dropped response.
             return Ok(response_with(status, headers, full_body(Bytes::new())));
         }
         let (sender, receiver) = mpsc::channel::<std::result::Result<Bytes, BoxError>>(1);
@@ -1088,10 +1062,7 @@ impl State {
         for (index, event) in events.into_iter().enumerate() {
             match (event.direction, event.message) {
                 (Direction::Client, WsMessage::Disconnect(_)) => {
-                    // The client dropped the connection without a close
-                    // handshake. Whether the socket then reports EOF or a
-                    // reset depends on timing (unread bytes at close), not on
-                    // the client, so either ends the recorded conversation.
+                    // Whether the socket reports EOF or a reset depends on timing, so either ends the conversation.
                     match local.next().await {
                         None => {}
                         Some(Err(error)) => {
@@ -1159,8 +1130,7 @@ impl State {
             .expect("lane registry lock should not be poisoned");
         for id in ids {
             let key = format!("response:{id}");
-            // IDs can repeat on distinct sockets/providers. Preserve all aliases;
-            // an unqualified continuation must fail rather than choose a lane.
+            // IDs can repeat across sockets; an unqualified continuation must fail rather than choose a lane.
             lanes.values.entry(key).or_default().insert(lane.to_owned());
         }
         true
@@ -1294,11 +1264,7 @@ impl State {
             }
         }
         if matches.len() > 1 {
-            // Sequential sockets of one logical conversation can open with
-            // byte-identical requests after redaction (fresh per-connection wire
-            // IDs scrub to the same per-lane tokens). Bind deterministically to
-            // the earliest recorded interaction; consuming it makes the next
-            // identical opening bind the following lane uniquely.
+            // Redacted openings can be byte-identical; bind to the earliest recorded interaction.
             matches.sort_by_key(|(index, _)| *index);
         }
         let Some((index, trial)) = matches.into_iter().next() else {
@@ -1607,8 +1573,7 @@ impl Tasks {
 
     async fn settle(&self) -> Result<()> {
         let result = tokio::time::timeout(SETTLEMENT_TIMEOUT, async {
-            // Polling the set only holds the mutex synchronously, never while
-            // awaiting a task that may need it to admit a response/socket child.
+            // Never hold the mutex while awaiting a task that may need it to admit a child.
             while let Some(joined) = std::future::poll_fn(|cx| {
                 self.owned
                     .lock()
@@ -1644,8 +1609,7 @@ impl Tasks {
     }
 
     async fn abort_and_wait(&self) {
-        // Close admission before aborting: a sibling still being polled cannot
-        // escape cleanup by spawning another descendant. Keep joining after panic.
+        // Close admission before aborting, so a task still being polled cannot spawn a descendant.
         let mut owned = self.close();
         owned.abort_all();
         while owned.join_next().await.is_some() {}
@@ -1757,7 +1721,6 @@ fn replay_chunks(chunks: Vec<Vec<u8>>, encoding: Option<&str>) -> Result<Vec<Vec
     if encoding.is_none() || encoding == Some("identity") {
         return Ok(chunks);
     }
-    // Independent compressed frames remain incrementally decodable and preserve replay progress.
     chunks
         .into_iter()
         .map(|chunk| super::cassette::encode_body(&chunk, encoding))
@@ -2124,8 +2087,6 @@ mod tests {
         drop(finish);
         tokio::time::timeout(Duration::from_secs(2), async {
             assert!(settled.await.is_err());
-            // Observe actual destruction, not just the request to abort. Both
-            // the listener and its descendants hold the transport state alive.
             while weak.upgrade().is_some() {
                 tokio::task::yield_now().await;
             }

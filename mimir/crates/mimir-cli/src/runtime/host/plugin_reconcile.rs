@@ -2,9 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Plugins as one extension kind of the shared reconciler, for one composition
-//! root (the process runtime root or a session root).
-
 use std::sync::Arc;
 
 use mimir_plugin::{FoundationHost, GuestComponent, PluginStatusSink};
@@ -18,8 +15,7 @@ use super::{PluginSelectionPlan, RuntimeHost, SessionFrontend};
 
 pub(crate) type PluginSnapshot = ExtensionSnapshot<SelectedPlugin>;
 
-/// Loader entries joined to the caller's fresh selection. Selection diagnostics
-/// also cover invalid packages without a loader entry.
+/// Selection diagnostics also cover invalid packages without a loader entry.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PluginLoaderSnapshot {
     pub(crate) entries: Vec<PluginSnapshot>,
@@ -27,7 +23,6 @@ pub(crate) struct PluginLoaderSnapshot {
     pub(crate) selected_frontend: Option<String>,
 }
 
-/// A selected process frontend is a single invocation, not a reload target.
 /// Retaining this exact component never grants authority to a replacement mount.
 pub(super) struct FrontendLaunch {
     id: String,
@@ -131,7 +126,6 @@ impl ExtensionKind for PluginKind<'_> {
 #[derive(Default)]
 pub(super) struct PluginLoader {
     reconciler: Reconciler<SelectedPlugin>,
-    /// Receives the carrier failures and restarts of every plugin this root mounts.
     status: Option<PluginStatusSink>,
     launch: Option<FrontendLaunch>,
 }
@@ -167,8 +161,7 @@ impl PluginLoader {
         }
     }
 
-    /// Short Context queries only: no reconciliation, filesystem reads,
-    /// execution lease or guest calls.
+    /// Short Context queries only: no reconciliation, filesystem reads, execution lease or guest calls.
     pub(super) async fn snapshot(&self, selection: &PluginSelectionPlan) -> PluginLoaderSnapshot {
         PluginLoaderSnapshot {
             entries: self
@@ -218,9 +211,7 @@ impl PluginLoader {
                 .applied()
                 .find(|item| item.package.id == launch.id)
         {
-            // The one-use stdio activation is not a maintenance target, even
-            // when its package is removed or disabled. Inspection still joins
-            // the fresh selection so it can show the unapplied difference.
+            // The one-use stdio activation is not a maintenance target, even when its package is removed or disabled.
             desired.items.retain(|item| item.package.id != launch.id);
             desired.items.push(applied.clone());
         }

@@ -152,9 +152,7 @@ pub(crate) fn tui_commands() -> Vec<NativeCommand> {
             |_| Ok(TuiCommand::Sessions),
         ),
         (
-            // Background children keep the parent request open; their runs must stay
-            // inspectable, steerable and stoppable. The dialog gates its own idle-only
-            // catalog and settings changes.
+            // Background children keep the parent request open, so their runs must stay reachable while busy.
             CommandDescriptor::new("agents", "Manage subagents", CommandArgument::None, 2)
                 .availability(CommandAvailability::Any),
             |_| Ok(TuiCommand::Agents),
@@ -224,7 +222,6 @@ pub(crate) fn tui_commands() -> Vec<NativeCommand> {
             |tail| Ok(TuiCommand::Effort((!tail.is_empty()).then_some(tail))),
         ),
         (
-            // A read-only listing, most useful while a turn is running them.
             CommandDescriptor::new(
                 "ps",
                 "Show running terminals and recent output",
@@ -319,8 +316,7 @@ pub struct CommandPalette {
     busy: bool,
     pub filter: TextEditor,
     pub selected: usize,
-    /// The highlighted command while availability withdraws it. No row is highlighted until
-    /// the user moves or edits, so Enter cannot run a command they never chose.
+    /// No row is highlighted while this is set, so Enter cannot run a command the user never chose.
     withdrawn: Option<CommandGeneration>,
     top: ListTop<String>,
 }
@@ -350,9 +346,7 @@ impl CommandPalette {
         }
     }
 
-    /// Keeps the highlighted command, not its row: rows shift when availability
-    /// changes, and Enter must activate what was shown. A command withdrawn while
-    /// busy leaves no row highlighted and is highlighted again when it returns.
+    /// Keeps the highlighted command, not its row: Enter must activate what was shown.
     pub fn set_busy(&mut self, busy: bool) -> bool {
         if self.busy == busy {
             return false;
@@ -426,7 +420,6 @@ impl CommandPalette {
         self.filtered_commands().get(self.selected).cloned()
     }
 
-    /// The row to highlight in a list of `count` filtered commands.
     pub fn highlighted_row(&self, count: usize) -> Option<usize> {
         (self.withdrawn.is_none() && count > 0).then_some(self.selected)
     }
@@ -449,7 +442,6 @@ impl CommandPalette {
         self.selected = clamp_choice_index(self.selected, self.filtered_commands().len());
     }
 
-    /// Moves by a page without wrapping.
     pub fn move_selection(&mut self, delta: isize) {
         self.withdrawn = None;
         let len = self.filtered_commands().len();
@@ -465,7 +457,6 @@ impl CommandPalette {
         };
     }
 
-    /// First visible row of a `rows`-high list over `filtered` that keeps the highlight in view.
     pub fn list_start(&self, filtered: &[CommandItem], rows: usize) -> usize {
         self.top.start(
             filtered.iter().map(|command| &command.name),
@@ -483,7 +474,7 @@ impl CommandPalette {
         );
     }
 
-    /// Commands available before any query, which sizes the dialog so typing never resizes it.
+    /// Counts commands before any query, so typing never resizes the dialog.
     pub fn available_count(&self) -> usize {
         filtered_commands(&self.snapshot, "", self.busy).len()
     }

@@ -9,29 +9,24 @@ use super::{
     SurfaceKind, TabStyle, Tone, TuiInput, UnicodeWidthStr, ViewExtent,
 };
 
-/// Shared drawing and input geometry, prepared once for the current viewport.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct PreparedContent {
     pub rows: Vec<PreparedRow>,
     pub cursor: Option<SceneRect>,
     /// Cells of each selected `filled` tab, drawn with the highlight background.
     pub selections: Vec<SceneRect>,
-    /// Beside the focused row or tab strip; while focus is elsewhere, beside
-    /// the last focused one, or the first row focus can reach.
+    /// Beside the focused row or tab strip; without focus, the last focused one or the first focusable row.
     pub marker: Option<FocusMarker>,
-    /// Scroll thumb in the right padding while the body overflows.
     pub scroll_thumb: Option<SceneRect>,
     pub(super) hits: Vec<Hit>,
     pub(super) targets: Vec<(InputHandlerId, Option<String>)>,
     body: SceneRect,
     body_height: usize,
-    /// The body row that reveals each focusable row handler or control.
     body_targets: Vec<(SurfaceFocus, usize)>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FocusMarker {
-    /// One cell left of the marked row.
     pub area: SceneRect,
     /// Input focus is on the row, not merely remembered there.
     pub focused: bool,
@@ -52,20 +47,15 @@ pub struct TabPosition {
     pub width: u16,
 }
 
-/// One row of tabs, laid out for plugin scenes and native views alike.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct TabStrip {
     pub spans: Vec<SceneSpan>,
-    /// The visible tabs, left to right.
     pub tabs: Vec<TabPosition>,
     /// Columns `(start, width)` of the selected tab when its style is filled.
     pub fill: Option<(u16, u16)>,
 }
 
-/// Lay out `labels` as padded tabs one column apart in `columns`, keeping the
-/// selected tab visible. When they overflow, the edge columns show `‹` and `›`
-/// for tabs hidden on either side. Only normal-tone label spans are restyled:
-/// muted when unselected, bold when selected, and accent too for `plain` tabs.
+/// Keeps the selected tab visible; edge columns show `‹` and `›` for tabs hidden on either side.
 #[must_use]
 pub fn tab_strip(
     labels: &[Vec<SceneSpan>],
@@ -162,7 +152,6 @@ pub fn tab_strip(
     strip
 }
 
-/// Padded tab widths one column apart, keeping the selected tab visible.
 fn tab_positions(widths: &[u16], available: u16, selected: usize) -> Vec<TabPosition> {
     if widths.is_empty() || available == 0 {
         return Vec::new();
@@ -199,7 +188,6 @@ fn tab_positions(widths: &[u16], available: u16, selected: usize) -> Vec<TabPosi
         .collect()
 }
 
-/// Allocate fixed header/footer rows around a scrollable body.
 #[must_use]
 pub fn split_viewport(area: SceneRect, header: u16, footer: u16) -> [SceneRect; 3] {
     let header = header.min(area.height);
@@ -335,7 +323,6 @@ fn width(spans: &[SceneSpan]) -> usize {
     spans.iter().map(|span| span.text.width()).sum()
 }
 
-/// Fits `spans` into `limit` columns and ends text that does not fit in "…".
 fn clip(spans: &[SceneSpan], limit: usize) -> Vec<SceneSpan> {
     let (kept, cut) = truncate(spans, limit);
     if !cut || limit == 0 {
@@ -356,8 +343,7 @@ fn clip(spans: &[SceneSpan], limit: usize) -> Vec<SceneSpan> {
     kept
 }
 
-/// Keeps the leading graphemes that fit `limit` columns and reports whether
-/// anything but whitespace was cut.
+/// The flag reports whether anything but whitespace was cut.
 fn truncate(spans: &[SceneSpan], limit: usize) -> (Vec<SceneSpan>, bool) {
     use unicode_segmentation::UnicodeSegmentation as _;
     let mut remaining = limit;
@@ -383,7 +369,6 @@ fn truncate(spans: &[SceneSpan], limit: usize) -> (Vec<SceneSpan>, bool) {
     (kept, cut)
 }
 
-/// Columns between table cells.
 const TABLE_GAP: usize = 2;
 
 fn prepare_rows(
@@ -443,7 +428,6 @@ fn prepare_rows(
     rows
 }
 
-/// A row's spans, all muted while its callback is disabled.
 fn row_spans(
     spans: &[SceneSpan],
     callback: Option<InputHandlerId>,
@@ -491,8 +475,7 @@ fn table_rows(table: &SceneTable, columns: u16, callbacks: &[SceneCallback]) -> 
         .collect()
 }
 
-/// Fixed columns take their width first; fit columns want their widest cell,
-/// the widest giving way first when they overflow; fill columns share the rest.
+/// Fixed columns take width first, then fit columns (widest shrinks first); fill columns share the rest.
 fn column_widths(table: &SceneTable, columns: u16) -> Vec<usize> {
     let count = table.columns.len();
     let mut available = usize::from(columns).saturating_sub(TABLE_GAP * count.saturating_sub(1));
@@ -611,12 +594,7 @@ fn paragraph_rows(spans: &[SceneSpan], columns: u16) -> Vec<Row> {
     rows
 }
 
-/// Measurement and rendering share grapheme boundaries and wrap decisions.
-/// Rows wrap at whitespace, which a wrap drops; indentation after a newline
-/// stays. A word wider than the row breaks between graphemes, and no-break
-/// spaces join words. A cluster crossing a style boundary takes the style of
-/// its first scalar. The measuring caller need not allocate rows or individual
-/// grapheme strings.
+/// Rows wrap at whitespace, which is dropped; a cluster across styles takes its first scalar's style.
 pub(super) fn layout_paragraph(
     spans: &[SceneSpan],
     columns: u16,
@@ -664,7 +642,6 @@ pub(super) fn layout_paragraph(
     wrap.row + 1
 }
 
-/// Places the words of one paragraph for [`layout_paragraph`].
 struct Wrap<'t, F> {
     columns: usize,
     row: usize,
@@ -686,7 +663,7 @@ impl<'t, F: FnMut(usize, &'t str, usize)> Wrap<'t, F> {
             .iter()
             .map(|(grapheme, _)| grapheme.width())
             .sum();
-        // A word wider than any row starts where it is instead.
+        // A word wider than any row starts where it is.
         if self.occupied > 0 && self.occupied + spaces + word > self.columns && word <= self.columns
         {
             self.row += 1;
@@ -694,7 +671,6 @@ impl<'t, F: FnMut(usize, &'t str, usize)> Wrap<'t, F> {
             self.spaces.clear();
         }
         for (grapheme, span) in self.spaces.drain(..) {
-            // Whitespace alone never opens a row.
             if self.occupied + grapheme.width() <= self.columns {
                 (self.emit)(self.row, grapheme, span);
                 self.occupied += grapheme.width();
@@ -886,7 +862,6 @@ impl BrokerState {
 }
 
 impl FocusTarget {
-    /// The handler row or control this target focuses inside `surface`.
     fn within(&self, surface: &PreparedSurface) -> Option<SurfaceFocus> {
         match self {
             Self::Surface {
@@ -1008,9 +983,7 @@ fn prepare(
     content
 }
 
-/// What the focus marker stands beside: focus on a row or tab strip (text
-/// fields show their cursor instead). Unfocused, it stays where focus was, or
-/// marks the first row focus can reach.
+/// Text fields are not marked because they show their cursor.
 fn marked_target(
     scene: &SceneSnapshot,
     rows: [&[Row]; 3],
@@ -1039,7 +1012,6 @@ fn marked_target(
     }
 }
 
-/// A thumb in the first right padding column, proportional to the visible body.
 fn scroll_thumb(
     surface: &PreparedSurface,
     area: SceneRect,
@@ -1100,7 +1072,6 @@ impl PreparedContent {
         }
     }
 
-    /// Places the marker at column `x` of the first placed row that `marked` addresses.
     fn mark(&mut self, marked: Option<SurfaceFocus>, x: u16, focused: bool) {
         self.marker = marked
             .and_then(|marked| self.hits.iter().find(|hit| hit.addresses(&marked)))
@@ -1143,8 +1114,7 @@ pub(super) enum ControlInput {
 }
 
 impl SurfaceState {
-    /// Starts a frame of `surface`: a new generation drops the drafts of text
-    /// fields it no longer has, and focus becomes the anchor.
+    /// A new generation drops the drafts of text fields it no longer has.
     fn sync(&mut self, surface: &PreparedSurface, focus: Option<&SurfaceFocus>) {
         self.refreshed = self.generation != Some(surface.generation);
         self.generation = Some(surface.generation);
@@ -1160,8 +1130,7 @@ impl SurfaceState {
         }
     }
 
-    /// Reveal the anchored row when it moves or the viewport changes; scrolling
-    /// alone leaves it where the reader put it.
+    /// Reveals the anchor only when it moves or the viewport changes, so scrolling is left alone.
     fn update_viewport(
         &mut self,
         area: SceneRect,
@@ -1179,7 +1148,6 @@ impl SurfaceState {
         self.scroll = self.scroll.min(body_rows.saturating_sub(body_height));
     }
 
-    /// Scroll just enough to show body row `index`.
     fn reveal(&mut self, index: usize, body_height: usize) {
         if index < self.scroll {
             self.scroll = index;

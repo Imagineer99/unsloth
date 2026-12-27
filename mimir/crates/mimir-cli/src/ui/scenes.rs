@@ -252,7 +252,6 @@ fn style_tone(style: Style) -> Tone {
     }
 }
 
-/// Surfaces in drawing order: overlays last, above everything else.
 fn drawing_order(scene: &PreparedScene) -> impl Iterator<Item = &mimir_plugin::PreparedSurface> {
     let overlay = |surface: &&mimir_plugin::PreparedSurface| {
         matches!(surface.kind, SurfaceKind::Overlay { .. })
@@ -282,7 +281,6 @@ pub(super) fn render(app: &App, scene: &PreparedScene, origin: Rect, buffer: &mu
     }
 }
 
-/// Clickable links on screen once `scene` is drawn over `links` from below it.
 pub(super) fn visible_links(
     scene: &PreparedScene,
     origin: Rect,
@@ -299,7 +297,6 @@ pub(super) fn visible_links(
     links
 }
 
-/// The cells of each linked span on a surface's visible rows.
 fn surface_links(surface: &mimir_plugin::PreparedSurface, origin: Rect) -> Vec<LinkArea> {
     let mut links = Vec::new();
     for row in &surface.content.rows {
@@ -338,8 +335,6 @@ fn render_surface(surface: &mimir_plugin::PreparedSurface, origin: Rect, buffer:
         return;
     }
     Clear.render(area, buffer);
-    // Only overlays stand apart on their own background; everything else sits
-    // on the application's.
     let overlay = matches!(surface.kind, SurfaceKind::Overlay { .. });
     let background = if overlay {
         theme::modal_bg()
@@ -355,7 +350,6 @@ fn render_surface(surface: &mimir_plugin::PreparedSurface, origin: Rect, buffer:
     }
     let content = absolute_rect(surface.content_area(), origin);
     if matches!(surface.kind, SurfaceKind::Panel { .. }) && content.x > area.x {
-        // A side panel is set apart from the transcript by a rule in its padding.
         for y in area.y..area.bottom() {
             buffer[(area.x, y)]
                 .set_symbol("│")
@@ -416,8 +410,6 @@ fn render_surface(surface: &mimir_plugin::PreparedSurface, origin: Rect, buffer:
     }
 }
 
-/// Use the transcript renderer for scene layout, retaining every native style
-/// and link.
 pub(crate) fn markdown_rows(source: &str, columns: u16) -> Vec<Vec<SceneSpan>> {
     if columns == 0 {
         return Vec::new();
@@ -433,7 +425,7 @@ pub(crate) fn markdown_rows(source: &str, columns: u16) -> Vec<Vec<SceneSpan>> {
                 if span.content.is_empty() {
                     continue;
                 }
-                // A link covers whole spans or starts and ends inside one.
+                // A link may start or end inside a span.
                 let mut cuts = vec![range.start, range.end];
                 for link in &linked.annotations {
                     for cut in [link.range.start, link.range.end] {

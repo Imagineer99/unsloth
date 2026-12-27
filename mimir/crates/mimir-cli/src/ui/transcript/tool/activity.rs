@@ -118,8 +118,7 @@ fn read_activity(tool: &ToolCall) -> ToolActivity {
         };
     }
 
-    // Non-filesystem reads (skills, history, plugin subjects) keep the owner's
-    // semantic title rather than interpreting a resource path as a source file.
+    // Non-filesystem reads keep the owner's title, not a source file path.
     if tool.input.file_paths.is_empty() && tool.presentation.locations.is_empty() {
         return ToolActivity::ReadSubject {
             title: tool

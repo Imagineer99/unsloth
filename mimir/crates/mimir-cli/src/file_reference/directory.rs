@@ -65,8 +65,7 @@ pub(super) fn directory_snapshot(root: &Path, query: &str) -> Option<FileReferen
     })
 }
 
-/// Only an empty query or a trailing `/` browses a directory; any other query,
-/// including one containing `/`, fuzzy-matches recursively.
+/// Other queries containing `/` fuzzy-match recursively.
 pub(super) fn is_directory_query(query: &str) -> bool {
     query.is_empty() || query.ends_with('/')
 }

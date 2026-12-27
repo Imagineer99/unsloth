@@ -628,7 +628,6 @@ async fn boundary_source_does_not_claim_after_cancellation() {
                     assert_eq!(output.stop_reason, StopReason::Cancelled);
                     break;
                 }
-                // Hard cancellation can interrupt tool admission before a settled output exists.
                 SessionEvent::Run(RunEvent::Error { message: error, .. }) => {
                     assert!(hard_cancel);
                     assert_eq!(error, MimirError::Cancelled.to_string());

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Model host interface.
-
 use super::{GuestStore, Ordering, Resource, agent_types, host_model_runtime};
 
 use super::bindings::mimir::model_configuration::model_configuration as configuration;

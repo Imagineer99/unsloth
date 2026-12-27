@@ -279,7 +279,6 @@ fn write_decision(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), Stri
 }
 
 fn remove_private_tree(path: &Path) -> std::io::Result<()> {
-    // Recovery restores the predecessor before cleanup can change private attributes.
     #[cfg(windows)]
     fn clear_readonly(path: &Path) -> std::io::Result<()> {
         let metadata = fs::symlink_metadata(path)?;

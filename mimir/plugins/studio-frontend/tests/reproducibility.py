@@ -29,8 +29,6 @@ def main() -> None:
     cargo_home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
     anchor = out / "alias-anchor"
     anchor.mkdir()
-    # All path traversal directories exist; no cache symlink or shared prior
-    # build target is needed. This mirrors a launcher's studio/../worker path.
     lexical_home = anchor / os.path.relpath(cargo_home, anchor)
     report = {"workload_id": workload, "toolchain": subprocess.check_output(
         ["rustc", "--version"], text=True).strip(), "builds": []}

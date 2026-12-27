@@ -46,7 +46,6 @@ impl SessionMcpServer {
             }
             let transport = match transport {
                 SessionMcpTransport::Stdio { command, args, env } => {
-                    // Relative commands resolve through PATH when the server starts.
                     if command.as_os_str().is_empty() || args.iter().any(|arg| arg.contains('\0')) {
                         return Err(format!("MCP server `{name}` has an invalid command"));
                     }

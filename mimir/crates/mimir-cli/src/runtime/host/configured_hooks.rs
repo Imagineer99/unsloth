@@ -2,10 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Configured command hooks as one extension kind. The trusted hook set is a
-//! single Component: its effect registers every process in catalog order (so
-//! the `PreToolUse` chain keeps its order) and its inverse awaits retirement of
-//! both listener families.
+//! Registers processes in catalog order so the `PreToolUse` chain keeps its order.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -29,8 +26,7 @@ use super::{
 
 const HOOKS_ID: &str = "configured-hooks";
 
-/// A definition accepted at the last completed installation. Disabled
-/// definitions are retained too; they contribute no process registrations.
+/// Disabled definitions are retained too; they contribute no process registrations.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AppliedConfiguredHook {
     pub(crate) path: PathBuf,
@@ -42,7 +38,6 @@ pub(crate) struct AppliedConfiguredHook {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ConfiguredHooksSnapshot {
     pub(crate) applied: Vec<AppliedConfiguredHook>,
-    /// Applied definitions are being withdrawn, not a completed current policy.
     pub(crate) retiring: bool,
 }
 
@@ -151,8 +146,7 @@ impl Component for HookSetComponent {
     }
 }
 
-/// Startup is permissive: valid hooks are installed even when another source
-/// is invalid. Returns the catalog warnings.
+/// Startup is permissive: valid hooks are installed even when another source is invalid.
 pub(super) async fn start(
     hooks: &mut ConfiguredHooks,
     context: &Context,
@@ -187,9 +181,6 @@ fn desired(catalog: &HookCatalog) -> Desired<HookSet> {
 
 impl SessionHost {
     /// Caller owns the session mutation boundary and child admission guard.
-    /// Unlike startup, an invalid source leaves the working hooks untouched.
-    /// A replacement that could not retire the old hooks is reported in the
-    /// returned diagnostics, with the old hooks still installed.
     pub(crate) async fn reload_configured_hooks(&mut self) -> Result<Vec<String>, String> {
         let store = ConfigStore::from_agent_dir(&self.session_config.agent_dir);
         let catalog = store.hook_catalog(
@@ -211,7 +202,6 @@ impl SessionHost {
         Ok(outcome.diagnostics)
     }
 
-    /// No execution lease or guest/process work is required for inspection.
     pub(crate) async fn configured_hooks_snapshot(&self) -> ConfiguredHooksSnapshot {
         let live = self
             .configured_hooks

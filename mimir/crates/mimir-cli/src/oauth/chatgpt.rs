@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! ChatGPT OAuth helpers.
-
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use mimir_provider::registry::ProviderCredential;
 use rand::RngCore;
@@ -38,43 +36,29 @@ const JWT_CLAIM_PATH: &str = "https://api.openai.com/auth";
 const ORIGINATOR: &str = "mimir";
 const RANDOM_BYTES: usize = 32;
 
-/// Browser OAuth authorization request data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthorizationFlow {
-    /// PKCE code verifier used for token exchange.
     pub verifier: String,
-    /// CSRF state parameter expected in the callback.
     pub state: String,
-    /// URL the user should open in a browser.
     pub url: String,
 }
 
-/// Parsed authorization callback or pasted code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthorizationInput {
-    /// Authorization code.
     pub code: Option<String>,
-    /// OAuth state, when provided by the callback URL.
     pub state: Option<String>,
 }
 
-/// Device-code login instructions shown to the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceCodeInfo {
-    /// User code to enter in the browser.
     pub user_code: String,
-    /// Verification URL to open.
     pub verification_uri: String,
-    /// Poll interval requested by the server.
     pub interval: Duration,
-    /// Device flow expiry duration.
     pub expires_in: Duration,
 }
 
-/// Active device-code login session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceCodeSession {
-    /// User-facing login instructions.
     pub info: DeviceCodeInfo,
     device: DeviceAuthInfo,
 }
@@ -113,7 +97,6 @@ struct TokenResponse {
     expires_in: u64,
 }
 
-/// Builds a `ChatGPT` OAuth browser authorization URL.
 #[must_use]
 pub fn create_authorization_flow() -> AuthorizationFlow {
     let verifier = random_base64_url(RANDOM_BYTES);
@@ -146,7 +129,6 @@ fn authorization_flow_for_parts(
     }
 }
 
-/// Parses a pasted authorization code or redirect URL.
 #[must_use]
 pub fn parse_authorization_input(input: &str) -> AuthorizationInput {
     let value = input.trim();
@@ -193,10 +175,6 @@ pub fn parse_authorization_input(input: &str) -> AuthorizationInput {
     }
 }
 
-/// Binds the local browser OAuth callback listener.
-///
-/// # Errors
-/// Returns an error when the callback address is already in use or cannot be used by Tokio.
 pub fn bind_browser_callback_listener() -> Result<TcpListener, String> {
     let listener = StdTcpListener::bind(CALLBACK_BIND_ADDR).map_err(|error| {
         format!("Failed to bind ChatGPT OAuth callback on {CALLBACK_BIND_ADDR}: {error}")
@@ -208,10 +186,7 @@ pub fn bind_browser_callback_listener() -> Result<TcpListener, String> {
         .map_err(|error| format!("Failed to create ChatGPT OAuth callback listener: {error}"))
 }
 
-/// Waits for one browser OAuth callback on an already-bound listener.
-///
-/// # Errors
-/// Returns an error when the callback is malformed, the wait times out, or login is cancelled.
+/// Accepts one callback only; fails on timeout or cancellation.
 pub async fn wait_for_browser_callback_on_listener(
     listener: TcpListener,
     timeout: Duration,
@@ -246,10 +221,6 @@ pub async fn wait_for_browser_callback_on_listener(
         }
     }
 }
-/// Validates browser OAuth callback or pasted input and returns the authorization code.
-///
-/// # Errors
-/// Returns an error when the input has no code or the callback state does not match.
 pub fn authorization_code_from_input(
     input: &str,
     expected_state: Option<&str>,
@@ -258,10 +229,7 @@ pub fn authorization_code_from_input(
     authorization_code_from_parsed_input(parsed, expected_state)
 }
 
-/// Validates parsed browser OAuth input and returns the authorization code.
-///
-/// # Errors
-/// Returns an error when the input has no code or the callback state does not match.
+/// The state is compared only when both the input and the caller provide one.
 pub fn authorization_code_from_parsed_input(
     input: AuthorizationInput,
     expected_state: Option<&str>,
@@ -277,10 +245,6 @@ pub fn authorization_code_from_parsed_input(
         .ok_or_else(|| "ChatGPT OAuth callback did not include an authorization code".to_string())
 }
 
-/// Exchanges a browser callback or pasted code unless login is cancelled.
-///
-/// # Errors
-/// Returns an error when input validation, token exchange, or cancellation fails.
 pub async fn exchange_browser_authorization_input_with_cancellation(
     client: &reqwest::Client,
     input: &str,
@@ -299,10 +263,6 @@ pub async fn exchange_browser_authorization_input_with_cancellation(
     .await
 }
 
-/// Exchanges a parsed browser callback unless login is cancelled.
-///
-/// # Errors
-/// Returns an error when input validation, token exchange, or cancellation fails.
 pub async fn exchange_browser_authorization_callback_with_cancellation(
     client: &reqwest::Client,
     input: AuthorizationInput,
@@ -335,10 +295,6 @@ fn parse_callback_request(request: &str) -> Result<AuthorizationInput, String> {
     Ok(parse_authorization_input(&url))
 }
 
-/// Refreshes a `ChatGPT` OAuth credential.
-///
-/// # Errors
-/// Returns an error when the token endpoint rejects the refresh token or returns malformed JSON.
 pub async fn refresh_token(
     client: &reqwest::Client,
     refresh_token: &str,
@@ -358,10 +314,6 @@ pub async fn refresh_token(
     read_token_response(response, "refresh").await
 }
 
-/// Exchanges a browser authorization code unless login is cancelled.
-///
-/// # Errors
-/// Returns an error when the token endpoint rejects the code, returns malformed JSON, or login is cancelled.
 pub async fn exchange_authorization_code_with_cancellation(
     client: &reqwest::Client,
     code: &str,
@@ -400,10 +352,6 @@ async fn await_with_login_cancellation<T>(
     }
 }
 
-/// Starts the device-code OAuth flow unless login is cancelled.
-///
-/// # Errors
-/// Returns an error when the endpoint fails, returns malformed JSON, or login is cancelled.
 pub async fn start_device_code_session_with_cancellation(
     client: &reqwest::Client,
     cancellation: &CancellationToken,
@@ -540,10 +488,6 @@ async fn poll_device_auth(
     }
 }
 
-/// Polls an active device-code login session unless login is cancelled.
-///
-/// # Errors
-/// Returns an error when polling fails, times out, token exchange fails, or login is cancelled.
 pub async fn poll_device_code_session_with_cancellation(
     client: &reqwest::Client,
     session: &DeviceCodeSession,

@@ -2,13 +2,9 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Provider stream and request-facing types.
-
 use crate::{error::ProviderFailure, message::ThinkingKind, usage::Usage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-// ─── Stop reasons ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -23,16 +19,12 @@ pub enum StopReason {
     Error,
 }
 
-// ─── Tool definition (sent to providers) ─────────────────────────────────────
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ToolDefinition {
     pub name: String,
     pub description: String,
     pub input_schema: Value,
 }
-
-// ─── Stream events ───────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum StreamEvent {
@@ -46,9 +38,7 @@ pub enum StreamEvent {
         block_type: String,
         /// For tool call blocks: the tool call ID.
         id: Option<String>,
-        /// For tool call blocks: the tool name.
         name: Option<String>,
-        /// Provider-specific metadata for this content block.
         provider_data: Value,
     },
     TextDelta {
@@ -83,7 +73,6 @@ pub enum StreamEvent {
 }
 
 impl StreamEvent {
-    /// Returns whether this event commits model output to conversation state.
     #[must_use]
     pub fn commits_output(&self) -> bool {
         match self {

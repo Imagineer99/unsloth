@@ -63,7 +63,6 @@ pub(in crate::ui::transcript) fn grouped_subagent_lines(
                 pending_headers.push(lines.len());
             }
             let mut line = header_line(&format!("  {branch} {marker} "), &title, width, style);
-            // Keep the tree separate so only the active diamond pulses.
             style_tree_prefix(&mut line, &format!("  {branch} "), style);
             lines.push(line);
         }
@@ -78,7 +77,6 @@ pub(in crate::ui::transcript) fn grouped_subagent_lines(
         let detail_start = lines.len();
         append_sections(&mut lines, &sections, prefix, width);
         if runs.len() > 1 && !last {
-            // The outer rail belongs to the assignment, not its muted details.
             let (_, _, style) = single_header(entry);
             for line in &mut lines[detail_start..] {
                 style_tree_prefix(line, "  │", style);
@@ -90,8 +88,7 @@ pub(in crate::ui::transcript) fn grouped_subagent_lines(
     segment
 }
 
-/// A native run animates where its owner shows it; a plugin's worker runs
-/// inside its own call, so its row animates while the call runs.
+/// A plugin's worker runs inside its own call, so its row animates while the call runs.
 fn inline_running(entry: AgentRun<'_>) -> bool {
     entry.run.status == SubagentRunStatus::Running
         && match entry.tool.input.subagent {
@@ -100,7 +97,6 @@ fn inline_running(entry: AgentRun<'_>) -> bool {
         }
 }
 
-/// "Subagent" for native runs; a plugin's row names its worker by its title.
 fn worker_label(tool: &ToolCall) -> &str {
     if tool.input.subagent.is_some() {
         "Subagent"

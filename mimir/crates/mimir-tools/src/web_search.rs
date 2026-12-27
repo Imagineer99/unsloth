@@ -2,9 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Web search through Parallel, which needs no key, or Exa or Firecrawl with
-//! their keys.
-
 mod providers;
 
 use std::collections::HashSet;
@@ -74,8 +71,7 @@ impl std::fmt::Display for WebSearchProvider {
     }
 }
 
-/// Clones share the provider, so the owner of the setting switches providers
-/// without changing the tool's definition or its catalog entry.
+/// Clones share the provider, so switching it keeps the tool definition.
 #[derive(Clone, Default)]
 pub struct WebSearchTool {
     provider: Arc<Mutex<WebSearchProvider>>,
@@ -94,7 +90,7 @@ impl WebSearchTool {
         *self.provider.lock()
     }
 
-    /// Later searches, including any already admitted, use `provider`.
+    /// Applies to later searches, including any already admitted.
     pub fn set_provider(&self, provider: WebSearchProvider) {
         *self.provider.lock() = provider;
     }
@@ -215,7 +211,6 @@ impl Tool for WebSearchTool {
     }
 }
 
-/// Keep valid, bounded results that fit the output budget.
 fn bound(
     provider: WebSearchProvider,
     results: Vec<SearchResult>,

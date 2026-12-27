@@ -281,8 +281,7 @@ pub(super) fn prompt_command_terminal_status(result: &Result<AgentOutput>) -> Pr
         Err(_) => PromptCommandStatus::Errored,
     }
 }
-/// Bind planning to the durable branch, including callers without TUI plan
-/// state, and keep implementation follow-ups tied to the accepted plan.
+/// Binds planning to the durable branch, even without TUI plan state, and follow-ups to the accepted plan.
 pub(super) async fn prepare_plan_input_for_run(
     agent: &Agent,
     input: RunInput,

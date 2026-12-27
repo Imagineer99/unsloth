@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Atomic admission and isolated removal of transient MCP owners.
-
 use super::{
     Arc, BTreeSet, CancellationToken, McpRuntime, Ordering, ServerState, SessionMcpServer, config,
     retire_all, write_lock,
@@ -54,7 +52,7 @@ impl McpRuntime {
                 .await
                 .is_err()
             {
-                // Never expose transport diagnostics (URL, headers or echoed peer data).
+                // Never expose transport diagnostics: URL, headers or peer data.
                 let settled = retire_all(staged.0.clone()).await;
                 staged.0.clear();
                 if settled && cancel.is_cancelled() {
@@ -101,8 +99,7 @@ impl McpRuntime {
                 .filter_map(|name| servers.remove(&name))
                 .collect()
         };
-        // Removal never reloads files or reconnects a different owner. A broken
-        // endpoint or a newly conflicting settings file cannot prevent release.
+        // Removal never reloads files or reconnects, so a broken endpoint cannot prevent release.
         if retire_all(removed).await {
             Ok(())
         } else {
@@ -111,7 +108,7 @@ impl McpRuntime {
     }
 }
 
-/// Cancellation of admission must also retire already initialized candidates.
+/// Cancelled admission must also retire servers already initialized.
 struct StagedServers(Vec<Arc<ServerState>>);
 
 impl Drop for StagedServers {

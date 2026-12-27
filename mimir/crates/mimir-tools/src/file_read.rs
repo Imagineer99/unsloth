@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! File read tool.
-
 use crate::{
     FileContextSource, FileReadEntry, FileReadProfile, PermissionLevel, Tool, ToolContext,
     ToolOutputProfile, ToolPresentation, ToolResult, ToolRetryPolicy,
@@ -18,19 +16,11 @@ use serde_json::Value;
 use std::fmt::Write as _;
 use std::path::Path;
 
-/// How the notice about files a read had no room for begins.
 pub const BUDGET_REACHED: &str = "Output budget reached:";
 
 pub struct ReadFileTool;
 
-/// The largest page one `read_file` call returns, scaled to the model's context
-/// window and inserted into [`ToolContext`] extensions by the agent.
-///
-/// Files of a few hundred lines come back whole: partial reads of such files were
-/// followed by ranged re-reads, and the number of turns, not observation size,
-/// drives session cost. The character cap is about a quarter of the window
-/// (about 8k tokens at 32k, 16k at 64k and above). Below 32k it is what fits
-/// beside the fixed prompt: files that fit in one read come back in one.
+/// Whole files of a few hundred lines avoid ranged re-reads, whose extra turns drive session cost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReadPage {
     lines: usize,
@@ -144,8 +134,7 @@ impl Tool for ReadFileTool {
             ));
         }
 
-        // Files are read after earlier calls of the batch finish, and no write
-        // lands between a read and its rows.
+        // Files are read after earlier calls of the batch finish, and no write lands between a read and its rows.
         let _files = file_access::read_files(ctx).await;
         let page = ctx
             .extensions

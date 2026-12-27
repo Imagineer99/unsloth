@@ -2,18 +2,14 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Helpers used by native tool owners to author their start semantics.
-
 pub use mimir_types::{
     ToolDisplayKind, ToolLocation, ToolPresentation, ToolPresentationOverride, ToolPreviewPolicy,
     ToolResultState, ToolRowGroup, ToolRowStyle,
 };
 use serde_json::Value;
 
-/// A native file operation explicitly declares where its input stores paths.
 #[must_use]
-/// The input's `path`, as the file tools resolve it, relative to
-/// `working_dir`; `None` outside it.
+/// The input's `path` relative to `working_dir`; `None` outside it.
 pub(crate) fn workspace_file(input: &Value, working_dir: &std::path::Path) -> Option<String> {
     let path = input.get("path")?.as_str()?;
     let resolved = crate::tool_primitives::fs::resolve_path(path, working_dir);

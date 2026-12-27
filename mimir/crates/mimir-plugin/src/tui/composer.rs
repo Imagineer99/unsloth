@@ -76,8 +76,7 @@ struct CompletionEntry {
 impl TuiBrokerService {
     pub fn sync_composer(&self, draft: ComposerDraft, structured: Vec<Range<usize>>) {
         if let Ok(mut state) = self.inner.composer.lock() {
-            // A guest edit can race the host's drain-and-apply pass. Preserve a
-            // newer optimistic draft until the host acknowledges that exact value.
+            // A guest edit can race the host's apply pass: keep the newer draft until the host acknowledges it.
             if !state.pending.is_empty() && state.draft.as_ref() != Some(&draft) {
                 return;
             }
@@ -92,10 +91,7 @@ impl TuiBrokerService {
         self.inner.composer.lock().ok()?.draft.clone()
     }
 
-    /// Applies one revision-checked UTF-8 composer edit.
-    ///
-    /// # Errors
-    /// Returns an error for unavailable, stale, invalid, or oversized drafts.
+    /// Applies one edit; errors if the draft is unavailable, stale, invalid, or oversized.
     pub fn edit_composer(&self, edit: ComposerEdit) -> Result<ComposerDraft, String> {
         let mut state = self
             .inner
@@ -164,10 +160,6 @@ impl TuiBrokerService {
         )
     }
 
-    /// Registers an owned composer shortcut.
-    ///
-    /// # Errors
-    /// Returns an error when generations cannot be reserved or the shortcut is invalid.
     pub fn register_shortcut(
         &self,
         owner: TuiOwner,
@@ -198,10 +190,6 @@ impl TuiBrokerService {
         })
     }
 
-    /// Registers an owned completion handler for one trigger.
-    ///
-    /// # Errors
-    /// Returns an error when the trigger or broker state is invalid.
     pub fn register_completion(
         &self,
         owner: TuiOwner,

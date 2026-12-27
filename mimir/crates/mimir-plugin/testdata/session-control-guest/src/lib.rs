@@ -44,11 +44,9 @@ enum Action {
     Drop {
         name: String,
     },
-    /// Awaited release of one attachment.
     Close {
         name: String,
     },
-    /// Authoritative native idle eligibility, including inter-poll admissions.
     Quiescence {
         name: String,
     },
@@ -70,7 +68,6 @@ enum Action {
         name: Option<String>,
         selection: api::EntrySelection,
     },
-    /// The first `count` view items.
     View {
         name: String,
         count: usize,
@@ -105,7 +102,7 @@ impl Plugin for Probe {
             description: "Exercise owned session controls".into(),
             aliases: Vec::new(),
             argument: human_commands::Argument::Optional("JSON action".into()),
-            // Session control must remain usable while a model request is in flight.
+            // Must remain usable while a model request is in flight.
             availability: human_commands::Availability::Any,
             order: 0,
         })?;
@@ -222,7 +219,6 @@ impl Commands for Probe {
             }
             Action::Close { name } => {
                 self.session(&name)?.close(context).await?;
-                // Closing again succeeds and later calls report closed.
                 self.session(&name)?.close(context).await?;
                 let after = match self.session(&name)?.state(context).await {
                     Err(api::SessionError::Closed) => "closed",
@@ -296,7 +292,6 @@ impl Commands for Probe {
                 json!({"notified": true})
             }
             Action::Notify { name: None, notice } => {
-                // Report the typed kind so hosts can assert it crossed the boundary.
                 match mimir_plugin_sdk::notify_current(context, &notice) {
                     Ok(notified) => json!({"notified": notified}),
                     Err(api::SessionError::Invalid(message)) => {

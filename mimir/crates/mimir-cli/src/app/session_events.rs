@@ -28,10 +28,7 @@ impl App {
         self.sync_user_requests();
     }
 
-    /// Shows the session's pending requests from its request list, in its
-    /// order, naming the subagent behind each child request. Children announce
-    /// no events to this view, so the list is read again on every scheduled
-    /// refresh.
+    /// Children announce no events to this view, so every scheduled refresh must read the list again.
     pub(super) fn sync_user_requests(&mut self) {
         use mimir_tools::SessionAgent;
         let Some(state) = self.session.runtime_state.as_ref() else {
@@ -52,7 +49,6 @@ impl App {
         }
     }
 
-    /// Names an agent of this session for the person.
     pub(super) fn agent_label(&self, agent: &mimir_tools::SessionAgent) -> String {
         let mimir_tools::SessionAgent::Child { handle, attempt } = agent else {
             return "main agent".into();
@@ -239,8 +235,7 @@ impl App {
         }
     }
 
-    /// History owns covered transcript content; exact retained request receipts
-    /// own control settlement. Never replay a shell result or compression projection.
+    /// Never replay a shell result or compression projection.
     pub(super) fn reconcile_delivery_checkpoint(
         &mut self,
         cut: &crate::runtime::controller::delivery::DeliveryCheckpoint,

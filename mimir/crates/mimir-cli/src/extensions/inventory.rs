@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Project source definitions and optional owner observations into final rows.
 use std::path::{Path, PathBuf};
 
 use super::{
@@ -123,8 +122,7 @@ impl ExtensionInventory {
         for warning in policy.warnings {
             self.diagnostic(ExtensionTab::Skills, warning);
         }
-        // Untrusted project definitions remain inspectable, but only discovery
-        // without the project determines the executable winners in that case.
+        // For untrusted projects, only discovery without the project determines the executable winners.
         let catalog = mimir_tools::skills::discovery::discover_catalog(Some(cwd));
         let effective = (!trusted).then(|| mimir_tools::skills::discovery::discover_catalog(None));
         for (skill, selected) in catalog.definitions() {
@@ -281,7 +279,6 @@ impl ExtensionInventory {
     }
 }
 
-/// Splits a diagnostic into its first clause, used as the row title, and the rest.
 fn first_clause(message: &str) -> (&str, &str) {
     [": ", "; ", ". "]
         .into_iter()

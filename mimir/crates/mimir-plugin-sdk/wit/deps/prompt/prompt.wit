@@ -8,12 +8,9 @@ interface skill-handlers {
     resource lazy-skill { constructor(); }
 }
 
-/// Host-owned registry for attributed prompt sections and lazy skills.
 interface prompt-context {
     enum section-stability { stable, request-local }
-    /// An unlisted skill is left out of the model's skill list but stays
-    /// readable by its exact name and selectable by people, so other skills
-    /// can route to it.
+    /// An unlisted skill is hidden from the model's list but stays readable by its exact name.
     enum skill-listing { listed, unlisted }
     /// Retain the resource to keep its contribution. Drop withdraws it.
     resource section {
@@ -26,7 +23,6 @@ interface prompt-context {
     add-skill: func(name: string, description: string, order: s32, listing: skill-listing) -> result<skill, string>;
 }
 
-/// Optional lazy-skill callback exported by one Activation.
 interface lazy-skill-handler {
     use mimir:plugin-core/plugin-runtime@3.0.0.{call-context};
     use skill-handlers.{lazy-skill};

@@ -158,7 +158,7 @@ pub(super) fn render(table: &Table, width: u16) -> Vec<LinkedLine> {
             )
         })
         .collect::<Vec<_>>();
-    // Once a row wraps, rule every row boundary so wrapped lines do not read as the next row.
+    // Rules stop wrapped lines reading as new rows
     let rule_rows = rows.iter().any(|row| row.len() > 1);
     for (index, row) in rows.into_iter().enumerate() {
         if rule_rows && index > 0 {

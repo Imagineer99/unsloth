@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Live-recorded real filesystem tool workflows, replayed through persisted agent sessions.
-
 use std::{collections::HashSet, path::Path, sync::Arc};
 
 use mimir_agent::{Agent, AgentOutput, RunInput};

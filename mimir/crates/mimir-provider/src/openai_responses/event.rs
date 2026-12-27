@@ -51,13 +51,11 @@ enum TerminalEvent {
     Incomplete,
 }
 
-/// Events produced by one synchronous Responses wire-event transition.
 pub(crate) struct ParsedResponseEvent {
     pub(crate) events: Vec<StreamEvent>,
     pub(crate) terminal: bool,
 }
 
-/// Exhaustive mapping from Responses wire event names to cohesive parser families.
 fn wire_event_name(name: Option<&str>) -> WireEventName {
     match name {
         Some("response.created") => WireEventName::Created,

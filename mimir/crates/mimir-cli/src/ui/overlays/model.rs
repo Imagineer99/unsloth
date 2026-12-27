@@ -32,8 +32,7 @@ const PROVIDER_PANE_MIN: u16 = 24;
 const PROVIDER_PANE_MAX: u16 = 32;
 const MODEL_PANE_MIN: u16 = 40;
 
-/// The frame without footer hints. Its band width, which decides what F3 adds, never depends
-/// on the hints.
+/// Band width decides what F3 adds and must not depend on the footer hints.
 fn base_frame(model: &ModelOverlay) -> FamilyFrame {
     let title = match &model.phase {
         ModelPhase::Setup(login) if login.editing.is_some() => {
@@ -69,7 +68,6 @@ fn model_frame(model: &ModelOverlay, area: Rect) -> FamilyFrame {
     frame
 }
 
-/// Whether F3 would show anything the browsing view cannot already show in full.
 pub(crate) fn model_details_available(model: &ModelOverlay, area: Rect) -> bool {
     matches!(model.phase, ModelPhase::Browse)
         && family_layout(&base_frame(model), area).is_some_and(|layout| {
@@ -77,7 +75,6 @@ pub(crate) fn model_details_available(model: &ModelOverlay, area: Rect) -> bool 
         })
 }
 
-/// Rows the open list shows in `area`, or the details view when it is open, for paging.
 pub(super) fn page_rows(model: &ModelOverlay, area: Rect) -> usize {
     let heading = u16::from(model.details.is_none());
     family_layout(&model_frame(model, area), area).map_or(0, |layout| {
@@ -154,7 +151,6 @@ fn inventory_rows(model: &ModelOverlay) -> u16 {
         .clamp(MODEL_MIN_BODY_ROWS, MODEL_MAX_BODY_ROWS)
 }
 
-/// Both lists show side by side once the model pane keeps its minimum beside the provider pane.
 fn has_two_panes(body_width: u16) -> bool {
     body_width >= provider_pane_width(body_width) + 2 + MODEL_PANE_MIN
 }
@@ -292,7 +288,6 @@ fn render_two_panes(
     );
 }
 
-/// Below the two-pane breakpoint only the focused list renders; the heading names the provider.
 fn render_single_pane(
     model: &ModelOverlay,
     rows: &[ProviderRow<'_>],
@@ -361,7 +356,6 @@ fn render_provider_list(
     let lines = rows
         .iter()
         .map(|row| {
-            // Spell the status out whenever it fits beside the full name.
             let right = row.status.map_or_else(Vec::new, |status| {
                 let wide = status_badge(status, false);
                 let needed = usize::from(row.name.cell_width())

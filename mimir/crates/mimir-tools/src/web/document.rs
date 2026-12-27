@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! One content extraction policy for fetched HTML pages.
-
 use scraper::{ElementRef, Html, Node, Selector};
 
 use crate::ToolContext;
@@ -16,7 +14,6 @@ pub(crate) struct Document {
     pub warnings: Vec<String>,
 }
 
-/// Why a page yielded no document.
 pub(crate) enum Unextracted {
     /// Only a browser or a person gets past it: an access challenge or a
     /// script-rendered shell. A remote reader may still extract it.
@@ -42,7 +39,6 @@ fn selector(css: &str) -> Selector {
 }
 
 fn validate_complexity(dom: &Html, ctx: &ToolContext) -> Result<(), String> {
-    // Bound depth before selectors/serialization/conversion.
     let mut stack = vec![(dom.tree.root(), 0_usize)];
     let mut visited = 0_usize;
     while let Some((node, depth)) = stack.pop() {
@@ -58,7 +54,6 @@ fn validate_complexity(dom: &Html, ctx: &ToolContext) -> Result<(), String> {
     super::check(ctx, "Document extraction")
 }
 
-/// Remove page chrome without applying prose-density heuristics to code/API docs.
 pub(crate) fn html_document(
     html: &str,
     url: &str,
@@ -116,8 +111,7 @@ pub(crate) fn html_document(
         })
         .filter(|element| element.text().map(str::len).sum::<usize>() >= 80)
         .collect();
-    // Multiple independent articles are all useful content. Never discard all
-    // but the largest: a continuation cannot recover silently removed sections.
+    // Keep all articles, not just the largest: a continuation cannot recover silently removed sections.
     let selected = if roots.len() == 1 {
         roots[0].html()
     } else {
@@ -126,8 +120,7 @@ pub(crate) fn html_document(
             .map_or_else(|| dom.html(), |body| body.html())
     };
     super::check(ctx, "Document extraction").map_err(Unextracted::Failed)?;
-    // Markdown conversion preserves preformatted source without terminal-width
-    // reflow (which can corrupt URLs and string literals inside examples).
+    // No terminal-width reflow of preformatted source: it can corrupt URLs and string literals in examples.
     let text = htmd::convert(&selected)
         .map_err(|_| Unextracted::Failed("Could not extract HTML document".into()))?;
     super::check(ctx, "Document extraction").map_err(Unextracted::Failed)?;

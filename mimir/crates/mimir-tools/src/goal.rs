@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Persistent goal lifecycle tools and the reviewed completion handshake.
-
 use async_trait::async_trait;
 use mimir_types::{
     GoalCause, GoalCompletion, GoalContext, GoalPhase, GoalRecord, GoalRequirement, GoalStop,
@@ -141,10 +139,8 @@ struct FinishGoalInput {
     limitations: Option<String>,
 }
 
-/// Why the completion review returned no verdict.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GoalReviewError {
-    /// The run's time ran out during the review.
     TimeLimit,
     Failed(String),
 }
@@ -166,8 +162,7 @@ pub struct GoalReviewRequest {
     pub reply: tokio::sync::oneshot::Sender<Result<GoalVerdict, GoalReviewError>>,
 }
 
-/// The tool's end of the review channel. The runner inserts it into a batch's
-/// extensions and serves each request inside that batch's own await.
+/// The runner serves each request inside the await of the batch that holds this port.
 #[derive(Clone)]
 pub struct GoalReviewPort(tokio::sync::mpsc::UnboundedSender<GoalReviewRequest>);
 
@@ -202,10 +197,8 @@ impl GoalReviewPort {
     }
 }
 
-/// Result details key holding the goal record after a completion review.
 pub const GOAL_DETAILS_KEY: &str = "goal";
 
-/// Once the review accepts, the model's final answer is the goal's report.
 const CLOSING_REPORT_REQUEST: &str = "The completion review accepted every requirement; the goal is complete. Write your closing report to the user now, as your final answer in Markdown:\n## Outcome\nWhat now works, in a sentence or two.\n## What changed\nBy area, naming the key files, and commits if you made any.\n## Verification\nThe commands or checks you ran and what they showed.\n## Decisions and assumptions\nChoices you made without the user.\n## Limitations and follow-ups\nAnything incomplete, risky, or worth doing next; say so plainly when there is nothing.\nReport only what the work shows.";
 
 type IncompleteChildren = std::sync::Arc<dyn Fn(&mimir_types::GoalId) -> Vec<String> + Send + Sync>;

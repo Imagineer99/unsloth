@@ -4,7 +4,6 @@
 
 use ratatui::buffer::CellWidth;
 
-/// Returns usable content width after reserving fixed columns.
 pub const fn usable_content_width(total_width: u16, reserved_cols: u16) -> Option<usize> {
     let Some(width) = total_width.checked_sub(reserved_cols) else {
         return None;

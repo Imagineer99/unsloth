@@ -10,7 +10,6 @@ use mimir_types::{PlanArtifactIdentity, PlanProposal};
 
 use super::markdown::sections_from_proposal;
 
-/// A current, reviewable plan. Temporary file unavailability lives outside this type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanDocument {
     pub session_id: String,
@@ -67,7 +66,7 @@ impl PlanDocument {
         }
     }
 
-    /// SHA-256 of the file content this document was read from or written as.
+    /// SHA-256 of the file content as last read or written.
     pub fn fingerprint(&self) -> String {
         mimir_tools::file_context::sha256_hex(self.markdown.as_bytes())
     }

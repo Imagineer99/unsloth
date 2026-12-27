@@ -2,11 +2,9 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Optional configuration supplied by an embedding application.
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-/// Optional application-owned configuration for an embedded Mimir process.
 #[must_use]
 pub fn path() -> Option<PathBuf> {
     std::env::var_os("MIMIR_HOST_CONFIG")

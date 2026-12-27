@@ -10,7 +10,6 @@ use serde_json::Value;
 use super::{ConfigStore, json_io::read_optional_json};
 use crate::trust::ProjectResource;
 
-/// A source definition, including definitions that cannot contribute a process.
 #[derive(Clone, Debug)]
 pub(crate) struct HookEntry {
     pub path: PathBuf,
@@ -26,8 +25,7 @@ pub(crate) struct HookEntry {
 pub(crate) struct HookCatalog {
     pub entries: Vec<HookEntry>,
     pub warnings: Vec<String>,
-    /// A trusted source failed parsing or command validation. Trust warnings
-    /// alone do not invalidate the effective candidate.
+    /// A trusted source failed parsing or command validation; trust warnings alone do not set this.
     pub(crate) invalid: bool,
 }
 
@@ -72,8 +70,7 @@ fn load_hooks_file(path: &Path, trusted: bool, catalog: &mut HookCatalog) {
         catalog.invalid |= trusted && catalog.warnings.len() != warnings_before;
         return;
     };
-    // Preserve the strict file contract used by execution. An invalid file never
-    // contributes a partially accepted policy; its source remains a diagnostic.
+    // An invalid file never contributes a partially accepted policy.
     let file = match serde_json::from_value::<CommandFile>(value.clone()) {
         Ok(file) => file,
         Err(error) => {
@@ -131,7 +128,6 @@ fn load_hooks_file(path: &Path, trusted: bool, catalog: &mut HookCatalog) {
     }
 }
 
-/// One human edit tied to an exact source revision, not a display name.
 #[derive(Clone, Debug)]
 pub(crate) struct HookEdit {
     document: super::DocumentSnapshot,

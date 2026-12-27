@@ -110,8 +110,7 @@ pub(super) fn render(app: &App, prepared: &PreparedGoalView, buf: &mut Buffer) {
     .render(prepared.footer, buf);
 }
 
-/// The view's rows wrapped to `width`, so scrolling counts what is drawn.
-/// Model-authored text passes through `terminal_text`.
+/// Wrapped to `width`, so scrolling counts what is drawn.
 fn body_lines(
     view: &GoalViewState,
     timing: Option<crate::goal::GoalTiming>,

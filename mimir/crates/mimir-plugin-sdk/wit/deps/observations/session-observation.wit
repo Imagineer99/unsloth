@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-/// Immutable event currently being delivered to a guest observer.
 interface session-observation {
     use mimir:agent/agent-types@8.0.0.{message, usage, thinking-kind, tool-outcome};
     use mimir:presentation/types@4.0.0.{tool-presentation, tool-row-style, display-content, tool-output-profile};
@@ -47,9 +46,7 @@ interface session-observation {
         presentation: option<tool-presentation>,
         provider-data-json: string,
     }
-    /// `target-path` is the one file the call writes, relative to the agent's
-    /// working directory, as the tool reads it from its own input; absent for
-    /// a tool without a single target or a file outside that directory.
+    /// `target-path` is relative to the agent's working directory; absent without a single target inside it.
     record tool-started { name: string, id: string, invocation-id: string, input-json: string, presentation: tool-presentation, target-path: option<string> }
     record approval-choice { label: string, description: string }
     record approval-question { id: string, prompt: string, choices: list<approval-choice> }
@@ -71,7 +68,7 @@ interface session-observation {
     record tool-status { id: string, is-error: bool }
     record tool-output { tool-call-id: string, output-stream: string, bytes: list<u8> }
     record tool-progress { id: string, text: string }
-    /// The running call's owner restyled its row; `id` is the tool call ID.
+    /// `id` is the tool call ID.
     record tool-styled { id: string, style: tool-row-style }
     record tool-compaction {
         stage: string,
@@ -87,9 +84,7 @@ interface session-observation {
         artifact-strategy: option<string>,
     }
     record plan-section { title: string, body: string }
-    /// A plan the model proposed in Plan mode, parsed from its Markdown: `#`
-    /// names it, each `##` is a section, and each `###` under the Delivery
-    /// section is a stage.
+    /// Parsed from Markdown: `#` is the name, `##` a section, `###` under Delivery a stage.
     record plan {
         id: string,
         session-id: string,

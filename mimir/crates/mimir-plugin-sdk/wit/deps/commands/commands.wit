@@ -9,25 +9,18 @@ interface command-handlers {
     resource human-command { constructor(); }
 }
 
-/// Owner-scoped access to the session's sole live Human Command Registry.
 interface human-commands {
     use mimir:plugin-core/plugin-runtime@3.0.0.{call-context};
     variant argument { none, optional(string) }
 
 
-    /// Host admission policy for an invocation. This does not grant permission or
-    /// change command delivery, registration ownership, or callback lifetime.
+    /// Admission only; this does not grant permission.
     enum availability {
-        /// Reject invocation while the target session has active work.
         idle-only,
-        /// Admit invocation while the target session has active work.
         any,
     }
 
-    /// Names are local to the contributing plugin; the host applies the
-    /// deterministic plugin namespace and owns generation identity. Commands
-    /// and aliases are shown and accepted without the namespace when unambiguous.
-    /// Native names take priority; conflicting plugin names remain qualified.
+    /// Names are plugin-local; the host adds a namespace, needed only when ambiguous. Native names take priority.
     record descriptor {
         name: string,
         description: string,
@@ -37,20 +30,16 @@ interface human-commands {
         order: s32,
     }
 
-    /// Retain each registration while it should remain available. Drop stops
-    /// admission immediately and lets accepted calls finish in the background.
+    /// Retain to keep the command; drop stops admission but accepted calls finish.
     resource registration {
-        /// Overrides this registration. Releasing the replacement restores this
-        /// registration if it is still retained. Preserve its name and aliases.
+        /// Keep the name and aliases; releasing the replacement restores this one if retained.
         replace: func(descriptor: descriptor) -> result<registration, string>;
-        /// Removes this registration and awaits accepted calls. Cancelling the
-        /// wait leaves cleanup running. A command cannot await its own closure.
+        /// Awaits accepted calls; cancelling the wait leaves cleanup running. A command cannot await its own closure.
         close: async func(context: borrow<call-context>) -> result<_, string>;
     }
     add: func(descriptor: descriptor) -> result<registration, string>;
 }
 
-/// Optional Human Command callback exported by one Activation.
 interface human-command-handler {
     use mimir:plugin-core/plugin-runtime@3.0.0.{call-context};
     use command-handlers.{human-command};
@@ -61,7 +50,6 @@ interface human-command-handler {
         display(string),
         /// The command already performed its UI or control effects.
         handled,
-        /// Submit durable session-owned work using explicit admission semantics.
         submit(command-submission),
     }
     get-handler: func() -> human-command;

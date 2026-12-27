@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Session path and identifier helpers.
-
 use std::path::{Component, Path, PathBuf};
 
 use mimir_types::{MimirError, Result};
@@ -13,11 +11,6 @@ const WIN32_RESERVED_BASENAMES: &[&str] = &[
     "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
 ];
 
-/// Validates that a session id is one safe normal path component.
-///
-/// # Errors
-///
-/// Returns a configuration error for empty, special, prefixed, or separated ids.
 pub fn validate_session_id(id: &str) -> Result<()> {
     let mut components = Path::new(id).components();
     let is_single_normal = matches!(components.next(), Some(Component::Normal(component)) if component == id)
@@ -43,15 +36,11 @@ pub fn validate_session_id(id: &str) -> Result<()> {
     Err(MimirError::Config(format!("Invalid session id '{id}'")))
 }
 
-/// Returns whether a session id is one safe normal path component.
 #[must_use]
 pub fn is_valid_session_id(id: &str) -> bool {
     validate_session_id(id).is_ok()
 }
 
-/// Creates a timestamped session identifier.
-///
-/// The identifier is suitable for use as a `.jsonl` file stem.
 #[must_use]
 pub fn new_session_id() -> String {
     format!(
@@ -61,10 +50,6 @@ pub fn new_session_id() -> String {
     )
 }
 
-/// Converts a working directory into a session folder name.
-///
-/// The returned value is wrapped with double hyphens to match agent session
-/// directory conventions.
 #[must_use]
 pub fn sanitize_session_cwd(cwd: &Path) -> String {
     let raw = cwd.to_string_lossy();
@@ -89,18 +74,14 @@ pub fn sanitize_session_cwd(cwd: &Path) -> String {
     }
 }
 
-/// The one folder identity used for session storage, headers, listings and
-/// lookups from every frontend: the canonical path, without a Windows verbatim
-/// prefix. A folder that no longer exists keeps its absolute path so sessions
-/// saved there stay listable.
+/// A folder that no longer exists keeps its absolute path so its sessions stay listable.
 #[must_use]
 pub fn session_cwd(cwd: &Path) -> PathBuf {
     let absolute = std::path::absolute(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     std::fs::canonicalize(&absolute).map_or(absolute, without_verbatim_prefix)
 }
 
-/// `canonicalize` returns `\\?\C:\...` on Windows while the process working
-/// directory is `C:\...`; both must name the same folder. A no-op elsewhere.
+/// On Windows `canonicalize` returns `\\?\C:\...` but the process cwd is `C:\...`; both must name the same folder.
 #[cfg(windows)]
 #[must_use]
 pub fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
@@ -129,17 +110,14 @@ pub fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
     path
 }
 
-/// Relocates the agent directory, including its sessions, when set.
 pub const AGENT_DIR_ENV: &str = "MIMIR_CODING_AGENT_DIR";
 
-/// Returns the agent directory: `MIMIR_CODING_AGENT_DIR`, else `~/.mimir/agent`.
 #[must_use]
 pub fn agent_dir() -> PathBuf {
     resolve_existing_ancestors(agent_dir_from(std::env::var_os(AGENT_DIR_ENV), home_dir))
 }
 
-/// Resolves links among the configured directory's existing ancestors (macOS
-/// `/var`, a linked home) once, so contained access below it never follows one.
+/// Links are resolved once here, so contained access below never follows one.
 fn resolve_existing_ancestors(path: PathBuf) -> PathBuf {
     if cfg!(windows) {
         return path;
@@ -170,13 +148,11 @@ fn agent_dir_from(
     configured.map_or_else(|| home().join(".mimir").join("agent"), PathBuf::from)
 }
 
-/// Returns the root directory for Mimir agent session folders.
 #[must_use]
 pub fn sessions_root() -> PathBuf {
     agent_dir().join("sessions")
 }
 
-/// Returns the session directory for a working directory.
 #[must_use]
 pub fn session_dir_for_cwd(cwd: &Path) -> PathBuf {
     sessions_root().join(sanitize_session_cwd(cwd))

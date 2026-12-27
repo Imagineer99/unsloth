@@ -2,11 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Handle-relative filesystem access for Mimir-owned durable state.
-//!
-//! Mutable opens reject leaves with multiple hard links and callers revalidate
-//! before acknowledgement. This is fail-closed containment, not protection from
-//! a same-user process adding a hard link in the interval after a file check.
+//! Mutable opens reject multiply-linked files, but a same-user process can still add a hard link afterwards.
 
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -18,7 +14,6 @@ use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt as _, OpenOptionsFollowExt}
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions};
 
-/// A directory retained by handle for contained filesystem operations.
 #[derive(Clone)]
 pub struct ContainedDir {
     inner: Arc<Dir>,
@@ -38,10 +33,6 @@ impl std::fmt::Debug for ContainedDir {
 
 impl ContainedDir {
     /// Opens or creates a directory without following any directory component.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the path is invalid or a component cannot be opened.
     pub fn open(path: impl AsRef<Path>, create: bool) -> std::io::Result<Option<Self>> {
         let display_path = absolute_path(path.as_ref())?;
         let (inner, parent, leaf) = open_absolute_dir(&display_path, create)?;
@@ -59,18 +50,13 @@ impl ContainedDir {
         &self.display_path
     }
 
-    /// Opens a regular file for reading without following its leaf.
     pub fn open_read(&self, relative: impl AsRef<Path>) -> std::io::Result<File> {
         self.open_file(relative.as_ref(), false, |options| {
             options.read(true);
         })
     }
 
-    /// Opens a regular file for append, creating it when absent.
-    ///
-    /// Pre-existing multiply-linked files are rejected. A same-user process can
-    /// still add a hard link after this check; callers must revalidate before
-    /// acknowledging a mutation when that threat is in scope.
+    /// Callers must revalidate before acknowledging a mutation: a hard link can be added after this check.
     pub fn open_append(&self, relative: impl AsRef<Path>) -> std::io::Result<File> {
         self.open_file(relative.as_ref(), true, |options| {
             options.create(true).append(true);
@@ -84,21 +70,18 @@ impl ContainedDir {
         })
     }
 
-    /// Creates a new regular file for writing.
     pub fn create_new(&self, relative: impl AsRef<Path>) -> std::io::Result<File> {
         self.open_file(relative.as_ref(), true, |options| {
             options.write(true).create_new(true);
         })
     }
 
-    /// Opens a no-follow read/write lock file, creating it when absent.
     pub fn open_lock(&self, relative: impl AsRef<Path>) -> std::io::Result<File> {
         self.open_file(relative.as_ref(), true, |options| {
             options.create(true).read(true).write(true);
         })
     }
 
-    /// Reads a regular file through a retained directory handle.
     pub fn read(&self, relative: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
         let mut file = self.open_read(relative)?;
         let mut bytes = Vec::new();
@@ -106,7 +89,6 @@ impl ContainedDir {
         Ok(bytes)
     }
 
-    /// Returns no-follow metadata for a relative path.
     pub fn metadata(
         &self,
         relative: impl AsRef<Path>,
@@ -123,7 +105,6 @@ impl ContainedDir {
         }
     }
 
-    /// Opens one direct child directory through this retained handle.
     pub fn open_child(&self, name: impl AsRef<Path>) -> std::io::Result<Self> {
         self.ensure_still_named()?;
         let (parent, leaf) = split_relative(name.as_ref())?;
@@ -140,13 +121,11 @@ impl ContainedDir {
         })
     }
 
-    /// Creates every directory component without following links or reparse points.
     pub fn create_dir_all(&self, relative: impl AsRef<Path>) -> std::io::Result<()> {
         let _ = self.open_relative_dir(relative.as_ref(), true)?;
         Ok(())
     }
 
-    /// Lists direct entry names from a retained directory handle.
     pub fn entry_names(&self, relative: impl AsRef<Path>) -> std::io::Result<Vec<OsString>> {
         let dir = self.open_relative_dir(relative.as_ref(), false)?;
         let mut names = Vec::new();
@@ -156,7 +135,6 @@ impl ContainedDir {
         Ok(names)
     }
 
-    /// Creates a hard link between two contained regular-file leaves.
     pub fn hard_link(
         &self,
         source: impl AsRef<Path>,
@@ -170,7 +148,6 @@ impl ContainedDir {
         self.ensure_still_named()
     }
 
-    /// Atomically renames one contained leaf to another.
     pub fn rename(
         &self,
         source: impl AsRef<Path>,
@@ -187,8 +164,7 @@ impl ContainedDir {
         self.ensure_still_named()
     }
 
-    /// Atomically replaces derived cache bytes without filesystem synchronization.
-    /// A crash may lose this file. Callers must be able to rebuild it from durable state.
+    /// Atomic but not synced: a crash may lose this file, so callers must be able to rebuild it.
     pub fn write_cache(&self, relative: impl AsRef<Path>, bytes: &[u8]) -> std::io::Result<()> {
         self.ensure_still_named()?;
         let (parent, leaf) = split_relative(relative.as_ref())?;
@@ -219,7 +195,6 @@ impl ContainedDir {
         }
         result
     }
-    /// Removes a contained file leaf without following it.
     pub fn remove_file(&self, relative: impl AsRef<Path>) -> std::io::Result<()> {
         self.ensure_still_named()?;
         let (parent, leaf) = self.open_parent(relative.as_ref(), false)?;
@@ -228,7 +203,6 @@ impl ContainedDir {
         self.ensure_still_named()
     }
 
-    /// Removes a contained directory by its opened handle.
     pub fn remove_dir_all(&self, relative: impl AsRef<Path>) -> std::io::Result<()> {
         self.ensure_still_named()?;
         let (parent, leaf) = self.open_parent(relative.as_ref(), false)?;
@@ -238,7 +212,6 @@ impl ContainedDir {
         self.ensure_still_named()
     }
 
-    /// Removes this exact opened directory tree.
     pub fn remove_self(&self) -> std::io::Result<()> {
         self.ensure_still_named()?;
         let opened = self.inner.try_clone()?;
@@ -246,7 +219,6 @@ impl ContainedDir {
         sync_dir(&self.parent)
     }
 
-    /// Returns whether the configured directory still names this opened directory.
     pub fn is_still_named(&self) -> std::io::Result<bool> {
         let current = match self.parent.open_dir_nofollow(&*self.leaf) {
             Ok(current) => current,
@@ -256,7 +228,6 @@ impl ContainedDir {
         same_directory(&self.inner, &current)
     }
 
-    /// Fails when the configured path no longer names this retained directory.
     pub fn ensure_still_named(&self) -> std::io::Result<()> {
         if self.is_still_named()? {
             Ok(())
@@ -267,7 +238,6 @@ impl ContainedDir {
         }
     }
 
-    /// Syncs this directory handle after durable namespace changes.
     pub fn sync(&self) -> std::io::Result<()> {
         self.ensure_still_named()?;
         sync_dir(&self.inner)?;
@@ -488,7 +458,7 @@ fn sync_dir(dir: &Dir) -> std::io::Result<()> {
 
 #[cfg(unix)]
 fn is_link_loop(error: &Error) -> bool {
-    // ELOOP is stable across supported Unix targets but ErrorKind is not yet stable.
+    // 40 is `ELOOP` on Linux; its `ErrorKind` is not yet stable.
     error.raw_os_error() == Some(40)
 }
 

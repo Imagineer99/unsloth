@@ -45,7 +45,6 @@ const DETAILS: HelpItem = HelpItem {
     key: "Ctrl+O",
     description: "details",
 };
-/// The warnings view's own keys, in place of the composer's.
 const WARNINGS_VIEW: [HelpItem; 3] = [
     HelpItem {
         key: "Esc",
@@ -113,13 +112,11 @@ pub(in crate::ui) fn render_composer_help(app: &App, area: Rect, buf: &mut Buffe
     }
 }
 
-/// Where the footer's warnings notice sits, for pointer hits.
 pub(in crate::ui) fn warnings_notice_area(count: usize, area: Rect) -> Option<Rect> {
     warnings_notice(count, area).map(|(notice, _)| notice)
 }
 
-/// Right-aligned `⚠ 3 warnings · F2`, narrowing to `⚠ 3 · F2` and then `⚠ 3`;
-/// one cell always separates it from the help.
+/// One cell always separates the notice from the help.
 fn warnings_notice(count: usize, area: Rect) -> Option<(Rect, Line<'static>)> {
     if count == 0 || area.is_empty() {
         return None;
@@ -146,7 +143,7 @@ fn warnings_notice(count: usize, area: Rect) -> Option<(Rect, Line<'static>)> {
     Some((notice, line))
 }
 
-/// Replaces the help after a first Ctrl+C, until any other input disarms quit.
+/// Shown after a first Ctrl+C, until any other input disarms quit.
 fn quit_hint_line() -> Line<'static> {
     Line::from(vec![
         Span::styled(

@@ -139,7 +139,7 @@ fn effective_settings(model: &ModelSpec) -> Value {
     })
 }
 
-// Unlike JSON Merge Patch, null is a stored value. Only `remove` restores inheritance.
+// Null is a stored value, not a removal.
 fn merge_patch(target: &mut Value, patch: &Value) {
     if let (Some(target), Some(patch)) = (target.as_object_mut(), patch.as_object()) {
         for (key, value) in patch {

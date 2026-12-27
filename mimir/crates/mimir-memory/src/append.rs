@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Batched session append operations.
-
 use mimir_types::SessionBranchState;
 
 use crate::session_tree::{
@@ -19,61 +17,43 @@ use std::{
     fmt::{Display, Formatter},
 };
 
-/// Selects the parent for the first appended session entry.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum SessionAppendParent {
-    /// Append after the current active session leaf.
     #[default]
     Active,
-    /// Append after a specific session leaf target.
     Target(SessionLeafTarget),
 }
 
-/// A session entry without generated tree metadata.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SessionAppendItem {
-    /// Append a conversation message.
     Message(Message),
     /// Public admission semantics; not a second model tool call.
     ToolStarted(mimir_types::ToolInvocationStart),
     /// A public result for a plugin/user invocation outside model history.
     ToolFinished(mimir_types::ToolResultMessage),
-    /// Append a context compaction.
     Compaction(SessionCompaction),
 
-    /// Append token counts measured for an applied checkpoint.
     CompactionMeasurement(SessionCompactionMeasurement),
-    /// Append a file-context observation.
     FileContext(SessionFileContextRecord),
-    /// Append a branch summary.
     BranchSummary(SessionBranchSummary),
-    /// Append generic provider/model/reasoning branch state.
     BranchState(SessionBranchState),
-    /// Append the session execution mode.
     Mode(SessionMode),
-    /// Append a prompt command lifecycle record.
     PromptCommand(SessionPromptCommand),
-    /// Append a run lifecycle record.
     RunLifecycle(SessionRunLifecycle),
-    /// Append a plan lifecycle record.
     PlanLifecycle(SessionPlanLifecycle),
-    /// Append a bounded persistent goal mutation.
     GoalChange(GoalChange),
 
     /// Append an explicit inert plugin display snapshot outside model history.
     PluginSnapshot(crate::PluginDisplaySnapshot),
 }
 
-/// Result returned by a session append batch.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionAppendOutcome {
     pub entry_ids: Vec<String>,
 }
 
-/// Outcome of an optimistic session append.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionRevisionAppendOutcome {
-    /// The revision matched and the complete batch was appended.
     Appended(SessionAppendOutcome),
     /// The session changed before the batch could be appended.
     Stale {
@@ -90,7 +70,6 @@ pub struct SessionAppendError {
     pub source: MimirError,
 }
 
-/// Result returned by a session append batch.
 pub type SessionAppendResult = std::result::Result<SessionAppendOutcome, SessionAppendError>;
 
 impl Display for SessionAppendError {

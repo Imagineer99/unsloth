@@ -84,7 +84,6 @@ pub(crate) enum OverlayEffect {
     ResumeSession(SessionListItem),
 }
 
-/// Converts plain horizontal arrows into a caret move within an overlay editor.
 fn caret_edit(action: OverlayInputAction) -> Option<TextEdit> {
     let key = match action {
         OverlayInputAction::MoveLeft => TextEditKey::Left,
@@ -98,8 +97,7 @@ fn caret_edit(action: OverlayInputAction) -> Option<TextEdit> {
 }
 
 impl Overlay {
-    /// `page_rows` is the visible height of the open dialog's list, which sizes paging and decides
-    /// where the retained scroll position moves.
+    /// `page_rows` is the visible height of the open dialog's list.
     pub(crate) fn handle_input(
         &mut self,
         action: OverlayInputAction,
@@ -269,8 +267,7 @@ fn handle_command_menu_key(
     }
 }
 
-/// Tab completes the selected command into the composer, ready for arguments, unless the filter
-/// already holds it.
+/// Tab completes the command into the composer unless the filter already holds it.
 fn complete_selected_command(commands: &CommandPalette) -> OverlayEffect {
     let Some(command) = commands.selected_command() else {
         return OverlayEffect::None;
@@ -559,7 +556,6 @@ fn settings_effect(settings: &SettingsOverlay, change: Option<SettingsChange>) -
     }
 }
 
-/// Rows moved by `PageUp` and `PageDown`: one visible page of the list.
 fn page(page_rows: usize) -> isize {
     isize::try_from(page_rows.max(1)).unwrap_or(isize::MAX)
 }
@@ -694,7 +690,6 @@ fn activate_model(model: &mut ModelOverlay) -> OverlayEffect {
     OverlayEffect::None
 }
 
-/// Scrolls an open details view; `None` closes it.
 fn details_scroll(scroll: u16, action: OverlayInputAction, page_rows: usize) -> Option<u16> {
     let page = u16::try_from(page_rows.max(1)).unwrap_or(u16::MAX);
     match action {
@@ -780,7 +775,6 @@ fn handle_sessions_key(
     }
 }
 
-/// Setup input either stays in its stage or leaves setup for model browsing.
 enum SetupInput {
     Stay(OverlayEffect),
     Leave(OverlayEffect),

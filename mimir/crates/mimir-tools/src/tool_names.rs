@@ -2,9 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Built-in tool name constants.
-
-/// Built-in tool names used by Mimir toolsets and runtime policy.
 pub const READ_FILE: &str = "read_file";
 pub const WRITE_FILE: &str = "write_file";
 pub const EDIT_FILE: &str = "edit_file";
@@ -28,7 +25,6 @@ pub const UPDATE_GOAL: &str = "update_goal";
 pub const FINISH_GOAL: &str = "finish_goal";
 pub const ASK_USER: &str = "ask_user";
 
-/// Suggest the available tool when a model calls a common alias.
 const TOOL_ALIASES: &[(&str, &str)] = &[
     ("bash", SHELL),
     ("sh", SHELL),
@@ -70,8 +66,6 @@ const TOOL_ALIASES: &[(&str, &str)] = &[
     ("websearch", WEB_SEARCH),
 ];
 
-/// The corrective result for a call to a tool that is not available: the
-/// likely intended tool, when there is one, and the available names.
 #[must_use]
 pub fn unknown_tool_message(name: &str, available: &[String]) -> String {
     let mut available = available.to_vec();

@@ -126,9 +126,7 @@ pub(super) fn tool_lines(
     segment
 }
 
-/// Quiet calls show only with details expanded or in full output, unless they failed.
-/// A running background poll has no row: the status line names it, and once finished it
-/// joins its command's row.
+/// A running background poll has no row: the status line names it.
 pub(super) fn tool_is_hidden(tool: &ToolCall, output_mode: ToolOutputMode, details: bool) -> bool {
     (tool.status == ToolStatus::Running && shell::is_native(tool) && shell::action(tool) != "run")
         || (tool.presentation.quiet
@@ -137,8 +135,6 @@ pub(super) fn tool_is_hidden(tool: &ToolCall, output_mode: ToolOutputMode, detai
             && !details)
 }
 
-/// Preview rows for adjacent calls sharing a row group: one `label · items`
-/// row for the calls that did not fail, then each failed call's own row.
 pub(super) fn grouped_row_lines(tools: &[&ToolCall], width: u16) -> Vec<RenderedSegment> {
     let (failed, members): (Vec<&ToolCall>, Vec<&ToolCall>) =
         tools.iter().partition(|tool| tool.status.is_error());
@@ -274,8 +270,7 @@ pub(super) fn grouped_exploration_lines(
     segment
 }
 
-/// A call that runs a worker: a native launch, or any tool whose presentation
-/// is an agent run, such as a plugin's external coding agent.
+/// Includes any tool presented as an agent run, such as a plugin's external coding agent.
 pub(super) fn tool_is_groupable_subagent(tool: &ToolCall) -> bool {
     tool_display_kind(tool) == mimir_tools::ToolDisplayKind::Agent
         && tool.presentation.subagent.is_some()
@@ -524,8 +519,7 @@ fn append_activity_summaries(
     lines.extend(tool_activity_lines(visible, width));
 }
 
-// Exit 1 means no matches only for a sole search with no diagnostics. A
-// compound command's exit cannot be attributed to one of its parsed actions.
+// Exit 1 means no matches only for a sole search with no diagnostics.
 fn shell_search_has_no_matches(tool: &ToolCall, activities: &[ToolActivity]) -> bool {
     matches!(activities, [ToolActivity::Search { .. }])
         && tool.status != ToolStatus::Interrupted
@@ -580,8 +574,7 @@ fn exploration_outcome(tool: &ToolCall, shell_no_matches: bool) -> Option<String
         }
         mimir_tools::ToolOutputProfile::Retrieval(profile) => {
             let (shown, total) = (profile.shown?, profile.total?);
-            // Routine successful searches stay quiet; only a bounded result
-            // needs a qualifier so the preview does not imply completeness.
+            // Only a bounded result needs a qualifier, so the preview does not imply completeness.
             (shown < total).then(|| format!("{shown}/{total} shown"))
         }
         mimir_tools::ToolOutputProfile::Generic | mimir_tools::ToolOutputProfile::FileChange(_) => {

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Monotonic execution-window accounting for agent runs.
-
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
@@ -13,7 +11,6 @@ use tokio_util::sync::CancellationToken;
 
 pub use mimir_types::{ExecutionBudgetSource, ExecutionTerminalCause};
 
-/// Shares one absolute monotonic deadline across related agent runs.
 #[derive(Debug, Clone)]
 pub struct ExecutionWindow {
     started: Instant,
@@ -34,11 +31,7 @@ impl PartialEq for ExecutionWindow {
 impl Eq for ExecutionWindow {}
 
 impl ExecutionWindow {
-    /// Creates a bounded execution window starting now.
-    ///
-    /// # Panics
-    ///
-    /// Panics when `total` is zero or `source` denotes unbounded execution.
+    /// Panics when `total` is zero or `source` is unbounded.
     #[must_use]
     pub fn new(total: Duration, source: ExecutionBudgetSource) -> Self {
         assert!(!total.is_zero(), "execution windows must be positive");
@@ -55,13 +48,7 @@ impl ExecutionWindow {
         }
     }
 
-    /// Creates a bounded execution window ending at an existing absolute deadline.
-    ///
-    /// Returns `None` when the deadline has already been reached.
-    ///
-    /// # Panics
-    ///
-    /// Panics when `source` denotes unbounded execution.
+    /// Returns `None` when the deadline has already been reached; panics when `source` is unbounded.
     #[must_use]
     pub fn ending_at(deadline: Instant, source: ExecutionBudgetSource) -> Option<Self> {
         assert_ne!(
@@ -82,32 +69,27 @@ impl ExecutionWindow {
         })
     }
 
-    /// Returns the window's configured duration.
     #[must_use]
     pub const fn total(&self) -> Duration {
         self.total
     }
 
-    /// Returns the absolute monotonic deadline.
     #[must_use]
     pub fn deadline(&self) -> Instant {
         self.started + self.total
     }
 
-    /// Returns time remaining, saturated at zero.
     #[must_use]
     pub fn remaining(&self) -> Duration {
         self.deadline().saturating_duration_since(Instant::now())
     }
 
-    /// Returns the window's budget source.
     #[must_use]
     pub const fn source(&self) -> ExecutionBudgetSource {
         self.source
     }
 }
 
-/// A point-in-time execution budget snapshot.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionSnapshot {
@@ -121,7 +103,6 @@ pub struct ExecutionSnapshot {
     pub finalization_reserve_active: bool,
 }
 
-/// Serializable terminal accounting for one agent run.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionSummary {
@@ -135,38 +116,31 @@ pub struct ExecutionSummary {
     pub tool_calls: u32,
 }
 
-/// Admission decision for active-run checkpoint work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CheckpointAdmission {
-    /// Unbounded interactive execution may checkpoint without a deadline.
     Unbounded,
     /// The checkpoint must finish by the run's hard deadline.
     Granted(RunnerGrant),
-    /// Too little time remains for a useful checkpoint.
     InsufficientTime,
 }
 
-/// The only runtime-enforced execution boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExecutionBoundary {
     HardDeadline,
 }
 
-/// An immutable monotonic grant for one provider or tool operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RunnerGrant {
     pub(crate) deadline: Instant,
 }
 
-/// Minimum time worth starting provider-backed checkpoint work.
 const CHECKPOINT_MIN_ALLOWANCE: Duration = Duration::from_secs(5);
-/// A retry must leave enough time for provider setup and useful response progress.
+/// Time a retry must leave for provider setup and useful response progress.
 const PROVIDER_ATTEMPT_ALLOWANCE: Duration = Duration::from_secs(5);
 
-/// Goal work uses this fixed tail for integration, verification, and reporting.
+/// Tail reserved for goal integration, verification, and reporting.
 const FINALIZATION_RESERVE: Duration = Duration::from_secs(30);
 
-/// Owns deadline and call-count accounting for one execution window.
 #[derive(Debug)]
 pub struct ExecutionController {
     provider_turn_id: String,
@@ -180,7 +154,6 @@ pub struct ExecutionController {
 }
 
 impl ExecutionController {
-    /// Creates a controller from an optional absolute execution window.
     #[must_use]
     pub fn new(window: Option<&ExecutionWindow>) -> Self {
         match window {
@@ -207,15 +180,13 @@ impl ExecutionController {
         }
     }
 
-    /// Cancellation of this run by its session's owner, as opposed to a
-    /// cancel request, is recorded as `ParentCancelled`.
+    /// Owner cancellation, unlike a cancel request, is recorded as `ParentCancelled`.
     #[must_use]
     pub(crate) fn cancelled_by_owner(mut self, by_owner: CancellationToken) -> Self {
         self.by_owner = by_owner;
         self
     }
 
-    /// Terminal cause of this run once it stopped as cancelled.
     #[must_use]
     pub(crate) fn cancelled_cause(&self) -> ExecutionTerminalCause {
         if self.by_owner.is_cancelled() {
@@ -225,13 +196,11 @@ impl ExecutionController {
         }
     }
 
-    /// Identity shared by provider calls belonging to this user run.
     #[must_use]
     pub(crate) fn provider_turn_id(&self) -> &str {
         &self.provider_turn_id
     }
 
-    /// Grants one operation through the run's hard deadline.
     #[must_use]
     pub(crate) fn grant(&self) -> Option<RunnerGrant> {
         self.total.map(|total| RunnerGrant {
@@ -239,7 +208,6 @@ impl ExecutionController {
         })
     }
 
-    /// Grants active checkpoint work only when a useful allowance remains.
     #[must_use]
     pub(crate) fn checkpoint_grant(&self) -> CheckpointAdmission {
         let Some(grant) = self.grant() else {
@@ -255,7 +223,6 @@ impl ExecutionController {
         }
     }
 
-    /// Returns whether a retry delay and useful attempt fit before the deadline.
     #[must_use]
     pub(crate) fn retry_fits(&self, delay: Duration) -> bool {
         self.grant().is_none_or(|grant| {
@@ -265,24 +232,20 @@ impl ExecutionController {
         })
     }
 
-    /// Captures the current execution state.
     #[must_use]
     pub fn snapshot(&self) -> ExecutionSnapshot {
         self.snapshot_at(Instant::now())
     }
 
-    /// Records one model invocation.
     pub fn record_model_call(&self) {
         self.model_calls.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Records completed tool invocations.
     pub fn record_tool_calls(&self, count: usize) {
         let count = u32::try_from(count).unwrap_or(u32::MAX);
         self.tool_calls.fetch_add(count, Ordering::Relaxed);
     }
 
-    /// Builds the final serializable summary.
     #[must_use]
     pub fn finish(&self, cause: ExecutionTerminalCause) -> ExecutionSummary {
         self.finish_at(Instant::now(), cause)

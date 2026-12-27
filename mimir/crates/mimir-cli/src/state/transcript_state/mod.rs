@@ -95,14 +95,12 @@ pub struct TranscriptState {
     transcript_expansion: TranscriptExpansion,
     transcript_generation: u64,
     progressing_generation: u64,
-    /// Expanded thinking, quiet calls and quiet notices; toggled with Ctrl+O.
     details: bool,
 
     turn_render_versions: Vec<u64>,
     next_turn_render_version: u64,
 }
 
-/// Input the session accepted but has not yet delivered; it joins `turns` on delivery.
 #[derive(Debug, Clone)]
 pub struct PendingInput {
     command_id: String,
@@ -125,9 +123,7 @@ struct ProgressingTranscript {
     parts: Vec<TurnPart>,
     ids: ToolIdTracker,
     stream_blocks: HashMap<usize, ProgressingBlock>,
-    /// Where the next thinking block's time starts: the model request, or the
-    /// end of the previous block. Reasoning summaries arrive in one burst after
-    /// the model has already reasoned, so their own first delta measures ~0 s.
+    /// Start of the next thinking block's time; summaries arrive in a burst, so their first delta measures ~0 s.
     clock_origin: Option<Instant>,
 }
 
@@ -186,8 +182,7 @@ impl TranscriptState {
         self.progressing.parts()
     }
 
-    /// Splits active model stream blocks at an inline first-publication boundary.
-    /// Existing content remains before the block; later deltas target fresh parts after it.
+    /// Existing content stays before the boundary; later deltas target fresh parts after it.
     pub(crate) fn split_progressing_at_inline_boundary(&mut self, part: usize) -> bool {
         if self.progressing.parts.len() != part {
             return false;
@@ -705,8 +700,7 @@ impl TranscriptState {
         let Some(checkpoint) = self.model_attempt_checkpoint.clone() else {
             return;
         };
-        // A failed provider attempt owns only its text/thinking. Tool activity
-        // and notices can arrive independently while that attempt is running.
+        // Tool activity and notices can arrive independently of a failed attempt, so they are kept.
         let independent = self
             .progressing
             .parts
@@ -727,8 +721,6 @@ impl TranscriptState {
         changed
     }
 
-    /// Mirrors the session's pending requests, each child's named by its
-    /// subagent.
     pub(crate) fn sync_user_requests(
         &mut self,
         pending: impl IntoIterator<Item = (mimir_tools::ask_user::UserRequest, Option<String>)>,
@@ -787,8 +779,7 @@ impl TranscriptState {
         changed
     }
 
-    /// A live attachment differs from disk-only restoration: unfinished exact
-    /// invocations still owned by the controller are running, not interrupted.
+    /// Unfinished invocations the controller still owns are running, not interrupted.
     pub(crate) fn restore_live_invocations(&mut self, invocations: &[String]) {
         for index in 0..self.turns.len() {
             let mut changed = false;
@@ -878,8 +869,7 @@ impl TranscriptState {
         let Ok(mut restoration) = decode_tool_finish_restoration(tool, artifact_root) else {
             return self.progressing.finish_invalid_tool(tool);
         };
-        // Live events already carry exact display output. Artifact restoration is only needed
-        // when rebuilding persisted transcripts.
+        // Live events already carry exact display output; only persisted transcripts need artifacts.
         restoration.use_live_output(&tool.result);
         for index in (0..self.turns.len()).rev() {
             if let Some(existing) = self.turns[index]
@@ -1082,7 +1072,6 @@ impl TranscriptState {
         }
     }
 
-    /// Marks the latest committed plan card's stages from the task list.
     pub(crate) fn track_plan_progress(&mut self, items: &[mimir_tools::status_update::StatusItem]) {
         let Some((index, card)) =
             self.turns
@@ -1185,7 +1174,6 @@ impl TranscriptState {
         true
     }
 
-    /// Marks every complete plan card before the latest one as superseded.
     fn supersede_earlier_plan_cards(&mut self) {
         let mut latest_seen = false;
         let mut changed = Vec::new();

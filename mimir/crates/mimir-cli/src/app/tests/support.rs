@@ -441,7 +441,6 @@ pub(super) async fn wait_for_active_session_entry(app: &mut App) {
     .expect("session execution should start after prompt persistence");
 }
 
-// Drive the same durable acceptance event the TUI receives without blocking its input loop.
 pub(super) async fn enqueue_realtime_follow_up(
     app: &mut App,
     prompt: crate::state::SubmittedPrompt,

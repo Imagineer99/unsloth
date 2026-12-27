@@ -9,15 +9,13 @@ use mimir_provider::registry::ProviderSpec;
 use super::LoginOverlay;
 use crate::state::{ListTop, TextEdit, TextEditor};
 
-/// Keyboard target while browsing. Typing always edits the shared query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelFocus {
     Providers,
     Models,
 }
 
-/// What the dialog body shows. Setup owns the provider's authentication state; Pending waits for
-/// the transition that configures the selected model.
+/// Pending waits for the transition that configures the selected model.
 #[derive(Debug, Clone)]
 pub enum ModelPhase {
     Browse,
@@ -39,7 +37,7 @@ pub enum ProviderStatus {
     Reachable,
     Unreachable,
     Plugin,
-    /// A validated custom draft that is saved only when one of its models is selected.
+    /// A validated custom draft, saved only when one of its models is selected.
     Staged,
 }
 
@@ -58,15 +56,11 @@ impl ProviderStatus {
     }
 }
 
-/// What F6 does for an already usable provider. Plugin-only and keyless native providers
-/// have no saved setup to change.
+/// Plugin-only and keyless native providers have no saved setup to change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reconfigure {
-    /// Reopen a saved custom provider's form under the same ID.
     Edit,
-    /// Replace a native provider's saved key.
     Key,
-    /// Repeat an OAuth sign-in.
     Reconnect,
 }
 
@@ -80,8 +74,7 @@ impl Reconfigure {
     }
 }
 
-/// One provider row of the inventory projection. `spec` is absent for plugin-only providers,
-/// which have no native authentication.
+/// `spec` is absent for plugin-only providers, which have no native authentication.
 #[derive(Debug, Clone)]
 pub struct ProviderEntry {
     pub id: String,
@@ -89,13 +82,11 @@ pub struct ProviderEntry {
     pub status: ProviderStatus,
     /// Whether provider-specific policy permits selecting this provider's models.
     pub eligible: bool,
-    /// Listed only while the search query matches it, so catalog providers nobody set up
-    /// do not bury the ones in use.
+    /// Listed only while the search query matches, so providers nobody set up do not bury the ones in use.
     pub search_only: bool,
     pub spec: Option<ProviderSpec>,
 }
 
-/// The model dialog's read-only view of runtime-owned catalogs, credentials and settings.
 #[derive(Debug, Clone, Default)]
 pub struct ModelInventory {
     pub providers: Vec<ProviderEntry>,
@@ -113,7 +104,6 @@ pub enum ProviderKey {
     Custom,
 }
 
-/// A provider row after applying the query and the hidden-row filter.
 #[derive(Debug, Clone)]
 pub struct ProviderRow<'a> {
     pub key: ProviderKey,
@@ -127,7 +117,6 @@ pub struct ProviderRow<'a> {
 }
 
 impl ProviderRow<'_> {
-    /// Why a provider row offers no models to select.
     pub fn empty_reason(&self) -> String {
         let name = self.name;
         if self.hidden > 0 {
@@ -157,7 +146,6 @@ struct StagedProvider {
     models: Vec<ModelChoice>,
 }
 
-/// What the dialog remembers about one provider's model list while it is open.
 #[derive(Debug, Clone, Default)]
 struct ProviderMemory {
     highlight: Option<String>,
@@ -208,7 +196,6 @@ impl ModelOverlay {
         overlay
     }
 
-    /// Highlights the saved default when it is visible, otherwise the first visible model.
     fn seed_highlight(&mut self) {
         let visible = |choice: &&ModelChoice| !choice.is_hidden_in(&self.inventory.hidden_models);
         let default = self.inventory.default.clone();
@@ -245,7 +232,6 @@ impl ModelOverlay {
         &self.inventory
     }
 
-    /// Whether an empty search leaves some providers out of the list.
     pub fn hides_providers(&self) -> bool {
         self.inventory
             .providers
@@ -359,7 +345,6 @@ impl ModelOverlay {
         })
     }
 
-    /// Hidden models that match the query but are filtered out of every provider row.
     pub fn hidden_only_matches(&self) -> usize {
         if self.show_hidden {
             return 0;
@@ -392,7 +377,6 @@ impl ModelOverlay {
             .filter(move |choice| choice.provider_id == provider_id)
     }
 
-    /// The previewed provider: the remembered one while it matches, otherwise the first match.
     pub fn selected_provider_index(&self, rows: &[ProviderRow<'_>]) -> Option<usize> {
         rows.iter()
             .position(|row| row.key == self.provider)
@@ -422,7 +406,6 @@ impl ModelOverlay {
         row.models.get(index).map(|choice| (*choice).clone())
     }
 
-    /// The provider the rows preview, which every action on the highlighted row acts on.
     fn previewed_key(&self) -> Option<ProviderKey> {
         let rows = self.provider_rows();
         let index = self.selected_provider_index(&rows)?;
@@ -436,7 +419,6 @@ impl ModelOverlay {
         self.inventory.providers.iter().find(|entry| entry.id == id)
     }
 
-    /// The F6 action for the previewed provider.
     pub fn reconfiguration(&self) -> Option<Reconfigure> {
         let entry = self.selected_provider_entry()?;
         let spec = entry.spec.as_ref()?;
@@ -451,7 +433,6 @@ impl ModelOverlay {
         }
     }
 
-    /// Starts the F6 setup for the previewed provider, reusing the native setup stages.
     pub fn begin_reconfiguration(&mut self) {
         let Some(action) = self.reconfiguration() else {
             return;
@@ -562,8 +543,6 @@ impl ModelOverlay {
         choice.is_identity(self.inventory.default.as_ref())
     }
 
-    /// The row that keeps the highlight when `choice` leaves the visible-only list: the next
-    /// row, or the previous one at the end.
     pub fn visible_neighbor(&self, choice: &ModelChoice) -> Option<String> {
         let row = self.selected_row()?;
         let index = row
@@ -587,13 +566,11 @@ impl ModelOverlay {
         self.memory.entry(key).or_default().highlight = Some(model);
     }
 
-    /// First visible row of the provider list, keeping the previewed provider in view.
     pub fn provider_start(&self, rows: &[ProviderRow<'_>], selected: usize, page: usize) -> usize {
         self.provider_top
             .start(rows.iter().map(|row| &row.key), selected, page)
     }
 
-    /// First visible row of one provider's model list, which remembers its own position.
     pub fn model_start(&self, row: &ProviderRow<'_>, selected: usize, page: usize) -> usize {
         self.model_top(&row.key).start(
             row.models.iter().map(|choice| &choice.model),
@@ -609,8 +586,6 @@ impl ModelOverlay {
             .unwrap_or_default()
     }
 
-    /// Commits the windows that navigation just moved, for the provider list and the previewed
-    /// provider's model list.
     pub fn reveal(&mut self, page: usize) {
         let rows = self.provider_rows();
         let Some(selected) = self.selected_provider_index(&rows) else {
@@ -639,7 +614,6 @@ impl ModelOverlay {
         self.focus = ModelFocus::Models;
     }
 
-    /// Replaces the projection while keeping reachability already known for the same endpoint.
     /// Returns the providers whose endpoint this dialog has not probed yet.
     pub fn replace_inventory(&mut self, mut inventory: ModelInventory) -> Vec<ProviderSpec> {
         let mut unprobed = Vec::new();
@@ -683,8 +657,7 @@ impl ModelOverlay {
         self.reconcile_selection();
     }
 
-    /// Starts a new reachability round. Probes from earlier rounds no longer apply, and every
-    /// endpoint that needs no credential is checked again. Returns the endpoints to probe.
+    /// Returns the endpoints to probe; probes from earlier rounds no longer apply.
     pub fn restart_reachability(&mut self, generation: u64) -> Vec<ProviderSpec> {
         self.generation = generation;
         self.inventory
@@ -751,8 +724,6 @@ impl ModelOverlay {
         self.phase = ModelPhase::Setup(Box::new(login));
     }
 
-    /// Setup for the highlighted custom row: the staged draft when one exists, so its fields can
-    /// be revised, otherwise a blank form.
     pub fn custom_setup(&self) -> LoginOverlay {
         self.staged
             .as_ref()

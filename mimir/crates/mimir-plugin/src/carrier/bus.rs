@@ -2,9 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Plugin-to-plugin services. A provider publishes one [`BusEndpoint`] per
-//! service named in its manifest; consumers resolve them as ordinary Context
-//! Services, so provider changes reactivate their consumers.
+//! A provider publishes one `BusEndpoint` per manifest service; provider changes reactivate its consumers.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -17,7 +15,6 @@ use super::{GuestInterceptor, GuestStore, agent_types, bindings, driver::Invocat
 
 use bindings::mimir::bus::bus as wit;
 
-/// A service another plugin serves through its `bus-provider` export.
 #[derive(Clone)]
 pub(crate) struct BusEndpoint {
     interceptor: GuestInterceptor,
@@ -54,8 +51,7 @@ impl BusEndpoint {
     }
 }
 
-/// The Context key of a named plugin service. Names are interned: each
-/// distinct name from a manifest is leaked once.
+/// Names are interned: each distinct manifest name is leaked once.
 pub(crate) fn service_key(name: &str) -> ServiceKey<BusEndpoint> {
     static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
     let mut names = NAMES
@@ -73,7 +69,6 @@ pub(crate) fn service_key(name: &str) -> ServiceKey<BusEndpoint> {
     ServiceKey::new(name)
 }
 
-/// Endpoints a consumer resolved at activation, by service name.
 pub(super) type BusEndpoints = Arc<HashMap<String, BusEndpoint>>;
 
 impl wit::Host for GuestStore {}

@@ -32,7 +32,6 @@ def tool(provider, stream, call_id, name, arguments):
 
 
 def text(body):
-    """Every string the model receives in one request."""
     found = []
     def walk(value):
         if isinstance(value, str):
@@ -136,7 +135,6 @@ def main():
         assert working["children"][0]["label"] == "Native child inspection", working
         assert working["children"][0]["profile"] == "general-purpose", working
         report["summary_while_working"] = working
-        # Parent and child provider requests may race; identify actual native scoped input.
         streams = {}
         for _ in range(2):
             body, stream = provider.pending.get(timeout=TIMEOUT)
@@ -188,15 +186,11 @@ def main():
         report["checks"].append("captured exact child cut, whole oversized entry hydration and clipped result; repeat inspection preserves completion_pending")
         frontend.call("close_view", {"subscription": opened["subscription"]})
         reopened = frontend.call("view", {"conversation_id": conversation})
-        # Native captures children as of the root cut, not independently current
-        # children. A parent mid-response can still have a pre-launch root cut;
-        # its retained ordered suffix then replays the child forward.
         captured = next((c for c in reopened["event"]["children"] if c["handle"] == handle and c["attempt"] == 1 and c["status"] == "completed"), None)
         if captured is None:
             captured = child_event(frontend, handle, terminal=True, subscription=reopened["subscription"])
         assert captured["attempt"] == 1 and captured["status"] == "completed"
         assert captured["completion_pending"] is True
-        # Only the parent model claims its result, then starts a continued attempt.
         tool(provider, streams["root"], "parent-boundary", "wait_for_updates", {"timeout_seconds": 1})
         body, root_stream = request(provider)
         assert "FIRST_EXACT_OUTCOME" in json.dumps(body["messages"]), "parent still receives retained completion after inspection"
@@ -247,7 +241,6 @@ def main():
         note = "<message>" + guidance + "</message>"
         assert "<user_subagent_actions>" in text(body) and note in text(body), text(body)
         assert text(body).count("<user_subagent_actions>") == 1
-        # A third attempt the user stops while it waits on its model.
         tool(provider, root_stream, "continue-third", "agent", {"operation": {"kind": "continue", "handle": handle},
             "brief": {"objective": "Continue once more."}, "description": "Third native attempt", "run_in_background": True})
         child_event(frontend, handle, attempt=3)

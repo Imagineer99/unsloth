@@ -23,7 +23,6 @@ use crate::{
     usage::USAGE_QUERY_SERVICE,
 };
 
-/// A host service required by an executable import or resource identity.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum HostImport {
     WasiP2,
@@ -72,7 +71,6 @@ const fn entry(interface: &'static str, service: HostImport, fixture: &'static s
     }
 }
 
-/// Mimir interfaces declare semantic services; WASI families use the runtime linker.
 const IMPORT_REGISTRY: [ImportEntry; 29] = [
     entry(
         "mimir:host/host-paths@2.0.0",
@@ -258,9 +256,7 @@ impl HostImport {
         }
     }
 
-    /// Services present in every root are required. The rest are optional:
-    /// the plugin activates without them, its calls report the Service as
-    /// unavailable, and it reactivates when a provider appears.
+    /// Services present in every root are required; the plugin activates without the optional ones.
     fn add_requirement(self, spec: ComponentSpec) -> ComponentSpec {
         match self {
             import if import.is_host_system() => spec.require(HOST_SYSTEM_SERVICE),
@@ -292,8 +288,7 @@ impl HostImport {
             agent, agents, bus, commands, host, mcp, model, model_configuration, model_provider,
             plugin_core, prompt, services, sessions, state, tool_catalog, tools, tui, usage,
         };
-        // Generated implementations all share this store; each arm links only
-        // the interface selected by the component's actual imports.
+        // All generated implementations share this store; each arm links only the interface the component imports.
         macro_rules! link {
             ($package:ident::$interface:ident) => {
                 $package::$interface::add_to_linker::<_, component::HasSelf<GuestStore>>(
@@ -357,8 +352,7 @@ fn wasi_import(name: &str) -> Option<HostImport> {
     }
 }
 
-/// Shared value vocabulary conveys no executable authority. Resource identity,
-/// unlike an ordinary value type, still needs the service's linker registration.
+/// Shared value types convey no authority; a resource still needs the service's linker registration.
 fn needs_runtime_import(engine: &Engine, item: &component::types::ComponentItem) -> bool {
     use component::types::ComponentItem;
     match item {
@@ -370,9 +364,7 @@ fn needs_runtime_import(engine: &Engine, item: &component::types::ComponentItem)
     }
 }
 
-/// Classify names on the compatible line that Wasmtime will resolve. Linking
-/// still checks every imported function and resource; a matching name is not
-/// proof of structural or behavioral compatibility.
+/// A matching name is not proof of compatibility; linking still checks every function and resource.
 pub(crate) fn compatible_interface(requested: &str, supported: &str) -> bool {
     if requested == supported {
         return true;
@@ -469,7 +461,6 @@ mod tests {
                 .is_some_and(|(_, version)| semver::Version::parse(version).is_ok())
         }));
         for entry in IMPORT_REGISTRY {
-            // Fixtures are WAT files under this crate or `cargo guests` names.
             let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(entry.fixture);
             let bytes = if path.extension().is_some_and(|extension| extension == "wat") {
                 wat::parse_file(&path).expect("valid registry WAT fixture")
@@ -559,8 +550,7 @@ mod tests {
             .wasm_component_model_async(true)
             .concurrency_support(true);
         let engine = Engine::new(&config).unwrap();
-        // An empty instance has no service authority; exercise a real resource
-        // and constructor so both admission and Wasmtime's type check run.
+        // An empty instance has no service authority, so import a real resource and constructor.
         for version in ["9.0.1", "9.1.0"] {
             let bytes = wat::parse_str(format!(
                 r#"(component
@@ -589,7 +579,6 @@ mod tests {
             .wasm_component_model_async(true)
             .concurrency_support(true);
         let engine = Engine::new(&config).unwrap();
-        // A guest that imports only the methods it uses links to the full host.
         let bytes = wat::parse_str(
             r#"(component
                 (type $service (instance
@@ -624,7 +613,6 @@ mod tests {
             .wasm_component_model_async(true)
             .concurrency_support(true);
         let engine = Engine::new(&config).unwrap();
-        // A component that imports only `report`, not `style-row` or `acquire`.
         let bytes = wat::parse_str(
             r#"(component
                 (type $runtime (instance

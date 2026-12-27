@@ -41,7 +41,6 @@ Adapt or omit sections based on what the repository contains:
 - After writing `AGENTS.md`, summarize what was created and mention important unknowns that were intentionally left out.
 "#;
 
-/// What the user says when resuming a goal that waits for them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GoalGuidance {
     AcceptAlternative,
@@ -64,7 +63,6 @@ pub enum GoalCommand {
         objective: Option<String>,
         max_rounds: Option<NonZeroU32>,
     },
-    /// Replaces every term the user set.
     EditTerms {
         objective: String,
         done_when: Vec<String>,
@@ -149,7 +147,6 @@ const EMPTY_EDIT: SessionCommandParseError = SessionCommandParseError {
     message: "Give the goal a new objective, a turn limit such as 40t, or both",
 };
 
-/// Splits an optional leading turn limit such as `30t` from the text after it.
 /// `-- text` keeps text that starts with a digit.
 fn split_turn_limit(tail: &str) -> Result<(Option<NonZeroU32>, &str), SessionCommandParseError> {
     if let Some(text) = tail.strip_prefix("--").and_then(|rest| {

@@ -2,9 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! One keyed entry, `root[section][key]`, of a JSON configuration document,
-//! bound to the document revision it was read at. Plugin policy, skill policy
-//! and MCP server records are all edited through this.
 use std::io;
 
 use serde_json::{Map, Value};
@@ -39,12 +36,10 @@ impl JsonEntry {
         &self.key
     }
 
-    /// The stored value, or `None` when absent.
     pub(crate) fn value(&self) -> Option<&Value> {
         self.document.value().get(self.section)?.get(&self.key)
     }
 
-    /// The entry object with `enabled` set; an absent or null entry starts empty.
     pub(crate) fn with_enabled(&self, enabled: bool) -> io::Result<Value> {
         let mut fields = match self.value() {
             Some(Value::Object(fields)) => fields.clone(),
@@ -60,13 +55,11 @@ impl JsonEntry {
         Ok(Value::Object(fields))
     }
 
-    /// Insert or replace the entry, or remove it with `None`. Other entries and
-    /// unknown fields survive; a stale revision fails with `WouldBlock`.
+    /// A stale revision fails with `WouldBlock`; `None` removes the entry.
     pub(crate) fn write(&self, value: Option<Value>) -> io::Result<Self> {
         self.write_with_inputs(value, &[])
     }
 
-    /// Commit while retaining protection of every native validation input.
     pub(crate) fn write_with_inputs(
         &self,
         value: Option<Value>,

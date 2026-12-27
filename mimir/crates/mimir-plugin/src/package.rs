@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Package discovery, validation, and transactional installation.
-
 use crate::PluginRuntime;
 
 mod installation;
@@ -44,7 +42,6 @@ impl Frontend {
     }
 }
 
-/// The owner of one plugin activation and its resources.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum PluginLifetime {
@@ -94,7 +91,6 @@ impl Diagnostic {
         }
     }
 
-    /// Names the plugin, or the package path when its ID is unknown.
     #[must_use]
     pub fn attributed(&self) -> String {
         let subject = self
@@ -124,11 +120,7 @@ pub struct Package {
 }
 
 impl Package {
-    /// Stages only the manifest, built artifact, and explicitly declared assets.
-    ///
-    /// # Errors
-    /// Returns manifest, staging, or package validation errors. Invalid artifact
-    /// and asset declarations are rejected before any staging bytes are written.
+    /// Rejects invalid artifact and asset declarations before writing any staging bytes.
     pub fn stage_built(source: &Path, wasm: &Path, destination: &Path) -> Result<Self, String> {
         if !ordinary_entry(source)?.is_dir() {
             return Err("build source must be an ordinary directory".into());
@@ -165,7 +157,6 @@ impl Package {
         validated_package(destination)
     }
 
-    /// The manifest name, or the id when the package has none.
     #[must_use]
     pub fn display_name(&self) -> &str {
         self.metadata.name.as_deref().unwrap_or(&self.id)
@@ -207,11 +198,9 @@ impl PackageServices {
     }
 }
 
-/// Optional descriptive manifest fields, shown by `mimir plugin list` and
-/// `/extensions`. They never affect loading.
+/// Descriptive manifest fields that never affect loading.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PackageMetadata {
-    /// Human-readable name; the id is shown when absent.
     pub name: Option<String>,
     pub description: Option<String>,
     pub authors: Vec<String>,
@@ -258,7 +247,6 @@ struct Manifest {
 }
 
 impl CatalogScan {
-    /// Enumerates and validates one approved global catalog root.
     #[must_use]
     pub fn scan(root: &Path) -> Self {
         let _lock = match catalog_lock(root) {
@@ -389,15 +377,7 @@ impl CatalogScan {
 }
 
 impl PluginRuntime {
-    /// Validates and installs package bytes with optional host-written provenance.
-    ///
-    /// Replacements preserve the manifest-selected destination and user settings.
-    /// Catalog access recovers interrupted mutations before scanning or writing.
-    ///
-    /// # Errors
-    /// Returns validation, provenance, or filesystem errors. Before commit, errors
-    /// restore the prior package. After commit, cleanup errors retain the new bytes
-    /// and report that temporary journal cleanup remains pending.
+    /// Errors before commit restore the prior package; cleanup errors after commit keep the new bytes.
     pub fn install_with_receipt(
         &self,
         source: &Path,

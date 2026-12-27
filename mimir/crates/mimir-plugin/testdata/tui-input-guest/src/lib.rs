@@ -19,7 +19,6 @@ struct State {
     second: tui::InputHandler,
     surface: tui::SurfaceHandle,
     calls: usize,
-    /// Which retained handler the latest input borrowed, by its host identity.
     fired: &'static str,
 }
 thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None) }; }
@@ -106,8 +105,6 @@ impl exports::mimir::plugin_core::lifecycle::Guest for GuestUi {
         let first = tui::InputHandler::new();
         let second = tui::InputHandler::new();
         assert_ne!(first.id(), second.id(), "handler identities are unique");
-        // Without an attached TUI the plugin stays active and shows nothing;
-        // attaching one reactivates it.
         let Ok(mut surfaces) = tui::commit(&[scene(&first, &second, 0, "none")]) else {
             return;
         };

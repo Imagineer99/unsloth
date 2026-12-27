@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Cross-platform process tree control for shell commands.
-
 use std::time::Duration;
 
 const TERMINATION_GRACE: Duration = Duration::from_millis(100);
@@ -11,14 +9,12 @@ const TERMINATION_GRACE: Duration = Duration::from_millis(100);
 #[cfg(target_os = "linux")]
 mod owner_loss;
 
-/// Keeps Linux owner-loss protection active until the shell supervisor settles.
 #[must_use = "keep shell ownership alive through process and output settlement"]
 pub struct ShellOwnership {
     #[cfg(target_os = "linux")]
     protection: owner_loss::Ownership,
 }
 
-/// Exact guardian retirement signal shared with retained terminal cancellation.
 #[derive(Clone)]
 pub struct ShellRetirement {
     #[cfg(target_os = "linux")]
@@ -26,14 +22,12 @@ pub struct ShellRetirement {
 }
 
 impl ShellRetirement {
-    /// Terminates only the owned group, retaining its anchor through the grace period.
     pub async fn terminate(&self) -> std::io::Result<()> {
         #[cfg(target_os = "linux")]
         self.protection.terminate().await?;
         Ok(())
     }
 
-    /// Coordinates synchronous teardown with every pending async force step.
     pub fn force(&self) -> std::io::Result<()> {
         #[cfg(target_os = "linux")]
         self.protection.force()?;
@@ -42,7 +36,6 @@ impl ShellRetirement {
 }
 
 impl ShellOwnership {
-    /// The launch's exact guardian, without retaining the supervisor lifetime pipe.
     pub fn retirement(&self) -> Option<ShellRetirement> {
         #[cfg(target_os = "linux")]
         {
@@ -56,7 +49,6 @@ impl ShellOwnership {
         }
     }
 
-    /// Attaches the exact guardian identity after successful shell spawn.
     pub fn watch(&mut self, pid: u32) -> std::io::Result<()> {
         #[cfg(target_os = "linux")]
         self.protection.watch(pid)?;
@@ -65,7 +57,6 @@ impl ShellOwnership {
         Ok(())
     }
 
-    /// Whether the group still holds processes beside the guardian.
     pub fn has_other_processes(&self) -> bool {
         #[cfg(target_os = "linux")]
         {
@@ -77,9 +68,7 @@ impl ShellOwnership {
         }
     }
 
-    /// Retires the private group and awaits its exact guardian before settlement.
-    /// Returns whether the command lifetime `deadline` expired before the group
-    /// retired; a bounded forced cleanup within that lifetime returns `false`.
+    /// Returns whether the command `deadline` expired before the group retired.
     pub async fn retire(self, deadline: tokio::time::Instant) -> std::io::Result<bool> {
         #[cfg(target_os = "linux")]
         {
@@ -93,8 +82,7 @@ impl ShellOwnership {
     }
 }
 
-/// Gives a spawned shell a tree boundary when the platform supports it.
-/// Linux also requires kernel pidfds so abrupt native-owner loss retires the group.
+/// Linux also requires kernel pidfds, so abrupt loss of the native owner retires the process group.
 pub fn configure_shell_command(
     command: &mut tokio::process::Command,
 ) -> std::io::Result<ShellOwnership> {
@@ -108,7 +96,6 @@ pub fn configure_shell_command(
     Ok(ownership)
 }
 
-/// Gives a process its own group.
 #[cfg(unix)]
 pub fn configure_platform_command(command: &mut tokio::process::Command) {
     command.process_group(0);
@@ -116,8 +103,7 @@ pub fn configure_platform_command(command: &mut tokio::process::Command) {
 
 #[cfg(windows)]
 pub fn configure_platform_command(command: &mut tokio::process::Command) {
-    // Isolate each shell in its own Windows process group. `taskkill /T` then owns a stable
-    // descendant root even when the host itself is already running inside a job object.
+    // Own group gives `taskkill /T` a stable descendant root even when the host already runs in a job object.
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     command.creation_flags(CREATE_NEW_PROCESS_GROUP);
 }
@@ -125,21 +111,17 @@ pub fn configure_platform_command(command: &mut tokio::process::Command) {
 #[cfg(not(any(unix, windows)))]
 pub fn configure_platform_command(_command: &mut tokio::process::Command) {}
 
-/// Terminates a shell process tree and waits briefly for shutdown.
 #[cfg(not(target_os = "linux"))]
 pub async fn terminate_process_tree(pid: u32) {
     soft_terminate_process_tree_blocking(pid);
-    // Keep the delay short: this is used in cancellation paths where returning promptly matters,
-    // but a small grace period lets SIGTERM/taskkill reap cooperative children before fallback.
+    // Keep short: cancellation paths must return promptly; the grace only lets cooperative children be reaped.
     tokio::time::sleep(TERMINATION_GRACE).await;
     #[cfg(test)]
     crate::test_support::before_shell_force().await;
     force_terminate_process_tree_blocking(pid);
 }
 
-/// Terminates what is left of a shell's process group after the shell itself
-/// was reaped. Only the group is signalled: the reaped PID may already name an
-/// unrelated process, but the group ID stays reserved while any member lives.
+/// Signals only the group: the reaped PID may already name an unrelated process.
 #[cfg(not(target_os = "linux"))]
 pub async fn terminate_process_group(pid: u32) {
     signal_process_group(pid, false);
@@ -164,7 +146,6 @@ fn signal_process_group(pid: u32, force: bool) {
 #[cfg(not(unix))]
 fn signal_process_group(_pid: u32, _force: bool) {}
 
-/// Terminates a shell process tree from synchronous teardown paths.
 #[cfg(not(target_os = "linux"))]
 pub fn terminate_process_tree_blocking(pid: u32) {
     soft_terminate_process_tree_blocking(pid);

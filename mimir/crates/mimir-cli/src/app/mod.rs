@@ -48,7 +48,6 @@ use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 
-// Visual redraws are capped at 60 FPS.
 pub(crate) const VISUAL_FRAME_INTERVAL: Duration = Duration::from_micros(16_667);
 
 const STREAMING_STATUS_INTERVAL: Duration = Duration::from_millis(100);
@@ -565,12 +564,10 @@ impl App {
             biased;
             signal = tokio::signal::ctrl_c() => signal.map_err(Into::into),
             result = async {
-                // The initial controller is opened with its resolved model before terminal entry.
                 self.run_loop(terminal).await
             } => result,
         };
-        // Restore the user's terminal before cleanup, but still join accepted work so plan
-        // persistence and newly opened attachments settle under their existing owners.
+        // Restore the terminal before cleanup, but still join accepted work so plan persistence settles.
         let restore = terminal.restore().map_err(color_eyre::eyre::Error::from);
         let transitions = self.drain_session_transitions().await;
         if let Some(task) = self.catalog_refresh.take() {
@@ -694,8 +691,7 @@ impl App {
 
     async fn handle_event(&mut self, event: Event) -> color_eyre::Result<()> {
         match event {
-            // Input and app events redraw by default: a handler never has to
-            // remember to, and an unchanged frame costs little.
+            // Input and app events redraw by default, so a handler never has to remember to.
             Event::Terminal(event, received_at) => match event {
                 ratatui::termina::Event::Key(key_event) if should_handle_key_event(key_event) => {
                     self.handle_key_events(key_event).await?;
@@ -1038,8 +1034,6 @@ impl App {
         self.refresh_command_availability();
     }
 
-    /// F2 and `/warnings` open the warnings view in place of the composer; F2
-    /// closes it again.
     fn toggle_warnings(&mut self) {
         self.state.view.overlay = if matches!(self.state.view.overlay, Overlay::Warnings(_)) {
             Overlay::None
@@ -1188,11 +1182,7 @@ impl Default for App {
     }
 }
 
-/// Opening a session parses, projects and renders its whole saved history on
-/// worker threads, and retiring one drops its history. glibc keeps those freed
-/// pages in per-thread arenas, so without a trim a long session holds its
-/// transient peak as RSS. The trim runs off the UI thread; requests made while
-/// one runs coalesce into a single trim after it.
+/// glibc keeps freed pages in per-thread arenas, so without a trim a session holds its peak as RSS.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn release_freed_heap() {
     static TRIM: HeapTrim = HeapTrim::new();

@@ -2,8 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-/// Plain terminal text for retained-process history and snapshots. Terminal
-/// control sequences must not escape into the application's own screen.
+/// Control sequences must not reach the app's screen.
 pub(crate) fn terminal_text(value: &str) -> String {
     let mut result = String::new();
     let mut chars = value.chars().peekable();

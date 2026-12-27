@@ -2,14 +2,11 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Model listing for ChatGPT subscription accounts.
-
 use serde::Deserialize;
 
 use crate::{DiscoveredModel, DiscoveredModelMetadata};
 
-/// Client version reported to the model listing. ChatGPT only lists the models a
-/// client version supports, so newer models stay hidden until this is raised.
+/// ChatGPT lists only models this client version supports, so newer ones stay hidden until raised.
 pub(crate) const CHATGPT_CLIENT_VERSION: &str = "0.170.0";
 
 #[derive(Deserialize)]
@@ -34,7 +31,6 @@ struct WireReasoningLevel {
     effort: String,
 }
 
-/// Returns the listing URL for a ChatGPT Responses base URL.
 pub(crate) fn models_url(base_url: &str) -> String {
     let base = base_url.trim_end_matches('/');
     let base = base.strip_suffix("/responses").unwrap_or(base);
@@ -42,8 +38,6 @@ pub(crate) fn models_url(base_url: &str) -> String {
     format!("{base}/codex/models?client_version={CHATGPT_CLIENT_VERSION}")
 }
 
-/// Selectable models in ChatGPT's ranking. Hidden models and malformed entries are
-/// skipped rather than failing the whole listing.
 pub(crate) fn parse_models(response: ModelsResponse) -> Vec<DiscoveredModel> {
     let mut models = response
         .models
@@ -73,7 +67,6 @@ pub(crate) fn parse_models(response: ModelsResponse) -> Vec<DiscoveredModel> {
                 reasoning_efforts: Some(efforts),
                 context_length: model.context_window,
                 input_modalities: model.input_modalities,
-                // Every ChatGPT model is an agentic text model that calls tools.
                 output_modalities: Some(vec!["text".to_string()]),
                 tool_call: Some(true),
                 ..DiscoveredModelMetadata::default()

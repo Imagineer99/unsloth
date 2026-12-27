@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Durable global model-request usage journal and pure statistics aggregation.
-
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Seek, SeekFrom, Write},
@@ -23,7 +21,6 @@ mod projection;
 pub use aggregation::aggregate_usage;
 use aggregation::{QueryAccumulator, SnapshotAccumulator};
 
-/// The global append-only usage journal.
 #[derive(Debug, Clone)]
 pub struct UsageJournal {
     path: PathBuf,
@@ -31,7 +28,6 @@ pub struct UsageJournal {
     query_lock_contended: std::sync::Arc<tokio::sync::Notify>,
 }
 
-/// One immutable completed model request.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UsageRecord {
@@ -46,7 +42,6 @@ pub struct UsageRecord {
 }
 
 impl UsageRecord {
-    /// Creates a completed request record with a new immutable id.
     #[must_use]
     pub fn new(
         completed_at: DateTime<Utc>,
@@ -70,14 +65,12 @@ impl UsageRecord {
     }
 }
 
-/// Runtime source of a completed model request.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum UsageSource {
     Main,
     Retry,
-    /// The goal completion review. The journal outlives sessions, so rows
-    /// written under the review's former name still read.
+    /// Keeps journal rows written under the review's former name readable.
     #[serde(alias = "verifier")]
     GoalReview,
     Compaction,
@@ -85,27 +78,21 @@ pub enum UsageSource {
 }
 
 impl UsageSource {
-    /// Whether the request is one of the conversation's own model turns
-    /// rather than an auxiliary call made on its behalf.
     #[must_use]
     pub const fn is_conversation(self) -> bool {
         matches!(self, Self::Main | Self::Retry)
     }
 }
 
-/// Aggregated global usage for the current local calendar periods.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UsageSnapshot {
     pub overview: UsagePeriods,
     pub models: Vec<ModelUsage>,
 
-    /// Global trailing 365-day activity.
     pub activity: Vec<DailyUsage>,
-    /// Invoking root session's trailing 365-day activity.
     pub session_activity: Vec<DailyUsage>,
 }
 
-/// Usage totals for all time, the invoking root session, and current week/month.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UsagePeriods {
     pub overall: UsageTotals,
@@ -114,30 +101,23 @@ pub struct UsagePeriods {
     pub month: UsageTotals,
 }
 
-/// Aggregated token, request, and root-session counts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UsageTotals {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub reasoning_tokens: u64,
     pub cache_read_tokens: u64,
-    /// Requests with an explicit cache-read count, including zero.
     pub cache_read_reported_requests: u64,
-    /// Total input of requests with explicit cache-read telemetry; ratio denominator.
     pub cache_reported_input_tokens: u64,
     pub cache_write_tokens: u64,
     pub requests: u64,
     pub sessions: u64,
     pub active_days: u64,
-    /// The conversation's own model turns (first attempts and retries). The
-    /// remaining requests are auxiliary calls (compaction, summaries, goal
-    /// review), whose one-off prompts rarely hit the cache and would otherwise
-    /// dilute the conversation's cache ratio.
+    /// Main and retry turns; auxiliary calls rarely hit the cache and would dilute its ratio.
     pub conversation: CacheTotals,
 }
 
 impl UsageTotals {
-    /// Cache figures of every request in these totals.
     #[must_use]
     pub const fn cache(&self) -> CacheTotals {
         CacheTotals {
@@ -148,7 +128,6 @@ impl UsageTotals {
         }
     }
 
-    /// Cache figures of the auxiliary requests: all but the conversation's.
     #[must_use]
     pub const fn auxiliary(&self) -> CacheTotals {
         CacheTotals {
@@ -166,14 +145,11 @@ impl UsageTotals {
     }
 }
 
-/// Cache-read figures of one group of requests.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CacheTotals {
     pub requests: u64,
     pub cache_read_tokens: u64,
-    /// Requests with an explicit cache-read count, including zero.
     pub cache_read_reported_requests: u64,
-    /// Total input of requests with explicit cache-read telemetry.
     pub cache_reported_input_tokens: u64,
 }
 
@@ -192,7 +168,6 @@ impl CacheTotals {
     }
 }
 
-/// One local calendar day in the trailing activity window.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DailyUsage {
     pub date: NaiveDate,
@@ -200,7 +175,6 @@ pub struct DailyUsage {
     pub requests: u64,
 }
 
-/// Usage periods for one concrete provider/model pair.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModelUsage {
     pub provider: String,
@@ -208,14 +182,13 @@ pub struct ModelUsage {
     pub periods: UsagePeriods,
 }
 
-/// Host-authorized scope for a bounded aggregate query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsageQueryScope {
     CurrentRoot,
     Global,
 }
 
-/// One aggregate query. `start_date = None` requests all-time totals and no daily buckets.
+/// `start_date = None` requests all-time totals and no daily buckets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsageQuery {
     pub scope: UsageQueryScope,
@@ -226,7 +199,6 @@ pub struct UsageQuery {
     pub timezone_offset_minutes: i16,
 }
 
-/// Provider/model totals for exactly the requested scope and date range.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UsageQueryModel {
     pub provider: String,
@@ -234,7 +206,7 @@ pub struct UsageQueryModel {
     pub totals: UsageTotals,
 }
 
-/// Bounded aggregate response. It never includes request IDs, paths, prompts, or session IDs.
+/// Never includes request IDs, paths, prompts or session IDs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UsageQueryResult {
     pub totals: UsageTotals,
@@ -243,7 +215,6 @@ pub struct UsageQueryResult {
 }
 
 impl UsageJournal {
-    /// Opens a journal at an explicit path.
     #[must_use]
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self {
@@ -253,30 +224,20 @@ impl UsageJournal {
         }
     }
 
-    /// Opens the process-global journal below `~/.mimir/agent`.
     #[must_use]
     pub fn global() -> Self {
         Self::new(global_usage_journal_path())
     }
 
-    /// Returns the journal path.
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// Durably appends one completed request.
-    ///
-    /// # Errors
-    /// Returns an error when the journal cannot be locked, validated, or written.
     pub async fn append(&self, record: &UsageRecord) -> Result<()> {
         self.append_all(std::slice::from_ref(record)).await
     }
 
-    /// Durably appends a group of completed requests in one locked write.
-    ///
-    /// # Errors
-    /// Returns an error when the journal cannot be locked, validated, or written.
     pub async fn append_all(&self, records: &[UsageRecord]) -> Result<()> {
         if records.is_empty() {
             return Ok(());
@@ -288,13 +249,7 @@ impl UsageJournal {
             .map_err(|error| MimirError::Config(format!("Usage journal task failed: {error}")))?
     }
 
-    /// Loads every complete request in append order.
-    ///
-    /// A serde-classified EOF in the unterminated final row is treated as an
-    /// interrupted append. Every malformed complete row is an error.
-    ///
-    /// # Errors
-    /// Returns an error when the journal cannot be locked, read, or parsed.
+    /// A truncated final row is treated as an interrupted append; a malformed complete row is an error.
     pub async fn load(&self) -> Result<Vec<UsageRecord>> {
         let journal = self.clone();
         let cancellation = CancellationToken::new();
@@ -420,8 +375,7 @@ fn inspect_journal_tail(file: &mut File, path: &Path) -> Result<(u64, bool)> {
     }
 }
 
-/// The publication callback must make the archive name durable before returning.
-/// Keep truncation here so every publication/sync error leaves the source intact.
+/// `publish` must make the archive name durable before returning, since truncation follows.
 fn recover_interrupted_tail(
     file: &mut File,
     path: &Path,
@@ -471,8 +425,7 @@ fn publish_interrupted_archive(
         FILE_ATTRIBUTE_NORMAL, MOVEFILE_WRITE_THROUGH, MoveFileExW, SetFileAttributesW,
     };
 
-    // Close the already-synced file but retain cleanup of its temporary name on
-    // error. tempfile's persist_noclobber uses MoveFileExW without WRITE_THROUGH.
+    // Avoid tempfile's `persist_noclobber`: it uses MoveFileExW without WRITE_THROUGH.
     let source = archive.into_temp_path();
     let source_wide: Vec<_> = source.as_os_str().encode_wide().chain(Some(0)).collect();
     let destination_wide: Vec<_> = destination
@@ -508,7 +461,6 @@ fn publish_interrupted_archive(
     ))
 }
 
-/// Returns the global journal path below `~/.mimir/agent`.
 #[must_use]
 pub fn global_usage_journal_path() -> PathBuf {
     std::env::var_os("HOME")
@@ -520,14 +472,12 @@ pub fn global_usage_journal_path() -> PathBuf {
         .join("usage.jsonl")
 }
 
-/// Read-only aggregate usage backend. Callers receive bounded summaries, never raw records.
 #[derive(Debug, Clone)]
 pub struct UsageService {
     journal: UsageJournal,
 }
 
 impl UsageService {
-    /// Maximum number of daily buckets returned by any query.
     pub const MAX_DAILY_BUCKETS: usize = 365;
 
     #[must_use]
@@ -537,13 +487,7 @@ impl UsageService {
         }
     }
 
-    /// Streams and aggregates completed requests off the async executor.
-    ///
-    /// Cancellation is cooperative, including while waiting for the journal lock.
     /// Owners must cancel and await this operation before reporting settled recovery.
-    ///
-    /// # Errors
-    /// Returns cancellation, journal validation or I/O errors.
     pub async fn snapshot<Tz>(
         &self,
         root_session_id: &str,
@@ -573,10 +517,6 @@ impl UsageService {
         result?
     }
 
-    /// Queries an authorized root/global aggregate without retaining provider payloads.
-    ///
-    /// # Errors
-    /// Returns cancellation, invalid bounds/offset/root, or journal I/O errors.
     pub async fn query(
         &self,
         query: &UsageQuery,
@@ -622,7 +562,6 @@ impl JournalLock {
             projection::check_cancelled(cancellation)?;
             match FileExt::try_lock_shared(&file) {
                 Ok(()) => return Ok(Self { file }),
-                // Windows reports ERROR_LOCK_VIOLATION, not ErrorKind::WouldBlock.
                 Err(error)
                     if error.raw_os_error() == fs2::lock_contended_error().raw_os_error() =>
                 {

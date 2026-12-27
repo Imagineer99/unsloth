@@ -2,9 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! F3 details for the highlighted provider or model. The view is offered only when it adds a
-//! fact the dialog cannot already show in full: a cut-off identity or error, an endpoint that
-//! differs from the built-in profile, or known model limits and capabilities.
+//! Details are offered only when they add a fact the dialog cannot already show in full.
 
 use std::sync::LazyLock;
 
@@ -91,8 +89,7 @@ pub(super) fn details(
     Details { rows, extra }
 }
 
-/// The endpoint and API format of a staged draft or of a provider configured away from its
-/// built-in profile. Built-in defaults add nothing worth a details view.
+/// Built-in defaults return `None`: they add nothing worth a details view.
 fn custom_endpoint(model: &ModelOverlay) -> Option<(String, &'static str)> {
     let spec = if model.staged_is_selected() {
         model

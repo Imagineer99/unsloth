@@ -74,7 +74,6 @@ pub(crate) fn render(record: &mimir_types::GoalRecord) -> String {
     }
     text
 }
-/// Seconds from the goal's start to its completion, when both times parse.
 pub(crate) fn elapsed_seconds(started_at: &str, completed_at: &str) -> Option<u64> {
     let started = chrono::DateTime::parse_from_rfc3339(started_at).ok()?;
     let completed = chrono::DateTime::parse_from_rfc3339(completed_at).ok()?;

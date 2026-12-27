@@ -2,8 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-/// Host-owned local process execution. Process resources are Activation-owned;
-/// dropping one kills and reaps its work.
+/// Dropping a process kills and reaps its work.
 interface process {
     use mimir:plugin-core/plugin-runtime@3.0.0.{call-context};
     record environment-variable {
@@ -49,8 +48,7 @@ interface process {
         completion: future<result<exit-status, process-error>>,
     }
 
-    /// The child leads a new session without a controlling terminal, so it can
-    /// never prompt on the user's terminal; without `stdin` it reads end-of-file.
+    /// The child has no controlling terminal; without `stdin` it reads end-of-file.
     start: func(context: borrow<call-context>, options: start-options, stdin: option<stream<u8>>) -> result<running, process-error>;
 
 }

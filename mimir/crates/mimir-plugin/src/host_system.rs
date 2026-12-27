@@ -27,7 +27,6 @@ pub const HOST_SYSTEM_SERVICE: ServiceKey<HostSystemService> = ServiceKey::new("
 /// Effects already observed outside Wasm cannot be rolled back during recovery.
 pub const HOST_SYSTEM_RECOVERY_LIMITATIONS: &str =
     "file mutations, process output, packets, requests, accepted traffic are not rolled back";
-/// Session-owned configuration for the trusted plugin Host System Service.
 #[derive(Clone)]
 pub struct HostSystemService {
     frontend: Frontend,
@@ -56,8 +55,7 @@ impl HostSystemService {
         Self {
             frontend,
             workspace: workspace.as_ref().to_path_buf(),
-            // Trusted Components see the same launch environment as their
-            // host-managed subprocesses. Never include its values in diagnostics.
+            // Never include environment values in diagnostics.
             environment: environment_snapshot(env::vars_os().filter_map(|(name, value)| {
                 Some((name.into_string().ok()?, value.into_string().ok()?))
             })),
@@ -124,9 +122,7 @@ impl HostSystemService {
     }
 }
 
-/// Guest stdout or stderr. Each line becomes one diagnostic however the guest
-/// splits its writes: WASI 0.3 opens a stream per `write-via-stream` and std on
-/// WASI 0.2 a stream per handle, so the partial line is shared by all of them.
+/// Guest writes may split a line across streams, so all streams share the partial line.
 #[derive(Clone)]
 struct DiagnosticOutput {
     line: std::sync::Arc<PendingLine>,
@@ -156,7 +152,6 @@ struct PendingLine {
     bytes: std::sync::Mutex<Vec<u8>>,
 }
 
-/// A line longer than this is emitted in pieces.
 const MAX_PENDING_LINE: usize = 64 * 1024;
 
 impl PendingLine {
@@ -186,7 +181,6 @@ impl PendingLine {
     }
 }
 
-/// The unterminated last line is emitted when the activation's store goes.
 impl Drop for PendingLine {
     fn drop(&mut self) {
         let pending = std::mem::take(
@@ -246,7 +240,7 @@ fn environment_snapshot(
         .collect()
 }
 
-// Bounds leaked WASI handles per activation, not intended concurrent use.
+// Bounds leaked WASI handles per activation.
 const MAX_HOST_RESOURCES_PER_ACTIVATION: usize = 65_536;
 
 fn resource_table() -> ResourceTable {
@@ -267,8 +261,7 @@ pub(crate) struct HostSystemState {
 }
 
 impl HostSystemState {
-    /// Move P2 adapter workers out before dropping the store so recovery can
-    /// cancel and join them. P3 adapters are owned by `run_concurrent`.
+    /// Take P2 workers before dropping the store so recovery can cancel and join them.
     pub(crate) fn take_io(
         &mut self,
     ) -> (

@@ -4,7 +4,6 @@
 
 package mimir:tool-catalog@6.0.0;
 
-/// Owner-scoped access to the session's sole live Tool Catalog.
 interface tool-catalog {
     use mimir:json/types@1.0.0.{json-value};
     use mimir:presentation/types@4.0.0.{tool-presentation};
@@ -24,7 +23,7 @@ interface tool-catalog {
     record contribution {
         callback: agent-interceptor,
         descriptor: descriptor,
-        /// Optional exact generation to take over. Omitting it adds a vacant name.
+        /// Exact generation to take over; omitting it adds a vacant name.
         expected-generation: option<u64>,
         pin-predecessor: bool,
     }
@@ -34,15 +33,13 @@ interface tool-catalog {
     /// One atomically published, activation-owned set of tool generations.
     resource registration {
         generations: func() -> list<u64>;
-        /// Atomically publishes replacements against this registration's exact
-        /// generations. A rejected replacement leaves the previous set live.
+        /// A rejected replacement leaves the previous set live.
         replace: func(contributions: list<contribution>) -> result<registration, string>;
         /// Closes admission and waits for calls pinned to these generations.
         close: async func(context: borrow<call-context>) -> result<_, string>;
     }
     publish: func(contributions: list<contribution>) -> result<registration, string>;
 
-    /// A reversible, owner-scoped structural suppression.
     resource suppression {
         close: async func(context: borrow<call-context>) -> result<_, string>;
     }

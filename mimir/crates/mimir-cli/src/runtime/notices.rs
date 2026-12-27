@@ -2,15 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Coalesced plugin status notices delivered at a session's model boundaries.
-//!
-//! One queue belongs to each logical session. The root agent claims every
-//! pending notice at its next model boundary, together with background subagent
-//! completions. A wake notice also signals the session's boundary signal, so a
-//! `wait_for_updates` call returns and an idle session starts a delivery run.
-//!
-//! The host also posts a plugin's carrier failures and restarts on its behalf,
-//! keyed `plugin-status:<plugin>`, to the sessions that plugin serves.
+//! Plugin status notices, claimed by the root agent at its next model boundary.
 
 use std::sync::{Arc, Mutex, Weak};
 
@@ -24,10 +16,8 @@ const MAX_KEY_CHARS: usize = 120;
 const MAX_TITLE_CHARS: usize = 120;
 const MAX_BODY_BYTES: usize = 4 * 1024;
 
-/// A notice as posted by a plugin, before attribution to its id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PluginNotice {
-    /// The posting plugin's display name.
     pub(crate) name: String,
     pub(crate) key: String,
     pub(crate) title: String,
@@ -35,7 +25,7 @@ pub(crate) struct PluginNotice {
     pub(crate) wake: bool,
 }
 
-/// Undelivered notices keyed by `(plugin, key)`; a newer notice replaces an older one.
+/// A newer notice with the same `(plugin, key)` replaces the older one.
 #[derive(Debug, Clone)]
 pub(crate) struct SessionNotices {
     pending: Arc<Mutex<Vec<mimir_types::PluginNotice>>>,
@@ -50,10 +40,6 @@ impl SessionNotices {
         }
     }
 
-    /// Queues `plugin`'s notice and returns whether it asks to wake the session.
-    ///
-    /// # Errors
-    /// Returns an error when the notice exceeds its limits.
     pub(crate) fn post(&self, plugin: &str, notice: PluginNotice) -> Result<bool, String> {
         validate(&notice)?;
         let PluginNotice {
@@ -101,12 +87,10 @@ impl SessionNotices {
         Ok(wake)
     }
 
-    /// Claims every pending notice for one delivery.
     pub(crate) fn take(&self) -> Vec<mimir_types::PluginNotice> {
         std::mem::take(&mut *self.pending.lock().expect("plugin notice mutex poisoned"))
     }
 
-    /// Counts pending notices that asked to wake the session.
     pub(crate) fn waking(&self) -> usize {
         self.pending
             .lock()
@@ -116,7 +100,6 @@ impl SessionNotices {
             .count()
     }
 
-    /// Resolves once a wake notice is pending.
     pub(crate) async fn wake_pending(&self) {
         loop {
             let observed = self.boundary.generation();
@@ -128,10 +111,7 @@ impl SessionNotices {
     }
 }
 
-/// Reports the carrier failures and restarts of one composition root's plugins
-/// as non-wake `plugin-status:<plugin>` notices. A session root serves only
-/// `session`. The process root (`None`) is one shared mount behind every
-/// session, so each live session hears about it.
+/// The process root (`None`) is shared by every session, so each live session gets the notice.
 pub(crate) fn plugin_status_sink(
     sessions: Weak<LiveSessions>,
     session: Option<String>,
@@ -163,10 +143,8 @@ pub(crate) fn plugin_status_sink(
     })
 }
 
-/// What a session loses while a plugin is down.
 const UNAVAILABLE: &str = "until then its tools, commands and panels are unavailable";
 
-/// The one notice describing `status`, attributed to the plugin it concerns.
 fn plugin_status_notice(status: &PluginStatus) -> (String, PluginNotice) {
     let (plugin, title, body) = match status {
         PluginStatus::Failed {

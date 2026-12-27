@@ -69,7 +69,7 @@ use crate::{
 
 use super::{PluginSelectionPlan, SessionEventPersistence, SessionFrontend, select_plugins};
 
-/// Frontend-neutral process host created exactly once for one CLI invocation.
+/// Created exactly once for one CLI invocation.
 #[derive(Clone, Debug)]
 pub(crate) struct RuntimeHost {
     config_store: Arc<ConfigStore>,
@@ -86,13 +86,11 @@ pub(crate) struct RuntimeHost {
     process_plugins: Arc<tokio::sync::Mutex<Option<process::RuntimePlugins>>>,
 
     plugin_operation: Arc<tokio::sync::Mutex<()>>,
-    // Synchronous projection of the keyed runtime loader for frontend chrome.
     process_plugin_names: Arc<std::sync::RwLock<Vec<String>>>,
 }
 
 const GUEST_OBSERVATION_CAPACITY: usize = 64;
 
-/// Inputs needed to compose one Mimir session.
 pub(crate) struct SessionHostOpen {
     pub(crate) session_config: SessionConfig,
     pub(crate) mode: SessionMode,
@@ -124,7 +122,6 @@ pub(crate) enum SessionOpenError {
     },
 }
 
-/// What an assembled session host still acquires through its own lifecycle.
 struct SessionAcquisition {
     credentials: HashMap<String, ProviderCredential>,
     required_mcp: Vec<String>,
@@ -142,14 +139,12 @@ impl std::fmt::Debug for SessionOpenError {
     }
 }
 
-/// Result of waiting for Mimir-native background subagents after a turn.
 #[derive(Debug)]
 pub(crate) enum SessionHostFollowUp {
     Ready(Vec<mimir_agent::PromptCommandSubagentCompletion>),
     Finished,
 }
 
-/// Aggregate result of a bounded host cleanup attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SessionHostShutdownOutcome {
     pub(crate) parent: mimir_agent::HostCleanupStatus,
@@ -199,21 +194,16 @@ impl SessionHostShutdownOutcome {
     }
 }
 
-/// Frontend-neutral composition root for one logical session.
-///
-/// Protocol adapters own ordering and presentation. This host owns the Context,
-/// native resources, and agent generations for exactly one logical session.
+/// Owns the Context, native resources and agent generations of exactly one logical session.
 pub(crate) struct SessionHost {
     pub(crate) session_config: SessionConfig,
     pub(crate) mode: SessionMode,
-    /// Selects this session's plugins: a session plugins create is headless
-    /// even inside a TUI process, so TUI-only plugins are not mounted in it.
+    /// A session created by plugins is headless even inside a TUI process, so it mounts no TUI-only plugins.
     frontend: SessionFrontend,
 
     interactive: bool,
     pub(crate) connected_provider: Option<Connection>,
-    /// Stored credential the live agent generation was built under, so request-only
-    /// configuration can tell when a saved key or login has since been replaced.
+    /// Credential the live agent was built under, used to detect a since-replaced key or login.
     connected_credential: Option<ProviderCredential>,
     pub(crate) trace_recorder: Option<AgentTraceRecorder>,
     pub(crate) memory: Arc<mimir_memory::JsonlSessionStore>,
@@ -268,7 +258,6 @@ pub(crate) struct SessionHost {
 }
 
 impl RuntimeHost {
-    /// Studio's local-model service, when Studio launched this process.
     pub(crate) fn studio(&self) -> Option<&studio_local::StudioLocal> {
         self.studio_local.as_ref()
     }
@@ -422,7 +411,6 @@ impl SessionHost {
     pub(crate) fn composition_context(&self) -> Context {
         self.context.clone()
     }
-    /// Inspect session mounts against a fresh session-lifetime selection.
     /// Does not acquire the controller's `host_operation` or model execution lease.
     pub(crate) async fn plugin_snapshot(
         &self,
@@ -473,16 +461,14 @@ impl SessionHost {
         )
     }
 
-    /// Management view includes policy-disabled contributions and exact owners.
+    /// Includes policy-disabled contributions and exact owners.
     pub(crate) fn prompt_context_inventory(
         &self,
     ) -> mimir_tools::prompt_context::PromptContextSnapshot {
         self.prompt_context.inventory_snapshot()
     }
 
-    /// Refresh native skills/policy and derived child admission at the caller's
-    /// quiescent configuration boundary. Provider-free sessions still refresh
-    /// their prompt registry; model-dependent admission is rebuilt on connection.
+    /// Call only at a quiescent configuration boundary; also valid without a connected provider.
     pub(crate) fn refresh_extension_skills(&mut self) -> Vec<String> {
         let session = self.session_config.clone();
         let connection = self.connected_provider.clone();
@@ -535,9 +521,7 @@ impl SessionHost {
         self.commands.snapshot()
     }
 
-    /// Assembles the session's owner, then acquires its resources through it.
-    /// After a failed acquisition the host is returned with the error, so the
-    /// caller retires whatever was acquired with the session's own shutdown.
+    /// After a failed acquisition the caller must shut down the returned host to retire what was acquired.
     pub(crate) async fn open(
         runtime: &RuntimeHost,
         request: SessionHostOpen,
@@ -559,10 +543,7 @@ impl SessionHost {
         }
     }
 
-    /// Validates the request and assembles the host before anything another
-    /// party can reach is acquired, so a rejection needs no cleanup. Native
-    /// provider registrations live only in the session-scoped catalog, which
-    /// nothing can call before this host owns it.
+    /// Acquires nothing another party can reach, so a rejection needs no cleanup.
     #[expect(
         clippy::too_many_lines,
         reason = "assembly keeps validation ahead of connection resolution and host ownership visible"
@@ -863,9 +844,7 @@ impl SessionHost {
         ))
     }
 
-    /// Connects required MCP servers, attaches host services, mounts plugins
-    /// and starts the parent agent. Everything acquired before an error stays
-    /// owned by this host.
+    /// Everything acquired before an error stays owned by this host.
     #[expect(
         clippy::too_many_lines,
         reason = "acquisition keeps service attachment, plugin activation, and parent startup ordering visible"
@@ -1215,8 +1194,7 @@ impl SessionHost {
         &self,
         payload: &serde_json::Value,
     ) -> std::io::Result<()> {
-        // A request boundary must not retire resources retained by another
-        // attachment. Full producer quiescence belongs to session shutdown.
+        // Only drain here: another attachment may retain resources, so full quiescence belongs to shutdown.
         self.observation_broker.drain().await;
         self.trace_recorder
             .as_ref()
@@ -1241,7 +1219,6 @@ impl SessionHost {
         };
     }
 
-    /// Commits native prompt generations and their derived subagent admission catalog.
     /// Call only after every fallible generation-build step has succeeded.
     pub(crate) fn commit_agent_generation_context(
         &mut self,
@@ -1344,8 +1321,7 @@ impl SessionHost {
         self.session_config.web_search_provider = provider;
     }
 
-    /// Resolves and composes one replacement agent generation without replacing
-    /// this logical session's Context, resources, or Tool Catalog.
+    /// Does not replace the session's Context, resources or Tool Catalog.
     pub(crate) async fn prepare_agent_generation(
         &mut self,
         runtime: &RuntimeHost,
@@ -1475,7 +1451,6 @@ impl SessionHost {
         self.session.start(input)
     }
 
-    /// Waits for the persistence attempt associated with one observed plan event.
     pub(crate) async fn observed_plan_document(&self, proposal_id: &str) -> Option<PlanDocument> {
         let receipt = self
             .event_persistence
@@ -1485,7 +1460,6 @@ impl SessionHost {
         receipt.await.unwrap_or(None)
     }
 
-    /// Restores an agent generation from this host's durable branch projection.
     pub(crate) async fn restore_agent_generation(
         &self,
         agent: &mimir_agent::Agent,
@@ -1584,7 +1558,6 @@ impl SessionHost {
         (parent, subagents_settled, retired_settled)
     }
 
-    /// Cancels active work and deterministically retires all host-owned resources.
     pub(crate) async fn shutdown(&mut self) -> SessionHostShutdownOutcome {
         #[cfg(test)]
         if let Some(mut outcome) = self.forced_shutdown_outcomes.pop_front() {
@@ -1690,8 +1663,6 @@ impl SessionHost {
         active.into_iter().map(|(id, _)| id).collect()
     }
 }
-/// Background completions queue parent delivery, refresh worker views, and wake
-/// a parent waiting at its model boundary.
 fn completion_sink(
     completions: mpsc::UnboundedSender<SubagentCompletion>,
     updates: super::controller::delivery::SessionDelivery,
@@ -1754,8 +1725,7 @@ pub(crate) async fn next_subagent_follow_up_for(
             // Do not yield after claiming: cancellation must not lose a consumed result.
             return SessionHostFollowUp::Ready(completions);
         }
-        // Retrieval or continuation can consume every notification in a batch.
-        // Keep waiting for required work, but let cancellation run between stale batches.
+        // Let cancellation run between batches whose notifications were all already consumed.
         tokio::task::yield_now().await;
     }
 }

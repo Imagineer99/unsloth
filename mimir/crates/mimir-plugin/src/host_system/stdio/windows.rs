@@ -2,9 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Inherited anonymous pipes use synchronous I/O, not Tokio's overlapped named
-//! pipes. Each activation owns exactly two native workers; stream clones own only
-//! their shared bounded state, never a thread or an independent pipe reader.
+//! Each activation owns exactly two native workers; stream clones own only shared state, never a thread.
+
 use futures::task::AtomicWaker;
 use std::{
     io,
@@ -125,8 +124,7 @@ impl Stream {
         input: BorrowedHandle<'_>,
         output: BorrowedHandle<'_>,
     ) -> io::Result<(Self, Self, Workers)> {
-        // Validate both before starting either worker. Duplicates preserve the
-        // inherited handles and their mode; we never change process stdio flags.
+        // Duplicates keep the inherited handles and their mode; process stdio flags never change.
         let input = input.try_clone_to_owned()?;
         let output = output.try_clone_to_owned()?;
         validate(input.as_handle())?;
@@ -217,8 +215,7 @@ struct Worker {
     thread: Option<JoinHandle<()>>,
 }
 
-/// The sole join owner. In particular, cancelling `shutdown` drops this owner,
-/// which still cancels and joins synchronously rather than detaching work.
+/// Sole join owner; cancelling `shutdown` drops it, which still cancels and joins workers synchronously.
 pub(crate) struct Workers {
     threads: Vec<Worker>,
     error: Option<io::Error>,
@@ -251,10 +248,7 @@ impl Workers {
         }
     }
 
-    // A worker can pass its last stop check, then enter ReadFile/WriteFile AFTER
-    // CancelSynchronousIo reports ERROR_NOT_FOUND. Repeat until is_finished; a
-    // single cancellation request, closing a duplicate, or a dropped JoinHandle
-    // is not recovery. Never relinquish the actual native thread handle early.
+    // A worker may enter I/O after a cancel found none, so repeat until it finishes.
     fn settle(&mut self) -> bool {
         let mut finished = true;
         for worker in &mut self.threads {
@@ -323,8 +317,7 @@ fn run(handle: &OwnedHandle, shared: &Shared, reading: bool) {
             }
             bytes
         };
-        // No state mutex spans native I/O. This test hook deliberately pauses in
-        // the stop-check -> syscall race that repeated cancellation must cover.
+        // No state mutex spans native I/O; the hook pauses in the stop-check/syscall race that cancel retries cover.
         #[cfg(test)]
         {
             let pause = shared.before_io.lock().unwrap().take();
@@ -386,8 +379,7 @@ fn read(handle: BorrowedHandle<'_>, bytes: &mut [u8]) -> io::Result<usize> {
 
 fn write(handle: BorrowedHandle<'_>, mut bytes: &[u8], shared: &Shared) -> io::Result<usize> {
     while !bytes.is_empty() {
-        // Also stop between partial native writes. The syscall entry race here
-        // is covered by the same repeated CancelSynchronousIo loop.
+        // Stops between partial writes too; the cancel loop covers the race at syscall entry.
         shared.lock().check()?;
         let mut count = 0;
         // SAFETY: same synchronous buffer/handle lifetime as read().
@@ -475,8 +467,7 @@ impl AsyncWrite for Stream {
         state.bytes = bytes[..len].to_vec();
         state.busy = true;
         self.0.ready.notify_one();
-        // Acceptance is synchronous. Returning Pending after copying would let
-        // a cancelled/repolled caller change bytes we have already committed.
+        // Pending here would let a caller change bytes already accepted.
         Poll::Ready(Ok(len))
     }
 
@@ -492,8 +483,7 @@ impl AsyncWrite for Stream {
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        // A clone cannot close the activation's shared stdout. Finish accepted
-        // writes; only the Workers owner closes admission and joins the threads.
+        // A clone cannot close the shared stdout; only the `Workers` owner closes admission and joins the threads.
         self.poll_flush(cx)
     }
 }

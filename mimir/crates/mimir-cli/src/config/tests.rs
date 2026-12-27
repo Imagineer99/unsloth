@@ -242,7 +242,6 @@ fn repeated_loads_share_catalog_providers_without_leaking_local_overrides() {
         },"models":{}}"#,
     )
     .expect("models.dev cache should be written");
-    // A settled stamp lets later loads reuse the parsed document.
     fs::File::options()
         .write(true)
         .open(&cache)

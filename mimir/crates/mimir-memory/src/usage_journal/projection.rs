@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Strict row streaming and a borrowed query projection of the existing journal schema.
 use std::{
     borrow::Cow,
     collections::HashMap,
@@ -105,10 +104,7 @@ impl Row<'_> {
         })
     }
 }
-/// Like `Value` deserialization, but retain no tree. Unlike `IgnoredAny`/`RawValue`,
-/// `deserialize_any` validates decoded strings, finite numbers, and nesting depth.
-/// Use this in the same row schema so the surrounding objects count towards
-/// `serde_json`'s recursion limit and unknown `Usage` fields remain permissive.
+/// `IgnoredAny` would skip validating strings, finite numbers and nesting depth.
 struct ValidatedMetadata;
 
 impl<'de> Deserialize<'de> for ValidatedMetadata {
@@ -169,9 +165,7 @@ pub(super) fn check_cancelled(cancellation: &CancellationToken) -> Result<()> {
     }
 }
 
-/// The caller holds the journal shared lock for this entire scan. Only first-ID
-/// byte offsets survive a row; a duplicate rereads both original typed records so
-/// different diagnostic metadata cannot silently become an idempotent duplicate.
+/// The caller holds the journal shared lock for the whole scan.
 pub(super) fn scan(
     path: &Path,
     cancellation: &CancellationToken,
@@ -197,8 +191,7 @@ pub(super) fn scan(
             return Ok(());
         }
         line_number += 1;
-        // Validate before borrowing raw metadata: even an excluded/duplicate row
-        // or an invalid value followed by an unfinished tail must reject the read.
+        // Even an excluded or duplicate invalid row must reject the read.
         match serde_json::from_slice::<Row<'_, ValidatedMetadata>>(&bytes) {
             Ok(_) => {}
             Err(error) if error.is_eof() && !bytes.ends_with(b"\n") => return Ok(()),
@@ -209,7 +202,7 @@ pub(super) fn scan(
         if let Some(first_offset) = offsets.get(row.id.as_ref()).copied() {
             check_cancelled(cancellation)?;
             if duplicate_reader.is_none() {
-                // File::try_clone would share the seek position with the streaming reader.
+                // `File::try_clone` would share the seek position.
                 duplicate_reader = Some(BufReader::new(File::open(path)?));
             }
             let original = duplicate_reader

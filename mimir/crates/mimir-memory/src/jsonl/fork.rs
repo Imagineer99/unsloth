@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! JSONL session store.
-
 use super::{
     CachedSession, JsonlSessionStore, MimirError, PathBuf, Result, SessionEntry, SessionForkOrigin,
     SessionHeader, SessionLeafTarget,
@@ -17,10 +15,7 @@ struct ForkPlan {
 }
 
 impl JsonlSessionStore {
-    /// Creates a new session containing only a selected active path.
-    ///
-    /// # Errors
-    /// Returns an error if the target exists or the source transcript cannot be copied.
+    /// The new session contains only the selected active path.
     pub async fn fork(
         &self,
         source_session_id: &str,

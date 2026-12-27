@@ -180,13 +180,10 @@ pub(super) fn empty_list_line(message: &str, row_width: u16) -> Line<'static> {
     ))
 }
 
-/// A selected row is filled with the accent colour across its full width.
 fn selection_fill() -> Style {
     Style::default().fg(app_bg()).bg(accent_color())
 }
 
-/// Puts a row on the selection fill. Every span turns readable on the accent; body text turns bold,
-/// while secondary text (dim, or coloured other than body text) keeps plain weight.
 pub(in crate::ui) fn selected_line(mut line: Line<'static>) -> Line<'static> {
     line.style = selection_fill();
     for span in &mut line.spans {
@@ -219,8 +216,6 @@ pub(super) fn justify_between(left: &str, right: &str, row_width: u16) -> String
     format!("{left}{}{right}", " ".repeat(gap))
 }
 
-/// `Tab tabs · / search`: each hint's key in the accent colour, its label and
-/// the separators dim; an item without a label is dim throughout.
 pub(in crate::ui) fn key_hints(text: &str, base: Style) -> Line<'static> {
     let dim = base.fg(subtle_color());
     let key = base.fg(accent_color());
@@ -282,7 +277,6 @@ fn render_empty_editor(
     }
 }
 
-/// Smallest terminal in which Commands, Sessions and Models can render their meaning.
 const MIN_DIALOG_WIDTH: u16 = 32;
 const MIN_DIALOG_HEIGHT: u16 = 9;
 const HINT_GAP: &str = "   ";
@@ -291,8 +285,6 @@ pub(crate) const fn dialog_too_small(area: Rect) -> bool {
     area.width < MIN_DIALOG_WIDTH || area.height < MIN_DIALOG_HEIGHT
 }
 
-/// The frame shared by Commands, Sessions and Models: a title row, a search strip, a flexible
-/// body, a detail band and a contextual footer, separated by thin dividers when space allows.
 pub(super) struct FamilyFrame {
     pub title: String,
     pub badge: String,
@@ -310,12 +302,11 @@ pub(super) struct FamilyLayout {
     pub body: Rect,
     pub band: Rect,
     pub footer: Rect,
-    /// Rows of the dividers below the search strip and above the band, when space allows them.
+    /// Rows below the search strip and above the band.
     pub dividers: Option<(u16, u16)>,
 }
 
-/// Derives every rectangle of the frame from the terminal alone, so input paging and rendering
-/// share one geometry. `None` when the terminal is too small to render the dialog's meaning.
+/// Input paging and rendering share this geometry; `None` when the terminal is too small.
 pub(super) fn family_layout(frame: &FamilyFrame, area: Rect) -> Option<FamilyLayout> {
     if dialog_too_small(area) {
         return None;
@@ -368,7 +359,6 @@ pub(super) fn family_layout(frame: &FamilyFrame, area: Rect) -> Option<FamilyLay
     })
 }
 
-/// Renders the shared frame sized from the terminal, or the too-small notice.
 pub(super) fn render_family_frame(
     frame: &FamilyFrame,
     area: Rect,
@@ -421,8 +411,7 @@ fn render_title(title: &str, badge: &str, area: Rect, buf: &mut Buffer) {
     Paragraph::new(line).render(area, buf);
 }
 
-/// Packs whole hints into at most `max_rows` lines. Hints that do not fit are dropped, never
-/// cropped, so earlier hints should matter more. The last hint (Escape) always stays.
+/// Hints that do not fit are dropped, so put important ones first; the last (Escape) always stays.
 pub(super) fn hint_lines(
     hints: &[(&str, &str)],
     width: u16,
@@ -480,8 +469,7 @@ pub(super) fn hint_lines(
         .collect()
 }
 
-/// A row with left content and a right-aligned badge. The badge keeps its space; left text is
-/// truncated with an ellipsis instead.
+/// The badge keeps its space; left text is truncated.
 pub(super) fn row_line(
     left: Vec<Span<'static>>,
     right: Vec<Span<'static>>,
@@ -523,16 +511,13 @@ pub(super) fn row_line(
     Line::from(spans)
 }
 
-/// How a list shows its highlighted row: focused rows take the accent fill, while an unfocused
-/// list keeps a quieter marker so its selection stays visible.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RowFocus {
     Focused,
     Marked,
 }
 
-/// Renders the rows from `start` that fit inside `area`; the caller keeps the highlighted row in
-/// that window. Lines should be two cells narrower than `area` to leave room for the marker.
+/// The caller keeps the highlighted row in the window; lines must be two cells narrower than `area`.
 pub(super) fn render_rows(
     lines: Vec<Line<'static>>,
     selected: Option<usize>,
@@ -579,7 +564,6 @@ pub(super) fn render_rows(
     }
 }
 
-/// A subdued one-line message for loading, empty and failure states.
 pub(super) fn render_message(
     message: &str,
     color: ratatui::style::Color,

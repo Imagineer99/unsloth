@@ -60,8 +60,7 @@ impl PromptLease {
                     Err(prior) => format!("{prior}; {error}"),
                 })),
             };
-            // Compression returns a public request ID, so its terminal status must
-            // be durable under the same publication fence as ordinary prompts.
+            // Compression's terminal status must be durable under the same publication fence as ordinary prompts.
             self.actor.observation_broker.drain().await;
             let projection_commit = self.actor.observation_broker.projection_commit().await;
             let (outcome, checkpoint) = match self.actor.settle_request(&input, &outcome).await {
@@ -74,8 +73,7 @@ impl PromptLease {
                     None,
                 ),
             };
-            // An explicit terminal replaces Finished(outcome), so it must carry
-            // cleanup/persistence failures too, not just the compression result.
+            // This replaces Finished(outcome), so it must carry cleanup and persistence failures too.
             let terminal_result = match &outcome {
                 Ok(_) => result.map_err(|error| error.to_string()),
                 Err(error) => Err(error.to_string()),
@@ -149,10 +147,7 @@ impl super::SessionController {
         Ok(())
     }
 
-    /// Navigation is what moves the active branch. Public views hold their
-    /// state reads from before the journal can move until the move is
-    /// published, and a navigation that moved it without reporting success
-    /// still restores and publishes the branch it left behind.
+    /// Public views hold state reads from before the journal can move until the move is published.
     async fn run_navigation(
         &self,
         request: mimir_agent::TreeNavigationRequest,
@@ -258,9 +253,7 @@ impl super::SessionController {
                 kind: ActiveStreamKind::TreeNavigation,
                 plan: None,
             });
-            // Navigation has committed its cursor and messages already. Every
-            // frontend must observe that projection even if its saved model
-            // can no longer be configured.
+            // Every frontend must see the committed navigation even if its saved model cannot be configured.
             restoration?;
             match event {
                 SessionEvent::Tree(TreeEvent::NavigationFinished(outcome)) => {

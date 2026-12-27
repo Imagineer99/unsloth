@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Typed contracts shared by Mimir's subagent runtime.
-
 use serde::{Deserialize, Serialize};
 
 const MAX_OBJECTIVE_CHARS: usize = 4_000;
@@ -13,7 +11,6 @@ const MAX_BRIEF_ITEM_CHARS: usize = 2_000;
 
 const MAX_BRIEF_TOTAL_CHARS: usize = 24_000;
 
-/// A structured assignment supplied to a child agent.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SubagentBrief {
@@ -31,11 +28,7 @@ pub struct SubagentBrief {
 }
 
 impl SubagentBrief {
-    /// Trims empty optional values and validates the bounded launch contract.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the normalized delegation brief fails validation.
+    /// Trims values and returns an error when the brief fails validation.
     pub fn normalize(mut self) -> Result<Self, String> {
         self.objective =
             normalize_required(self.objective, "brief.objective", MAX_OBJECTIVE_CHARS)?;
@@ -66,7 +59,6 @@ impl SubagentBrief {
     }
 }
 
-/// Fixed identities for Mimir's built-in child roles.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "kebab-case")]
 pub enum SubagentRole {

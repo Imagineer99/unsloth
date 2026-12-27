@@ -10,8 +10,7 @@ use super::SessionController;
 use crate::commands::GoalCommand;
 use mimir_agent::RunInput;
 
-/// Owns the gap between an immediate interrupt and settled root/child cleanup.
-/// Admission remains closed while its cancelled receipts and replacement turns save.
+/// Admission stays closed until cancelled receipts and replay turns save.
 #[must_use = "retain cancellation and await settle before releasing its owner"]
 pub(crate) struct UserCancellation {
     controller: Arc<SessionController>,
@@ -32,8 +31,7 @@ pub(super) enum UserCancellationState {
     #[default]
     Idle,
     Settling,
-    /// Storage failed before a claimed input's delivery could be classified.
-    /// Keep its owner and admission barrier until retry or awaited shutdown.
+    /// Storage failed before a claimed input was classified; keep until retry or shutdown.
     Recovery(InterruptedTurn),
 }
 
@@ -89,8 +87,7 @@ impl InterruptedTurn {
             }
             idle.await;
         }
-        // The driver may have failed before classifying the root or a claim.
-        // Retry only persistence under this interruption barrier, never execution.
+        // Retry only persistence here, never execution.
         let terminal = controller.retry_failed_terminal_settlement().await;
         let claims = controller
             .settle_claimed_steering(&Ok(super::PromptOutcome::new(
@@ -156,8 +153,7 @@ impl UserCancellation {
                 .chain(std::mem::take(&mut interruption.queued_inputs)),
         );
         if !errors.is_empty() {
-            // Unknown claims keep their original IDs and owner for retry. Only
-            // inputs already classified as unapplied may return to the composer.
+            // Only inputs already classified as unapplied may return to the composer.
             let inputs = std::mem::take(&mut interruption.replay).into();
             if self.controller.follow_ups.delivering().is_empty()
                 && self
@@ -175,8 +171,7 @@ impl UserCancellation {
                 inputs,
             });
         }
-        // Keep unsaved replay in the owner even if this wait is dropped. Root
-        // completion preceded this barrier; fresh IDs isolate late callbacks.
+        // Unsaved replay stays in the owner even if this wait is dropped.
         while let Some(input) = interruption.replay.front().cloned() {
             if let Err(error) = self
                 .controller
@@ -221,13 +216,10 @@ pub(crate) struct GoalCommandResult {
     pub(super) request_id: Option<String>,
 }
 
-/// Why a goal command was refused or did not finish.
 #[derive(Debug)]
 pub(crate) enum GoalCommandError {
-    /// Another request holds the session.
     Busy(String),
     Closed,
-    /// The command does not apply to the current goal.
     Invalid(&'static str),
     Refused(String),
     Failed(String),
@@ -252,8 +244,7 @@ impl From<GoalCommandError> for String {
 }
 
 impl SessionController {
-    /// Goal controls can operate while the owned request is running. Starting or
-    /// resuming a goal uses the same admission and driver as an ordinary prompt.
+    /// Goal controls work while the owned request runs; start/resume uses the same admission and driver as a prompt.
     pub(crate) async fn execute_goal(
         self: &Arc<Self>,
         command: GoalCommand,
@@ -302,8 +293,7 @@ impl SessionController {
                     .expect("prompt cancellation mutex poisoned")
                     .clone()
             });
-            // The expected goal revision reaches the controller CAS too: a tool
-            // changing the goal between projection and lowering cannot be overwritten.
+            // A tool may change the goal between projection and lowering, so pass its revision.
             let expected_revision =
                 expected_controls.and_then(|_| record.as_ref().map(|record| record.revision));
             let action = host
@@ -361,8 +351,7 @@ impl SessionController {
         record: mimir_types::GoalRecord,
         edit_root: Option<String>,
     ) -> Result<Option<mimir_types::GoalRecord>, GoalCommandError> {
-        // Persistence failure must not skip withdrawal. Recovery remains owned
-        // by this command, without detached work.
+        // A persistence failure must not skip the withdrawal.
         let (persistence, settlement, cancellation) = tokio::join!(
             self.persist_goal_changes(),
             self.settle_goal_children(),
@@ -396,7 +385,6 @@ impl SessionController {
         }
     }
 
-    /// The host, not its frontend, owns goal withdrawal on every terminal path.
     pub(super) async fn settle_goal_children(&self) -> Result<(), String> {
         let mut locked = self.host.lock().await;
         let Some(host) = locked.as_mut() else {
@@ -421,8 +409,7 @@ impl SessionController {
         result
     }
 
-    /// Request cancellation without executor/journal awaits. The returned owner
-    /// must be retained and settled before transition or shutdown.
+    /// The returned owner must be retained and settled before transition or shutdown.
     pub(crate) fn begin_user_cancel(self: &Arc<Self>) -> Option<UserCancellation> {
         let subagents = self
             .subagents

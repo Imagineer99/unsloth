@@ -13,11 +13,7 @@ type Apply<T> = Box<dyn FnOnce(MountId) -> ApplyFuture<T> + Send + 'static>;
 type RecoveryFuture = Pin<Box<dyn Future<Output = Result<(), BoxError>> + Send + 'static>>;
 type Recover = Box<dyn FnOnce() -> RecoveryFuture + Send + 'static>;
 
-/// An owner-attributed transformation that can only be applied by a scope.
-///
-/// The operation must return an [`AppliedEffect`] containing the exact inverse
-/// for the transformation it accepted. [`ActivationScope::install`](crate::ActivationScope::install)
-/// retains that inverse before exposing the output to the component.
+/// The returned [`AppliedEffect`] must carry the exact inverse.
 pub struct Effect<T> {
     apply: Apply<T>,
 }
@@ -41,7 +37,6 @@ where
     }
 }
 
-/// The observable output and exact asynchronous inverse of an applied effect.
 pub struct AppliedEffect<T> {
     pub(crate) output: T,
     pub(crate) recovery: Recovery,

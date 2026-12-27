@@ -78,7 +78,6 @@ fn tool_started(invocation: &str) -> SessionEvent {
     })
 }
 
-/// Reports `attempt` of `handle` as the child's current state.
 fn child_attempt(runs: &SubagentRuns, handle: &str, attempt: u32, status: SubagentRunStatus) {
     runs.insert_snapshot_for_test(SubagentSnapshot {
         attempt,
@@ -103,14 +102,12 @@ fn child_attempt(runs: &SubagentRuns, handle: &str, attempt: u32, status: Subage
     });
 }
 
-/// A reader that captures its start now.
 fn open(delivery: &SessionDelivery) -> (super::super::delivery::ViewReader, Start) {
     let mut reader = delivery.open_view();
     let (start, _) = futures::executor::block_on(reader.capture(None)).expect("the view is open");
     (reader, start)
 }
 
-/// State as a reset would capture it, naming its plan.
 fn state_with_plan(plan: Option<&str>) -> api::ViewState {
     api::ViewState {
         info: api::SessionInfo {
@@ -832,8 +829,7 @@ fn durable_goal_start_boundary_announces_native_state_after_input_acceptance() {
         }),
     );
     while reader.try_read().is_some() {}
-    // The runner emits ExecutionStarted only after flushing initial goal changes.
-    // Started/InputAccepted can have been consumed before that durable boundary.
+    // The runner emits `ExecutionStarted` only after flushing initial goal changes.
     observe(
         &delivery,
         source(ROOT, None),
@@ -855,8 +851,7 @@ fn durable_goal_start_boundary_announces_native_state_after_input_acceptance() {
 fn durable_goal_round_boundary_announces_state_before_provider_output() {
     let delivery = SessionDelivery::default();
     let mut reader = delivery.view_reader_at_head();
-    // New goal-round changes are flushed before Turn::Started. Response::Started
-    // waits for semantic provider output, potentially indefinitely.
+    // Goal-round changes are flushed before `Turn::Started`; `Response::Started` may wait indefinitely.
     observe(
         &delivery,
         source(ROOT, None),
@@ -963,7 +958,6 @@ async fn a_finished_status_update_publishes_the_todo_list() {
     runtime.shutdown().await.unwrap();
 }
 
-/// A view child's full details.
 fn details(child: &api::ViewChild) -> &api::ChildInfo {
     match child {
         api::ViewChild::Child(info) => info,
@@ -971,7 +965,6 @@ fn details(child: &api::ViewChild) -> &api::ChildInfo {
     }
 }
 
-/// Records as a reader sees them, rendered compactly for assertions.
 fn drain(reader: &mut super::super::delivery::ViewReader) -> Vec<String> {
     let mut seen = Vec::new();
     while let Some((_, record)) = reader.try_read() {
@@ -1202,7 +1195,6 @@ fn settlement_publishes_state_then_the_final_cut_and_close_ends_readers() {
     assert_eq!(start.root.leaf.as_deref(), Some("other-branch"));
 }
 
-/// Streams 5000 tiny chunks, waits to be released, then finishes the response.
 struct HeldProvider {
     streaming: Arc<tokio::sync::Notify>,
     release: Arc<tokio::sync::Notify>,
@@ -1279,7 +1271,6 @@ impl mimir_provider::Provider for HeldProvider {
     }
 }
 
-/// What a frontend renders: saved entries read at cuts plus provisional root text.
 #[derive(Default)]
 struct Rendered {
     entries: Vec<api::DisplayEntry>,
@@ -1375,7 +1366,6 @@ impl Rendered {
     }
 }
 
-/// A controller whose agent publishes observations, as a real session's does.
 fn observed_controller(
     temp: &tempfile::TempDir,
     provider: impl mimir_provider::Provider + 'static,
@@ -1635,7 +1625,6 @@ fn captured_through(activity: Vec<api::ViewActivity>, marker: &str) -> Vec<api::
     panic!("snapshot must contain completion {marker}");
 }
 
-/// Items up to a completion used as an ordering marker.
 async fn until_completed(view: &mut Box<dyn SessionView>, marker: &str) -> Vec<api::ViewItem> {
     let mut items = Vec::new();
     loop {
@@ -1656,7 +1645,6 @@ fn marker(controller: &SessionController, id: &str) {
     });
 }
 
-/// The pending request each item reports, if it reports one.
 fn pending(items: &[api::ViewItem]) -> Vec<Option<String>> {
     use mimir_plugin::session_observation::Event as Observed;
     items
@@ -1798,7 +1786,6 @@ async fn child_page(
         .collect())
 }
 
-/// Reopens a saved conversation whose child `agent-c` has a saved brief.
 async fn reopened_with_child(
     runtime: &crate::runtime::RuntimeHost,
     config: &crate::session::SessionConfig,
@@ -1956,7 +1943,6 @@ fn retained_delta_suffix_payloads_stay_within_the_byte_bound() {
     );
 }
 
-/// A child's attempt, whether or not its details were retained.
 fn attempt(child: &api::ViewChild) -> u32 {
     match child {
         api::ViewChild::Child(info) => info.attempt,
@@ -1964,7 +1950,6 @@ fn attempt(child: &api::ViewChild) -> u32 {
     }
 }
 
-/// Saves a root entry and publishes its cut, returning it.
 async fn saved_cut(controller: &SessionController, text: &str) -> String {
     let entry = controller
         .memory
@@ -2115,9 +2100,7 @@ async fn a_start_captures_the_cut_and_children_current_when_it_is_read() {
     runtime.shutdown().await.unwrap();
 }
 
-/// A controller that can navigate, whose root journal holds two saved
-/// branches from its root, each proposing its own plan. Branch A is active
-/// and published; returns the leaves of A and B.
+/// Branch A is active and published; returns the leaves of A and B.
 async fn branched_controller(
     temp: &tempfile::TempDir,
 ) -> (
@@ -2176,7 +2159,6 @@ async fn branched_controller(
     (runtime, controller, leaf_a, leaf_b)
 }
 
-/// The plan proposed on the path to `cut`, read from its saved entries.
 async fn plan_at(
     access: &super::super::plugin::SessionAccess,
     cut: &api::JournalCut,
@@ -2208,8 +2190,6 @@ async fn navigate(controller: &Arc<SessionController>, leaf: &str) {
     }
 }
 
-/// Reads `view` through the `marker` completion, checking that every start,
-/// reset and state belongs to the branch of the reader's own root cut.
 async fn coherent_through(
     access: &super::super::plugin::SessionAccess,
     view: &mut Box<dyn SessionView>,
@@ -2488,7 +2468,6 @@ fn huge_child(handle: &str) -> SubagentSnapshot {
     }
 }
 
-/// The view's own size accounting covers everything it measurably retains.
 fn assert_bounded(delivery: &SessionDelivery, context: &str) {
     let retained = delivery.view_retained_payload();
     let accounted = delivery.view_accounted();

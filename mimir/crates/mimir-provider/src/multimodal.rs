@@ -2,26 +2,18 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Multimodal request conversion helpers.
-//!
-//! Provider-side image serialization enforces that images arrive pre-processed
-//! from the central agent. Raw local/session URL sources and missing media types
-//! result in omitted serialization rather than fallback behavior.
+//! Images must arrive pre-processed from the central agent; raw URLs or missing media types are omitted, no fallback.
 
 use mimir_types::{ContentBlock, ImageSource, Message, MessageContent, ToolResultMessage};
 
-/// Validates and constructs data URL for properly prepared image sources.
-/// Returns None for malformed or unprepared sources instead of using fallbacks.
+/// Returns None for unprepared sources: the central agent must supply base64 data and a media type.
 pub(crate) fn image_source_data_url(source: &ImageSource) -> Option<String> {
-    // Central agent preparation guarantees provider-bound images are base64 with media type
     let data = source.data.as_deref().filter(|data| !data.is_empty())?;
     let media_type = source.media_type.as_deref()?; // No fallback to image/png
 
     Some(format!("data:{media_type};base64,{data}"))
 }
 
-/// Validates that image source has proper media type without defaulting.
-/// Returns None for malformed sources instead of defaulting to image/png.
 pub(crate) fn image_source_media_type(source: &ImageSource) -> Option<&str> {
     source
         .media_type
@@ -87,8 +79,6 @@ fn responses_content_blocks(blocks: &[ContentBlock]) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// Serializes image content for OpenAI-compatible responses.
-/// Returns None for malformed or unprepared image sources.
 fn responses_image_content(source: &ImageSource) -> Option<serde_json::Value> {
     let data_url = image_source_data_url(source)?;
     let mut content = serde_json::json!({

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! GoogleGenerativeAi request construction helpers.
-
 use crate::CompletionRequest;
 use crate::body_params::apply_body_params;
 use crate::registry::{ReasoningEffort, ThinkingLevelMap};
@@ -196,8 +194,7 @@ fn gemini_contents(
         match message {
             Message::User(_) => push_user(message, &mut contents),
             Message::Assistant(_) => push_assistant(message, &mut contents),
-            // Gemini only supports system instructions outside history. Host
-            // updates must retain their position after the stable prefix.
+            // Gemini only supports system instructions outside history, so updates go in as user turns.
             Message::System(_) => contents.push(serde_json::json!({
                 "role": "user",
                 "parts": [{ "text": message.model_text() }],
@@ -293,9 +290,6 @@ fn push_user(message: &Message, contents: &mut Vec<serde_json::Value>) {
     }
 }
 
-/// Serializes image part for Gemini API.
-/// Returns None for malformed or unprepared image sources.
-/// No fileData URL fallback - only properly prepared base64 data is serialized.
 fn image_part(source: &ImageSource) -> Option<serde_json::Value> {
     let media_type = crate::multimodal::image_source_media_type(source)?;
     let data = source.data.as_deref().filter(|data| !data.is_empty())?;

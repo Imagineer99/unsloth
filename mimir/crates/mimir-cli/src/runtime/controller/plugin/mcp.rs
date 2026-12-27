@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! An MCP grant retains the shared session until its isolated cleanup settles.
-
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;

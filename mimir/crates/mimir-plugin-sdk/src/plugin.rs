@@ -2,24 +2,22 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! State belongs to one WebAssembly activation. Handlers borrow that state,
-//! allowing independent async calls to progress together.
+//! State belongs to one WebAssembly activation; handlers borrow it, so independent async calls progress together.
+
 #![allow(async_fn_in_trait)]
 use crate::{CallContext, exports, raw::agent_types};
 
-/// Construct the Rust state shared by this activation's selected callbacks.
 /// Use interior mutability for state changes; release mutable borrows before awaiting.
 pub trait Plugin: Sized + 'static {
     async fn activate(context: &CallContext) -> Result<Self, String>;
 }
 
-/// One selected runtime frontend lifetime. Use native WASI byte streams for
-/// transport; session execution and recovery remain host-owned.
+/// One selected frontend lifetime; use WASI byte streams for transport, session execution and recovery stay host-owned.
 pub trait Frontend: Plugin {
     async fn run(&self, context: &CallContext) -> Result<(), String>;
 }
 
-/// Async work with a lifetime explicitly owned by a retained service resource.
+/// Async work whose lifetime is explicitly owned by a retained service resource.
 pub trait Services: Plugin {
     async fn run_service(
         &self,
@@ -40,7 +38,6 @@ pub trait BusProvider: Plugin {
     ) -> Result<serde_json::Value, String>;
 }
 
-/// Normalized inference callback for an activation-owned provider contribution.
 pub trait ModelProvider: Plugin {
     async fn infer(
         &self,
@@ -75,9 +72,7 @@ pub trait Observations: Plugin {
 }
 
 pub trait Tui: Plugin {
-    /// Handles input that reached one of this activation's handlers. `handler`
-    /// is a fresh borrow, so compare `handler.id()` with the `id()` of the
-    /// handlers you retain to tell which one fired.
+    /// `handler` is a fresh borrow: compare `handler.id()` with the `id()` of the handlers you retain.
     async fn input(
         &self,
         context: &CallContext,
@@ -130,8 +125,7 @@ pub trait ToolPreExecution: Plugin {
     ) -> Result<agent_types::ToolPreExecutionOutcome, String>;
 }
 
-/// Raw tool execution for tools published with `raw::tool_catalog`; typed
-/// [`Tool`](crate::Tool)s are simpler.
+/// Raw tool execution for tools published with `raw::tool_catalog`; typed `Tool`s are simpler.
 pub trait ToolExecution: Plugin {
     async fn intercept_tool_execution(
         &self,
@@ -159,12 +153,9 @@ pub trait TurnStopping: Plugin {
     ) -> Result<agent_types::TurnStoppingOutcome, String>;
 }
 
-/// Wraps native shell commands in a launcher program, such as a container,
-/// a jail, or a development-environment wrapper. Register a handler at
-/// `Point::ShellLaunch` during activation.
+/// Register a handler at `Point::ShellLaunch` during activation.
 pub trait ShellLaunch: Plugin {
-    /// `Ok(None)` starts the command directly, `Ok(Some)` through the
-    /// launcher, and `Err` refuses it with a reason the model reads.
+    /// `Ok(None)` starts the command directly; `Err` refuses it with a reason the model reads.
     async fn intercept_shell_launch(
         &self,
         context: &CallContext,

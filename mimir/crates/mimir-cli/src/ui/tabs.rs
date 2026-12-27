@@ -2,13 +2,11 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Native tab rows, laid out and styled like plugin tabs.
 use mimir_plugin::{SceneSpan, TabStrip, TabStyle};
 use ratatui::text::Line;
 
 use super::{scenes::scene_spans, theme::highlight_bg};
 
-/// Filled tabs for plain `labels`, as native views draw them.
 pub(super) fn strip<'a>(
     labels: impl IntoIterator<Item = &'a str>,
     selected: usize,
@@ -21,7 +19,6 @@ pub(super) fn strip<'a>(
     mimir_plugin::tab_strip(&labels, selected, TabStyle::Filled, width)
 }
 
-/// `strip` as one line, the selected filled tab on the highlight background.
 pub(super) fn line(strip: &TabStrip) -> Line<'static> {
     let mut spans = scene_spans(&strip.spans);
     if let Some((start, width)) = strip.fill {
@@ -37,7 +34,7 @@ pub(super) fn line(strip: &TabStrip) -> Line<'static> {
     Line::from(spans)
 }
 
-/// The tab under `column`, relative to the strip's first column.
+/// `column` is relative to the strip's first column.
 pub(super) fn tab_at(strip: &TabStrip, column: u16) -> Option<usize> {
     strip
         .tabs

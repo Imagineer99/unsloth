@@ -45,8 +45,7 @@ pub(super) fn parse_models(
                 || base.api_format != context.provider.api_format
         })
     {
-        // Revalidate every inherited row, including when `models` is absent.
-        // Provider URL/API changes invalidate endpoint metadata before patches.
+        // Provider URL/API changes invalidate inherited metadata even when `models` is absent.
         for model in Arc::make_mut(&mut merged) {
             *model = super::metadata::local_model_base(
                 context.provider,
@@ -60,7 +59,6 @@ pub(super) fn parse_models(
     }
     let mut entries = models.into_iter().flatten().collect::<Vec<_>>();
     if context.source == CatalogSource::ModelsDev {
-        // models.dev lists models in no particular order; offer the newest first.
         entries.sort_by(|(_, left), (_, right)| release_date(right).cmp(&release_date(left)));
     }
     for (model_id, model_value) in entries {
@@ -97,7 +95,7 @@ pub(super) fn parse_models(
     Ok(Some(merged))
 }
 
-/// ISO 8601 date (`YYYY-MM-DD` or `YYYY-MM`), so text order is date order.
+/// ISO 8601 date, so text order is date order.
 fn release_date(model: &Value) -> Option<&str> {
     model.get("release_date").and_then(Value::as_str)
 }

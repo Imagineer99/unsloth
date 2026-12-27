@@ -2,9 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! A proposed plan as a card: a tinted band with an accent rail showing the
-//! plan's Delivery Plan stages in full. The other sections stay in the full
-//! plan view.
 use mimir_tools::status_update::StatusItemStatus;
 use mimir_types::PlanProposal;
 use ratatui::style::{Modifier, Style};
@@ -16,9 +13,7 @@ use crate::ui::hyperlink::LinkedLine;
 use crate::ui::text::{width::truncate_to_width_with_ellipsis, wrap::WrapOptions};
 use crate::ui::{markdown, terminal_text, theme};
 
-/// Rendered stage rows by position, so a streaming card re-renders only the
-/// stage still being written and a tracked card only the stages whose mark
-/// changed.
+/// Cached by position so only stages whose text or mark changed re-render.
 #[derive(Debug, Default, Clone)]
 pub(super) struct StageRows {
     inner: usize,
@@ -71,10 +66,8 @@ pub(super) fn plan_card_lines(
                 rows.extend_from_slice(stages.render(index, stage, mark, inner));
             }
         }
-        // Until the first stage arrives, a streaming card names the sections
-        // written so far rather than showing text it will collapse later.
+        // Until the first stage arrives, name the sections so far rather than show text that will collapse later.
         Some(plan) if !card.complete => rows.push(drafting(plan, inner)),
-        // Without stages the plan is short; show every section instead.
         Some(plan) => {
             for tab in &plan.tabs {
                 rows.push(LinkedLine::default());

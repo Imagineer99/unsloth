@@ -2,21 +2,16 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Bundled skills: compile-time skill definitions shipped with Mimir.
-
 use super::{LoadedSkill, SkillMeta};
 
-/// A bundled skill definition.
 pub struct BundledSkill {
     pub name: &'static str,
     pub description: &'static str,
     pub body: &'static str,
 }
 
-/// All bundled skills.
 pub const BUNDLED_SKILLS: &[BundledSkill] = &[];
 
-/// Convert a bundled skill to a `LoadedSkill`.
 #[must_use]
 pub fn load_bundled(skill: &BundledSkill) -> LoadedSkill {
     LoadedSkill {

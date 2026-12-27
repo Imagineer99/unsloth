@@ -181,9 +181,7 @@ pub fn resolve_project_trust(
     resolve_needed_trust(cwd, store, default_project_trust, interaction)
 }
 
-/// The trust project resources get when they appear after a launch that found
-/// none and so trusted the folder without asking: what a headless launch would
-/// give them then. `None` when that launch trust was not granted that way.
+/// Trust for project resources that appear later; `None` unless launch trusted the folder without asking.
 pub fn unneeded_trust_fallback(
     cwd: &Path,
     store: &ProjectTrustStore,
@@ -201,8 +199,7 @@ pub fn unneeded_trust_fallback(
     })
 }
 
-/// Launch trust, or the fallback once resources that need trust appear in a
-/// folder that was trusted only because it had none.
+/// The fallback applies when the folder was trusted only because it had no resources that need trust.
 pub(crate) fn trusted_now(cwd: &Path, trusted: bool, unneeded_fallback: Option<bool>) -> bool {
     match unneeded_fallback {
         Some(fallback) if has_trust_requiring_project_resources(cwd) => fallback,

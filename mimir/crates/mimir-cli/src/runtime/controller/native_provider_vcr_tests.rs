@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Real native-provider recordings for CLI-owned direct runtime workflows.
-
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 use mimir_agent::{DelegationContextSnapshot, RunInput, SessionMode};
@@ -36,9 +34,7 @@ fn fixture_root() -> std::path::PathBuf {
 
 fn workflow_options() -> mimir_test_support::TransportOptions {
     let mut options = mimir_test_support::TransportOptions::default();
-    // Values that differ between capture and replay. Identifiers map to a
-    // stable token that replay restores to the current run's value, so a model
-    // that names one in a tool call reaches the same file or run on replay.
+    // Identifiers map to a stable token that replay restores to the current run's value.
     options.normalization_rules.extend([
         NormalizationRule::replace(
             "workflow-temp-dir",
@@ -58,8 +54,6 @@ fn workflow_options() -> mimir_test_support::TransportOptions {
     options
 }
 
-/// A session working in `cwd` whose sessions and agent settings live under
-/// `state`, outside the workspace the model inspects.
 fn session_config(cwd: &Path, state: &Path, id: &str) -> SessionConfig {
     let mut session = SessionConfig::with_id(cwd, id);
     session.dir = state.join("sessions");
@@ -235,10 +229,7 @@ async fn luna_foreground_subagent_delegation() {
     );
 }
 
-/// A controller over a real session host wired to the recorded provider,
-/// starting in `mode`, with the subagent tools only when `subagents` is set.
-/// The returned builder owns the provider's catalog registration, so it must
-/// outlive the workflow.
+/// The returned builder owns the provider's catalog registration, so it must outlive the workflow.
 async fn session_controller(
     cwd: &Path,
     state: &Path,
@@ -317,7 +308,6 @@ async fn session_controller(
     Ok((controller, builder))
 }
 
-/// Runs one prompt to completion on the controller's session.
 async fn prompt(controller: &Arc<SessionController>, text: String) -> Result<(), String> {
     let completion = controller
         .acquire_prompt()?
@@ -332,8 +322,6 @@ async fn prompt(controller: &Arc<SessionController>, text: String) -> Result<(),
     Ok(())
 }
 
-/// Accepts the plan under review and follows its lifecycle until the
-/// implementation run completes. Returns the statuses seen, in order.
 async fn implement_plan(
     controller: &Arc<SessionController>,
 ) -> Result<Vec<PlanLifecycleStatus>, String> {
@@ -441,9 +429,7 @@ async fn deepseek_plan_propose_accept_implement() {
     assert_eq!(statuses.last(), Some(&PlanLifecycleStatus::Completed));
 }
 
-/// A project at a fixed path, `<root>/project`, with session state beside it
-/// in `<root>`: the model's tool calls name the project path, so it must be
-/// the same on replay, and the state it must not see stays outside it.
+/// The model's tool calls name the project path, so it must be the same on replay.
 fn fixed_project(root: &Path, files: &[(&str, &str)]) -> Result<std::path::PathBuf, String> {
     let _ = std::fs::remove_dir_all(root);
     let project = root.join("project");
@@ -457,7 +443,6 @@ fn fixed_project(root: &Path, files: &[(&str, &str)]) -> Result<std::path::PathB
 
 const GREETER: &str = "import sys\n\n\ndef greeting():\n    return \"Hello, world!\"\n\n\nif __name__ == \"__main__\":\n    print(greeting())\n    sys.exit(0)\n";
 
-/// Usage of the first answer to each user prompt, in order.
 fn first_answer_usage(messages: &[mimir_types::Message]) -> Vec<mimir_types::Usage> {
     let mut usage = Vec::new();
     let mut awaiting = false;
@@ -528,9 +513,7 @@ async fn exercise_mode_switches(
     Ok((greeter, statuses, usage))
 }
 
-/// Build, then Plan, then the accepted plan back in Build: the stable prompt,
-/// tools and cache lane never change with the mode, so the answer after each
-/// switch starts from the prompt cache.
+/// The stable prompt, tools and cache lane never change with the mode.
 #[tokio::test]
 #[ignore = "needs a gpt-6-luna re-recording after the harness prompt change"]
 async fn luna_build_plan_build_keeps_the_prompt_cache() {
@@ -562,8 +545,6 @@ const CHANGELOG: &str = "# Changelog\n\n## 2.4.0\n\n- Faster index rebuilds.\n\n
 const RELEASE_MODULE: &str =
     "\"\"\"Release metadata.\"\"\"\n\nRELEASE_CODENAME = \"quiet-harbor\"\n";
 
-/// The parent launches a background explore child, reads another file itself
-/// while the child works, then waits for the child's result and combines both.
 async fn exercise_background_delegation(
     endpoint: String,
     record: bool,
@@ -645,8 +626,6 @@ const SLUG_MODULE: &str = "def slugify(text):\n    \"\"\"A URL slug: lowercase w
 const SLUG_TESTS: &str = "import unittest\n\nfrom slug import slugify\n\n\nclass SlugifyTest(unittest.TestCase):\n    def test_words_are_lowercased_and_hyphenated(self):\n        self.assertEqual(slugify(\"Hello World\"), \"hello-world\")\n\n    def test_punctuation_and_runs_of_space_collapse(self):\n        self.assertEqual(slugify(\"  Rust, Wasm & You!  \"), \"rust-wasm-you\")\n\n    def test_empty_text_is_an_empty_slug(self):\n        self.assertEqual(slugify(\"\"), \"\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n";
 const GOAL: &str = "Implement slugify in slug.py so `python3 -m unittest -q` passes in this project, without changing test_slug.py. Inspect files with the file and search tools; use the shell only to run Python.";
 
-/// A goal runs unattended until `finish_goal` passes the host's completion
-/// review, then the model writes the closing report.
 async fn exercise_goal(
     endpoint: String,
     record: bool,

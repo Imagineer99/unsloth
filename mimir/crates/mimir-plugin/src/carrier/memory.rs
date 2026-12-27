@@ -2,10 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Per-plugin accounting of guest Wasm linear memory for the resource log.
-//!
-//! [`GuestLimits`] enforces the store limits unchanged and records only the
-//! growth they allow, so accounting never alters a guest's behavior.
+//! `GuestLimits` enforces store limits unchanged and records only allowed growth, so guests behave the same.
+
 use std::{
     collections::BTreeMap,
     sync::{
@@ -18,7 +16,6 @@ use wasmtime::ResourceLimiter;
 
 use super::StoreLimits;
 
-/// One plugin's current Wasm linear memory and its largest single instance.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuestMemoryUsage {
     pub plugin_id: String,
@@ -34,13 +31,11 @@ pub(super) struct PluginMemory {
     peak_instance_bytes: AtomicUsize,
 }
 
-/// Memory accounts of every plugin this runtime has instantiated; accounts are
-/// kept after their last instance so the high-water mark survives remounts.
+/// Accounts outlive their last instance so the high-water mark survives remounts.
 #[derive(Default)]
 pub(super) struct PluginMemories(Mutex<BTreeMap<String, Arc<PluginMemory>>>);
 
 impl PluginMemories {
-    /// The account for `plugin_id`, looked up once per new instance.
     pub(super) fn account(&self, plugin_id: &str) -> Arc<PluginMemory> {
         let mut accounts = self
             .0
@@ -64,8 +59,7 @@ impl PluginMemories {
     }
 }
 
-/// The store's resource limiter: the configured limits plus this instance's
-/// share of its plugin's memory account, released when the store drops.
+/// Holds this instance's share of its plugin's memory account, released when the store drops.
 pub(super) struct GuestLimits {
     limits: StoreLimits,
     account: Arc<PluginMemory>,

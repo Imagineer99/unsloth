@@ -9,8 +9,7 @@ thread_local! {
     static SUBAGENTS_LOCK_BARRIER: std::cell::RefCell<Option<Arc<std::sync::Barrier>>> = const { std::cell::RefCell::new(None) };
 }
 
-// Pause immediately before the actual outer subagents mutex acquisition. Local
-// to this thread, so parallel tests never inherit another test's synchronization.
+// Thread-local, so parallel tests never inherit another test's barrier.
 pub(super) fn before_subagents_lock() {
     SUBAGENTS_LOCK_BARRIER.with(|slot| {
         if let Some(barrier) = slot.borrow().as_ref() {
@@ -25,8 +24,7 @@ async fn idle_reservation_obeys_exact_cancellation_lock_order() {
     let (controller, _temp) = fixture();
     let barrier = Arc::new(std::sync::Barrier::new(2));
     let (worker, cancellation_can_take_lifecycle) = {
-        // Exact cancellation holds this mutex before taking lifecycle. Arrange
-        // that same boundary while the reservation reaches its mutex acquisition.
+        // Exact cancellation holds this mutex before taking lifecycle.
         let children = controller.subagents.lock().unwrap();
         let reserving = controller.clone();
         let rendezvous = barrier.clone();
@@ -40,9 +38,7 @@ async fn idle_reservation_obeys_exact_cancellation_lock_order() {
         drop(children);
         (worker, can_take_lifecycle)
     };
-    // Invoke the real cancellation path while reservation remains parked. The
-    // probe avoids manufacturing an unrecoverable deadlock on the broken version;
-    // that version still fails below, after releasing and joining its worker.
+    // The probe avoids an unrecoverable deadlock on the broken version.
     let cancellation = if cancellation_can_take_lifecycle {
         Some(controller.cancel_request("unknown").await)
     } else {
@@ -240,7 +236,6 @@ async fn mcp_commands_use_idle_admission_and_reload_only_mcp() {
     assert!(!controller.prompt_cancel.lock().unwrap().is_cancelled());
     drop(lease);
 
-    // Invalid pending hooks must not prevent an MCP-only reload.
     let hooks = temp.path().join(".mimir/hooks.json");
     std::fs::create_dir_all(hooks.parent().unwrap()).unwrap();
     std::fs::write(&hooks, "not JSON").unwrap();
@@ -390,8 +385,6 @@ fn write_turn_hook(project: &std::path::Path, marker: &std::path::Path) {
     .unwrap();
 }
 
-/// Applies extensions and starts a turn; returns the outcome, the applied
-/// hook count and whether the hook ran.
 async fn apply_and_start_turn(
     controller: &SessionController,
     marker: &std::path::Path,
@@ -436,7 +429,6 @@ async fn hooks_added_to_a_folder_trusted_only_for_being_empty_are_skipped() {
         "{outcome}"
     );
 
-    // A fresh launch of the same folder resolves untrusted, as before.
     let fresh = launched(&agent, &project);
     assert!(!fresh.configuration().settings.project_trusted);
     let (_, applied, ran) = apply_and_start_turn(&fresh, &marker).await;

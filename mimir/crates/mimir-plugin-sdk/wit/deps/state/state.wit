@@ -7,8 +7,7 @@ package mimir:state@3.0.0;
 /// Private transactional state isolated by durable plugin identity and explicit scope.
 interface plugin-state {
     enum state-scope {
-        /// Retained by the plugin's owner: one session or the process runtime.
-        /// Survives plugin revision, disappears when that owner closes.
+        /// Survives plugin revision, disappears when the owning session or process runtime closes.
         memory,
         trusted-project,
         global,
@@ -44,10 +43,9 @@ interface plugin-state {
         put(u64),
         deleted,
     }
-    /// A consistent snapshot of one prefix, taken when `scan` starts: later
-    /// writes, by this plugin or another, are not visible to it.
+    /// A consistent snapshot taken when `scan` starts; later writes are not visible.
     resource cursor {
-        /// At most `limit` entries in key order; empty once the scan is exhausted.
+        /// Empty once the scan is exhausted.
         next: func(limit: u32) -> list<entry>;
     }
     get: func(scope: state-scope, key: list<u8>) -> result<option<entry>, state-error>;

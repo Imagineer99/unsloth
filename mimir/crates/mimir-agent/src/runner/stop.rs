@@ -13,12 +13,10 @@ use crate::FinishedTool;
 use super::guidance::GuidanceQueue;
 
 const MAX_TOKENS_RETRY_LIMIT: u32 = 3;
-/// Replies in a row holding only a thought after which the model is asked to go on.
 const BARE_THOUGHT_LIMIT: u32 = 2;
 const DOOM_LOOP_WINDOW: usize = 6;
 const DOOM_LOOP_IDENTICAL_FAILURES: usize = 3;
-// Tool inputs can contain long commands or generated JSON. Keep signatures bounded so
-// loop detection remains cheap while still distinguishing meaningful argument changes.
+// Bounded so loop detection stays cheap on long commands or generated JSON.
 const MAX_SIGNATURE_STRING_CHARS: usize = 256;
 const MAX_SIGNATURE_ARRAY_ITEMS: usize = 16;
 const MAX_SIGNATURE_OBJECT_FIELDS: usize = 32;
@@ -42,7 +40,6 @@ impl StopPolicy {
         Self::default()
     }
 
-    /// The model called tools, so corrections count from zero again.
     pub(super) fn tools_called(&mut self) {
         self.text_tool_call_nudged = false;
         self.bare_thoughts = 0;
@@ -52,8 +49,6 @@ impl StopPolicy {
         self.max_tokens_retries = 0;
     }
 
-    /// Whether the model goes on after a reply that was a thought alone, rather
-    /// than the run ending without an answer.
     pub(super) fn continue_after_bare_thought(&mut self, message: &mimir_types::Message) -> bool {
         if !is_bare_thought(message) || self.bare_thoughts >= BARE_THOUGHT_LIMIT {
             return false;
@@ -70,8 +65,6 @@ impl StopPolicy {
         StopDecision::Break
     }
 
-    /// Counts one more reply in a row that ended at the output limit; false
-    /// once they reach the retry limit.
     pub(super) fn count_max_tokens(&mut self) -> bool {
         self.max_tokens_retries = self.max_tokens_retries.saturating_add(1);
         self.max_tokens_retries <= MAX_TOKENS_RETRY_LIMIT
@@ -86,9 +79,7 @@ impl StopPolicy {
         StopDecision::Continue
     }
 
-    /// Whether a final answer that only writes a tool call as text, which a
-    /// local server's tool parser missed, gets one corrective nudge instead of
-    /// ending the run. Once until a tool runs, so a model that keeps doing it still ends.
+    /// At most once until a tool runs, so a model that keeps writing calls as text still ends.
     pub(super) fn nudge_text_tool_call(&mut self, answer: &str, tool_names: &[String]) -> bool {
         if self.text_tool_call_nudged || !is_text_tool_call(answer, tool_names) {
             return false;
@@ -128,10 +119,7 @@ impl StopPolicy {
     }
 }
 
-/// An answer that is only a tool-call envelope: `<tool_call>…</tool_call>`,
-/// `<function=…>…</function>`, or a JSON object naming a known tool with its
-/// arguments, optionally in a code fence. Text may precede a tagged envelope
-/// that names a known tool.
+/// True if the answer is only a tool-call envelope; text may precede a tagged one that names a known tool.
 fn is_text_tool_call(answer: &str, tool_names: &[String]) -> bool {
     let mut text = answer.trim();
     if let Some(fenced) = text.strip_prefix("```")
@@ -210,8 +198,7 @@ fn append_canonical_string(value: &str, out: &mut String) {
         }
     }
     if chars.next().is_some() {
-        // Retries often differ only after the cap, such as extra context added
-        // to an edit's old_string, so the full text still separates them.
+        // Retries often differ only after the cap, so a digest of the full text separates them.
         let digest = Sha256::digest(value.as_bytes());
         let _ = write!(
             out,
@@ -275,7 +262,6 @@ mod tests {
         assert!(is_text_tool_call(call, &tools));
         assert!(is_text_tool_call(&format!("Let me look.\n{call}"), &tools));
         assert!(!is_text_tool_call(&format!("{call}\nThat ran it."), &tools));
-        // Text about the format names no tool of this session.
         assert!(!is_text_tool_call(
             "Models write <tool_call>{...}</tool_call>",
             &tools

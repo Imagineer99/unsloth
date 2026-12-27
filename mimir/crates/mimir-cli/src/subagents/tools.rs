@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Model-facing tools for launching and controlling Mimir subagents.
-
 use mimir_tools::{
     PermissionLevel, Tool, ToolContext, ToolContract, ToolDisplayKind, ToolPresentation,
     ToolPresentationOverride, ToolPreviewPolicy, ToolResult, ToolRetryPolicy, explicit_contract,
@@ -51,7 +49,6 @@ pub(crate) struct SendSubagentMessageTool {
     runs: SubagentRuns,
 }
 
-/// Root-only wait for input that the next model boundary delivers.
 #[derive(Clone)]
 pub(crate) struct WaitForUpdatesTool {
     runs: SubagentRuns,
@@ -153,7 +150,6 @@ const CATALOG_OMITTED: &str =
 
 const REASONING_LEVELS: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
-/// The `delegation` runtime section: what the `agent` tool can launch now.
 pub(crate) fn delegation_catalog(runs: &SubagentRuns) -> String {
     let definitions = runs.types();
     let mut output = format!(
@@ -696,7 +692,7 @@ impl WaitForUpdatesTool {
             .quiet()
     }
 
-    /// Concrete claimable input, preferring source counts over stale signal flags.
+    /// Prefers source counts over signal flags, which may be stale.
     fn pending(
         &self,
         signal: &mimir_tools::BoundarySignal,

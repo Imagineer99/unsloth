@@ -2,15 +2,10 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Submission keys name one request for a whole conversation, including
-//! branches that are no longer active.
+//! A submission key names one request for the whole conversation, including inactive branches.
 use super::{JsonlSessionStore, MimirError, Result, SessionEntry};
 
 impl JsonlSessionStore {
-    /// The request saved with `key` anywhere in this session's journal.
-    ///
-    /// # Errors
-    /// Returns an error if the session cannot be read.
     pub async fn submitted_request(&self, session_id: &str, key: &str) -> Result<Option<String>> {
         crate::validate_session_id(session_id)?;
         let session_lock = self.session_lock(session_id);

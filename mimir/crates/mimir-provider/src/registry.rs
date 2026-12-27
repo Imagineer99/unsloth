@@ -2,11 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Provider and model registry data.
-//!
-//! The registry owns provider metadata, resolves provider/model pairs, and
-//! centralizes adapter construction.
-
 mod auth;
 mod builder;
 mod profiles;

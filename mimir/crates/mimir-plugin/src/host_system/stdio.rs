@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Selected frontend I/O. No blocking stdin thread survives activation recovery.
-
 use std::io;
 
 #[cfg(windows)]
@@ -11,7 +9,7 @@ mod windows;
 #[cfg(windows)]
 pub(crate) use windows::Workers;
 
-/// A once-only grant to the selected runtime activation, never ambient guest I/O.
+/// A once-only grant to the selected runtime activation.
 pub struct FrontendStdio {
     pub(super) input: Box<dyn wasmtime_wasi::cli::StdinStream + Sync>,
     pub(super) output: Box<dyn wasmtime_wasi::cli::StdoutStream + Sync>,
@@ -20,13 +18,7 @@ pub struct FrontendStdio {
 }
 
 impl FrontendStdio {
-    /// Acquire native stdin/stdout for a protocol frontend.
-    /// Unix supports pollable pipes/terminals; Windows supports synchronous byte
-    /// pipes with activation-owned, cancellable workers. Regular files are rejected.
-    ///
-    /// # Errors
-    /// Returns an error for unsupported handles/platforms, or if descriptors cannot
-    /// be duplicated, registered, or their workers started.
+    /// Acquires native stdin/stdout: Unix pipes/terminals or Windows synchronous byte pipes, never regular files.
     pub fn acquire() -> io::Result<Self> {
         #[cfg(unix)]
         {
@@ -90,8 +82,7 @@ mod native {
         ) -> io::Result<(Self, Self)> {
             let input = input.try_clone_to_owned()?;
             let output = output.try_clone_to_owned()?;
-            // Stdin/stdout may share one open-file description. Capture both
-            // original flags before either direction changes O_NONBLOCK.
+            // Stdin/stdout may share one open-file description: capture both flags before changing O_NONBLOCK.
             let original = [
                 OFlag::from_bits_truncate(fcntl(&input, FcntlArg::F_GETFL)?),
                 OFlag::from_bits_truncate(fcntl(&output, FcntlArg::F_GETFL)?),
@@ -110,8 +101,7 @@ mod native {
 
     impl Drop for Descriptors {
         fn drop(&mut self) {
-            // All direct streams and P2 adapter workers must have settled before
-            // either descriptor returns to blocking mode. dup shares these flags.
+            // All streams and workers must have settled before a descriptor blocks again: dup shares the flags.
             for (fd, flags) in self.fds.iter().zip(self.original) {
                 let _ = fcntl(fd.get_ref(), FcntlArg::F_SETFL(flags));
             }
@@ -124,10 +114,7 @@ mod native {
         }
     }
 
-    // P3 polls the descriptor directly inside the owned carrier task. P2 uses
-    // WASI's default per-resource adapters, whose cancel() awaits their tasks.
-    // Do NOT use AsyncStdinStream here: its extra shared reader would escape
-    // resource cancellation while the WasiCtx still retains an Arc to it.
+    // Do not use AsyncStdinStream: its shared reader would escape resource cancellation.
     impl wasmtime_wasi::cli::StdinStream for Stream {
         fn async_stream(&self) -> Box<dyn AsyncRead + Send + Sync> {
             Box::new(self.clone())

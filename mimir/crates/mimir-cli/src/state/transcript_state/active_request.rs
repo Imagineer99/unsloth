@@ -17,8 +17,7 @@ pub struct ActiveRequest {
     freeform_answers: Vec<String>,
     notes_visible: bool,
     pub(super) transient: bool,
-    /// The subagent waiting on it, named for the person; `None` for the main
-    /// agent.
+    /// `None` for the main agent.
     pub(super) child: Option<String>,
 }
 

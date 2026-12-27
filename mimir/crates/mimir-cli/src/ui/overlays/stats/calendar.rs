@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! A bounded activity calendar for the usage view.
 use std::collections::BTreeMap;
 
 use chrono::{Datelike, Duration, NaiveDate};
@@ -40,7 +39,6 @@ fn cell(level: u8) -> Span<'static> {
     )
 }
 
-/// Fixed cells, Monday-first weeks, month labels and an intensity legend.
 /// Missing days inside the range are zero; dates outside it are blank.
 #[expect(
     clippy::cast_possible_truncation,

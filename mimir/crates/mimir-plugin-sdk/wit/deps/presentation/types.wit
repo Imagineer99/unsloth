@@ -24,25 +24,19 @@ interface types {
         turns: u32, timeout-ms: option<u64>, remaining-ms: option<u64>, phase: string,
         tool-uses: u32, tokens: u64, context-percent: option<u8>, compactions: u32, elapsed-ms: u64,
     }
-    /// Public meaning of a tool's result for frontends that render it directly.
     enum tool-semantic-content { answer-markdown, report-markdown }
-    /// Adjacent calls from one model turn that share `key` render as one row:
-    /// "<label> · <item>, <item>".
+    /// Adjacent calls from one model turn that share `key` render as one row.
     record tool-row-group { key: string, label: string, item: string }
-    /// How a running call reads in the transcript. `title` replaces the
-    /// catalog title while it runs; a quiet call shows only with details
-    /// expanded, unless it fails.
+    /// `title` replaces the catalog title while running; a quiet call shows only in details unless it fails.
     record tool-row-style { title: option<string>, quiet: bool, group: option<tool-row-group> }
-    /// Resolved display semantics. Never part of a model-facing tool definition.
-    /// `running-title`, `quiet` and `group` are the call's latest row style.
-    /// Renderers use these values rather than guessing from tool names.
+    /// Never part of a model-facing tool definition; renderers must not guess from tool names.
     record tool-presentation {
         title: string, running-title: option<string>, display-kind: tool-display-kind,
         summary: option<string>, locations: list<tool-location>, result-state: tool-result-state,
         preview: tool-preview-policy, subagent: option<subagent-run-presentation>,
         semantic-content: option<tool-semantic-content>, quiet: bool, group: option<tool-row-group>,
     }
-    /// Explicit final overrides; generic/full are values, not missing-field sentinels.
+    /// `generic` and `full` are explicit values, not missing-field sentinels.
     record tool-presentation-override {
         title: option<string>, display-kind: option<tool-display-kind>, summary: option<string>,
         locations: option<list<tool-location>>, result-state: option<tool-result-state>,
@@ -61,7 +55,6 @@ interface types {
         resource-text(display-resource-text), resource-blob(display-resource-blob), resource-link(display-resource-link),
     }
 
-    /// Immutable reported effects, shared by live observations and saved results.
     /// Missing counts are unavailable; contents never describe current files.
     record retrieval-anchor {
         label: option<string>,

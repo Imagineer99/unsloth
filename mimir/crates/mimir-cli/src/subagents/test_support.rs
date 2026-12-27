@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Durable child records for tests that need a restored child without running one.
-
 pub(crate) fn delegation_record(
     handle: &str,
     status: mimir_types::SubagentRunStatus,

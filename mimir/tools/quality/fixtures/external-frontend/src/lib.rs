@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Test-only protocol-neutral consumer. No host-private APIs or ACP dependency.
 use futures::{
     FutureExt as _, StreamExt as _,
     stream::{FuturesUnordered, LocalBoxStream, SelectAll},
@@ -55,7 +54,6 @@ enum Action {
     RefreshModels {
         handle: String,
     },
-    /// Public history at the latest saved cut.
     History {
         handle: String,
     },
@@ -107,7 +105,6 @@ enum Action {
         handle: String,
         servers: Vec<api::McpServer>,
     },
-    /// Awaited release of the attachment and any session cleanup it starts.
     Close {
         handle: String,
     },
@@ -167,7 +164,6 @@ impl Fixture {
         for entry in page.entries {
             entries.push(match entry {
                 api::PageEntry::Entry(entry) => json!(entry),
-                // Too large for a page: read its public rows as a stream instead.
                 api::PageEntry::Oversized(header) => {
                     let content = session.public_entry(context, &cut, &header.id)?;
                     let mut data = content.data;
@@ -340,8 +336,6 @@ impl Fixture {
                         .await?
                 ),
                 Action::AttachMcp { handle, servers } => {
-                    // This probe tests transactional attachment/setup, then explicitly
-                    // awaits release; no claim that dropping a session awaits cleanup.
                     let attachment = self.session(&handle)?.attach_mcp(context, servers).await?;
                     attachment.close().await?;
                     json!("closed")
@@ -370,8 +364,7 @@ impl Fixture {
 impl Frontend for Fixture {
     async fn run(&self, context: &CallContext) -> Result<(), String> {
         let (input, input_done) = wasip3::cli::stdin::read_via_stream();
-        // Retain the actual WASI read when a response/view wins selection:
-        // cancelling StreamRead can discard bytes it has already consumed.
+        // Keep the pending read alive across selects: cancelling StreamRead can discard consumed bytes.
         let mut chunks = futures::stream::unfold(input, |mut input| async move {
             let chunk = input.read(Vec::with_capacity(8192)).await;
             Some((chunk, input))

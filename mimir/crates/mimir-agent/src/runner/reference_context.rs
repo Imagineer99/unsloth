@@ -19,24 +19,18 @@ use mimir_types::{
 
 use crate::{LineRange, RunInput, RunReference, RunReferenceKind, RunSkill, RunSubagentMention};
 
-// Keep prompt references smaller than an unconstrained `read_file`.
 const MAX_REFERENCE_LINES: usize = 100;
-// Match the runner's pre-context single-result cap to avoid bypassing
-// tool-output compaction with prompt references.
+// Matches the runner's single-result cap so references cannot bypass tool-output compaction.
 const MAX_REFERENCE_CHARS: usize = 20_000;
-// Keep several selected references useful without letting them dominate the
-// first request.
+// Keeps several references from dominating the first request.
 const MAX_TOTAL_REFERENCE_CHARS: usize = 50_000;
 // Folder references are navigational hints, not recursive project dumps.
 const MAX_DIRECTORY_ENTRIES: usize = 200;
-// Deep enough to show common docs/source nesting while keeping folder refs small.
 const MAX_DIRECTORY_DEPTH: usize = 3;
 
 const MAX_DELEGATED_USER_CONTEXT_CHARS: usize = 96_000;
 const MAX_ROLE_CONTEXT_CHARS: usize = 72_000;
 
-/// The model-visible user turn for `input`, marked for Plan mode when it
-/// targets Plan under `run_mode`.
 pub(super) async fn user_message_for_input_with_prompt_context(
     agent: &crate::Agent,
     input: &RunInput,

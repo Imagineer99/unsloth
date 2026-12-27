@@ -13,12 +13,7 @@
 
 use crate::{CallContext, json, raw};
 
-/// Call `method` on a declared service with a JSON-serializable input.
-///
-/// # Errors
-///
-/// When the service is undeclared or has no provider, the input or output does
-/// not (de)serialize, or the provider returns an error.
+/// Errors if `service` is undeclared or has no provider, (de)serialization fails, or the provider returns an error.
 pub async fn call<I, O>(
     context: &CallContext,
     service: &str,

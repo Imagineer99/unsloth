@@ -69,7 +69,5 @@ wasmtime::component::bindgen!({
     exports: { default: async | store },
 });
 
-// Only the data graphs of Message, display-entry, view-child and view-state are
-// serializable. Generated from the same WIT as the SDK, including its
-// snake-case names; resources retain their ownership semantics.
+// Generated from the same WIT as the SDK, with its snake-case names.
 include!(concat!(env!("OUT_DIR"), "/message-serde.rs"));

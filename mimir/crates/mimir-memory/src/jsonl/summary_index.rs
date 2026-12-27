@@ -161,8 +161,7 @@ impl JsonlSessionStore {
         .map_err(|error| MimirError::Config(format!("Session index repair task failed: {error}")))?
     }
 
-    /// Scans a session whose summary index is missing or stale, and republishes
-    /// the index when the file stayed unchanged during the scan.
+    /// Republishes the missing or stale summary index only when the file stayed unchanged during the scan.
     fn repair_listing_facts(
         root: &ContainedDir,
         id: &str,
@@ -229,7 +228,7 @@ impl JsonlSessionStore {
         Ok(Some(facts))
     }
 
-    // Publication stays in the mutation's poll, under its writer lock. Cancellation cannot leave a stale publisher running.
+    // Publish synchronously under the writer lock so cancellation cannot leave a stale publisher running.
     pub(super) fn publish_summary_index(&self, id: &str, summary: Option<&SessionSummary>) {
         let result = (|| -> Result<()> {
             let Some(root) = self.root(false)? else {

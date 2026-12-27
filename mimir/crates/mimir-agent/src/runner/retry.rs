@@ -32,8 +32,6 @@ pub(super) const LOADING_LIMIT: Duration = Duration::from_mins(10);
 const LOADING_POLL: Duration = Duration::from_secs(2);
 
 impl RetryPlan {
-    /// Delay before this plan's next attempt, honoring provider hints.
-    /// Stream retries resume from one second; assistant rebuilds wait from two.
     pub(super) fn wait_delay(&self, error: &MimirError) -> Duration {
         if self.loading {
             return error
@@ -66,9 +64,7 @@ pub(super) fn retry_plan(
         });
     }
     if matches!(error, MimirError::ProviderStream { .. }) {
-        // The failed attempt streamed nothing committed, so replaying the
-        // identical request repeats no tool side effects; budget exhaustion
-        // surfaces the provider error instead.
+        // The failed attempt committed nothing, so replaying it repeats no tool side effects.
         return request::can_retry_stream(stream_retry_count).then_some(RetryPlan {
             request: RetryRequest::Unchanged,
             attempt: stream_retry_count.saturating_add(1),

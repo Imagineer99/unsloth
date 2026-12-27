@@ -13,21 +13,14 @@ use std::{
 
 use super::spec::{ApiFormat, AuthRequirement, CredentialKind, ProviderSpec};
 
-/// Resolved authentication material for an adapter.
 #[derive(Clone, PartialEq, Eq)]
 pub enum ResolvedAuth {
-    /// API key sent with the provider's native API-key mechanism.
     ApiKey(String),
-    /// Bearer token sent with an `Authorization` header.
     Bearer(String),
-    /// OAuth access token plus provider-specific account metadata.
     OAuth {
-        /// OAuth access token.
         access_token: String,
-        /// ChatGPT account ID, when the provider needs it.
         account_id: Option<String>,
     },
-    /// No authentication is sent.
     None,
 }
 
@@ -56,7 +49,6 @@ impl ResolvedAuth {
         }
     }
 
-    /// Returns the OAuth account ID associated with this auth material.
     #[must_use]
     pub fn account_id(&self) -> Option<&str> {
         match self {
@@ -66,7 +58,6 @@ impl ResolvedAuth {
     }
 }
 
-/// API-key credential stored in `auth.json`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiKeyCredential {
     key: String,
@@ -81,20 +72,17 @@ impl Debug for ApiKeyCredential {
 }
 
 impl ApiKeyCredential {
-    /// Creates an API-key credential.
     #[must_use]
     pub fn new(key: impl Into<String>) -> Self {
         Self { key: key.into() }
     }
 
-    /// Returns the API key.
     #[must_use]
     pub fn key(&self) -> &str {
         &self.key
     }
 }
 
-/// OAuth credential stored in `auth.json`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OAuthCredential {
     access: String,
@@ -116,7 +104,6 @@ impl Debug for OAuthCredential {
 }
 
 impl OAuthCredential {
-    /// Creates an OAuth credential.
     #[must_use]
     pub fn new(
         access: impl Into<String>,
@@ -132,13 +119,11 @@ impl OAuthCredential {
         }
     }
 
-    /// Returns the OAuth access token.
     #[must_use]
     pub fn access(&self) -> &str {
         &self.access
     }
 
-    /// Returns the OAuth refresh token.
     #[must_use]
     pub fn refresh(&self) -> &str {
         &self.refresh
@@ -150,20 +135,16 @@ impl OAuthCredential {
         self.expires
     }
 
-    /// Returns provider-specific account metadata.
     #[must_use]
     pub fn account_id(&self) -> Option<&str> {
         self.account_id.as_deref()
     }
 }
 
-/// Credential stored for a provider in `auth.json`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ProviderCredential {
-    /// Provider API key.
     ApiKey(ApiKeyCredential),
-    /// Provider OAuth credential.
     OAuth(OAuthCredential),
 }
 
@@ -177,13 +158,11 @@ impl Debug for ProviderCredential {
 }
 
 impl ProviderCredential {
-    /// Creates an API-key provider credential.
     #[must_use]
     pub fn api_key(key: impl Into<String>) -> Self {
         Self::ApiKey(ApiKeyCredential::new(key))
     }
 
-    /// Creates an OAuth provider credential.
     #[must_use]
     pub fn oauth(
         access: impl Into<String>,
@@ -194,7 +173,6 @@ impl ProviderCredential {
         Self::OAuth(OAuthCredential::new(access, refresh, expires, account_id))
     }
 
-    /// Returns true when this credential contains usable auth material.
     #[must_use]
     pub fn has_auth_material(&self) -> bool {
         match self {
@@ -206,7 +184,6 @@ impl ProviderCredential {
     }
 }
 
-/// Authentication sources available to registry resolution.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct AuthStore {
     provider_credentials: HashMap<String, ProviderCredential>,
@@ -226,7 +203,6 @@ impl Debug for AuthStore {
 }
 
 impl AuthStore {
-    /// Creates an auth store that checks environment variables.
     #[must_use]
     pub fn environment() -> Self {
         Self {
@@ -235,7 +211,7 @@ impl AuthStore {
         }
     }
 
-    /// Creates an auth store from provider-id keyed `auth.json` credentials.
+    /// Skips credentials without usable auth material.
     #[must_use]
     pub fn with_credentials<S: BuildHasher>(
         credentials: &HashMap<String, ProviderCredential, S>,
@@ -250,7 +226,7 @@ impl AuthStore {
         }
     }
 
-    /// Creates an auth store from provider-id keyed API keys.
+    /// Skips blank keys.
     #[must_use]
     pub fn with_provider_keys<S: BuildHasher>(keys: &HashMap<String, String, S>) -> Self {
         Self {
@@ -279,7 +255,7 @@ impl AuthStore {
         }
     }
 
-    /// Adds or replaces a provider API key.
+    /// Ignores a blank key.
     pub fn insert_provider_key(&mut self, provider_id: impl Into<String>, key: impl Into<String>) {
         self.insert_provider_credential(provider_id, ProviderCredential::api_key(key));
     }
@@ -296,7 +272,6 @@ impl AuthStore {
         }
     }
 
-    /// Returns true if the provider has a stored credential.
     #[must_use]
     pub fn has_provider_credential(&self, provider_id: &str) -> bool {
         self.provider_credentials

@@ -2,16 +2,13 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Catalog-backed model metadata and execution shared by agent inference lanes.
-
 use mimir_provider::{
     CompletionRequest, CompletionStream, ProviderCapabilities,
     catalog::{CatalogModel, InvocationContext, ModelProviderCatalog},
 };
 use mimir_types::{MimirError, Result};
 
-/// Session model execution boundary. A descriptor and its execution generation are
-/// always resolved together and inference never falls back to another provider.
+/// Descriptor and execution generation resolve together; inference never falls back to another provider.
 #[derive(Clone)]
 pub(crate) struct ModelRuntime {
     catalog: ModelProviderCatalog,
@@ -26,16 +23,13 @@ impl ModelRuntime {
         }
     }
 
-    /// The host rebuilds the agent generation at a next-request boundary after
-    /// inventory metadata changes. Running tool continuations retain this pin,
-    /// while provider retirement and factory replacement still fail closed.
+    /// Running tool continuations retain this pin; provider retirement still fails closed.
     pub(crate) fn pin_primary(mut self, qualified_model: &str) -> Result<Self> {
         self.primary = Some(self.catalog.pin_model(qualified_model)?);
         Ok(self)
     }
 
-    /// Compare live inventory to this agent's committed primary snapshot, not
-    /// another session's discovery baseline. Revisions include factory changes.
+    /// Compares with this agent's committed primary, not another session's baseline; revisions cover factory changes.
     pub(crate) fn primary_is_current(&self) -> bool {
         self.primary.as_ref().is_none_or(|primary| {
             self.catalog.model(&primary.descriptor().id).as_ref() == Some(primary.descriptor())

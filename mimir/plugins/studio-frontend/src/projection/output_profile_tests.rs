@@ -202,7 +202,6 @@ fn complete_public_output_preserves_effects_and_matches_live_history() {
         value.presentation = Some(style.clone());
         value.display_content = vec![presentation::DisplayContent::Text(public.clone())];
         let historical = entry(&record);
-        // Before the fix this becomes an oversized notice with no tool or effect.
         assert_eq!(historical[0]["kind"], "tool");
         assert_eq!(historical[0]["tool"]["output"], public);
         let event = observed::Event::ToolFinished(observed::ToolFinished {

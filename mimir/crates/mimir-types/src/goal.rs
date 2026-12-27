@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Shared vocabulary and lifecycle state for persistent goal execution.
-
 use std::{
     num::NonZeroU32,
     sync::{Arc, Mutex},
@@ -91,37 +89,28 @@ pub enum GoalCause {
     Edited,
     Resumed,
     NaturalContinuation,
-    /// The completion review found a gap; the goal keeps working.
     ReviewGap,
-    /// The completion review accepted the goal.
     ReviewAccepted,
     UserPaused,
     UserInput,
     Manual,
     TimeLimit,
-    /// The goal used every round its limit allows.
     RoundLimit,
-    /// Consecutive rounds ended without doing any work.
     NoProgress,
     RuntimeFailure,
     Restart,
     Blocked,
-    /// The completion review could not run.
     ReviewUnavailable,
     Cleared,
-    /// The user resumed the goal by accepting the model's proposed alternative.
     AlternativeAccepted,
 }
 
-/// How the model stops a goal to wait for the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GoalStop {
     Pause,
     Block,
 }
 
-/// One requirement of the objective, in the user's terms, with the evidence
-/// that shows it is met.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GoalRequirement {
@@ -129,25 +118,21 @@ pub struct GoalRequirement {
     pub evidence: String,
 }
 
-/// The reviewed checklist that completed a goal.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GoalCompletion {
     pub checklist: Vec<GoalRequirement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limitations: Option<String>,
-    /// RFC 3339 time the review accepted the goal.
+    /// RFC 3339.
     pub completed_at: String,
 }
 
-/// One done-when criterion the user wrote, with the latest completion
-/// review's judgment of it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GoalCriterion {
     pub text: String,
-    /// What the latest review observed that meets the criterion; absent
-    /// while it is unmet or not yet reviewed.
+    /// Absent while the criterion is unmet or not yet reviewed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<String>,
 }
@@ -167,7 +152,6 @@ impl GoalCriterion {
     }
 }
 
-/// What the user asks of a goal: set when it starts, replaced by an edit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GoalTerms {
     objective: String,
@@ -176,11 +160,6 @@ pub struct GoalTerms {
 }
 
 impl GoalTerms {
-    /// Trimmed terms with a non-empty objective and non-empty criteria.
-    ///
-    /// # Errors
-    ///
-    /// Returns the user-facing reason when the objective or a criterion is blank.
     pub fn new(
         objective: impl Into<String>,
         done_when: impl IntoIterator<Item = String>,
@@ -220,7 +199,6 @@ impl GoalTerms {
     }
 }
 
-/// The completion review's answer for one goal revision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GoalVerdict {
     done_when: Vec<GoalCriterion>,
@@ -228,9 +206,7 @@ pub struct GoalVerdict {
 }
 
 impl GoalVerdict {
-    /// Judges `done_when` (the goal's criteria in order) with an optional open
-    /// gap. An unmet criterion always leaves a gap, so acceptance implies
-    /// every criterion is met.
+    /// An unmet criterion always leaves a gap, so acceptance implies every criterion is met.
     #[must_use]
     pub fn new(done_when: Vec<GoalCriterion>, gap: Option<String>) -> Self {
         let gap = gap.or_else(|| {
@@ -260,28 +236,24 @@ pub struct GoalRecord {
     pub id: GoalId,
     pub revision: u64,
     pub objective: String,
-    /// The user's acceptance criteria, judged by every completion review.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub done_when: Vec<GoalCriterion>,
     pub phase: GoalPhase,
     pub cause: GoalCause,
     pub reason: Option<String>,
-    /// The latest completion review's open gap, kept until it is resolved or
-    /// the objective changes.
+    /// The latest review's open gap, kept until it is resolved or the objective changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_gap: Option<String>,
     pub work_rounds_started: u32,
-    /// The most rounds the goal may start; absent for no limit.
+    /// Absent for no limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_rounds: Option<NonZeroU32>,
     pub completion: Option<GoalCompletion>,
-    /// RFC 3339 time the goal started.
+    /// RFC 3339.
     pub started_at: String,
-    /// A path the model can take itself if the user agrees, proposed while
-    /// the goal waits for the user.
+    /// A path the model can take itself if the user agrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alternative: Option<String>,
-    /// Alternatives the user accepted; they change the goal's terms.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub accepted_alternatives: Vec<String>,
 }
@@ -299,13 +271,11 @@ impl GoalRecord {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GoalChange {
     pub goal: GoalRecord,
-    /// Indexes into `goal.done_when` of criteria this change's review newly
-    /// found met.
+    /// Indexes into `goal.done_when` of criteria this change's review newly found met.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub newly_met: Vec<usize>,
 }
 
-/// What a goal change means to someone reading the session.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum GoalEvent {
@@ -322,8 +292,7 @@ pub enum GoalEvent {
 }
 
 impl GoalChange {
-    /// The event a reader sees, if any: round starts and reviews that meet no
-    /// new criterion are bookkeeping.
+    /// `None` for bookkeeping: round starts and reviews that meet no new criterion.
     #[must_use]
     pub fn event(&self) -> Option<GoalEvent> {
         let goal = &self.goal;
@@ -376,10 +345,6 @@ impl GoalController {
     }
 
     #[must_use]
-    ///
-    /// # Panics
-    ///
-    /// Panics if the goal controller mutex is poisoned.
     pub fn snapshot(&self) -> Option<GoalRecord> {
         self.0
             .lock()
@@ -388,8 +353,7 @@ impl GoalController {
             .clone()
     }
 
-    /// Applies `mutate` to the goal at `expected_revision`; every transition
-    /// goes through here so stale revisions are rejected in one place.
+    /// Every transition goes through here so stale revisions are rejected in one place.
     fn change(
         &self,
         expected_revision: u64,
@@ -430,10 +394,6 @@ impl GoalController {
         Ok(snapshot)
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for unavailable state, a stale revision, or a goal that is not active.
     pub fn start_round(&self, expected_revision: u64) -> Result<GoalRecord, String> {
         self.change(expected_revision, |record| {
             if record.phase != GoalPhase::Active {
@@ -446,18 +406,13 @@ impl GoalController {
         })
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for unavailable state, a stale revision, or a terminal goal.
     pub fn edit(&self, expected_revision: u64, terms: GoalTerms) -> Result<GoalRecord, String> {
         self.change(expected_revision, move |record| {
             if let Some(reason) = GoalControlAction::Edit.refusal(Some(record)) {
                 return Err(reason.to_string());
             }
             let remains_stopped = matches!(record.phase, GoalPhase::Paused | GoalPhase::Blocked);
-            // A criterion kept word for word keeps its last verdict; the open gap
-            // belonged to the old terms.
+            // A criterion kept word for word keeps its last verdict; the open gap belonged to the old terms.
             let done_when = terms
                 .done_when
                 .into_iter()
@@ -492,10 +447,6 @@ impl GoalController {
         })
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for unavailable state, a stale revision, or a goal that is not active.
     pub fn pause(
         &self,
         expected_revision: u64,
@@ -513,12 +464,6 @@ impl GoalController {
         })
     }
 
-    /// Stops an active goal until the user provides `need`, optionally
-    /// proposing an alternative the model can carry out if the user accepts it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for unavailable state, a stale revision, or a goal that is not active.
     pub fn ask_user(
         &self,
         expected_revision: u64,
@@ -540,10 +485,6 @@ impl GoalController {
         })
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for unavailable state, a stale revision, or a goal that is neither paused nor blocked.
     pub fn resume(&self, expected_revision: u64) -> Result<GoalRecord, String> {
         self.change(expected_revision, |record| {
             resume(record)?;
@@ -552,13 +493,6 @@ impl GoalController {
         })
     }
 
-    /// Resumes the goal on the model's proposed alternative, which becomes
-    /// part of the goal's terms.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for unavailable state, a stale revision, a goal that
-    /// cannot resume, or one without a proposed alternative.
     pub fn accept_alternative(&self, expected_revision: u64) -> Result<GoalRecord, String> {
         self.change(expected_revision, |record| {
             let alternative = record
@@ -572,13 +506,7 @@ impl GoalController {
         })
     }
 
-    /// Applies a completion review: the criteria take their new verdicts, and
-    /// the goal completes with `completion` or keeps working on the gap.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for unavailable state, a stale revision, a goal that is
-    /// not active, or a verdict on different criteria.
+    /// Fails on unavailable state, a stale revision, an inactive goal, or a verdict on different criteria.
     pub fn review(
         &self,
         expected_revision: u64,
@@ -612,10 +540,6 @@ impl GoalController {
         })
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for unavailable state, a stale revision, or an already cleared goal.
     pub fn clear(&self, expected_revision: u64) -> Result<GoalRecord, String> {
         self.change(expected_revision, |record| {
             if let Some(reason) = GoalControlAction::Clear.refusal(Some(record)) {
@@ -632,10 +556,6 @@ impl GoalController {
     }
 
     #[must_use]
-    ///
-    /// # Panics
-    ///
-    /// Panics if the goal controller mutex is poisoned.
     pub fn pending_changes(&self) -> Vec<GoalChange> {
         self.0
             .lock()
@@ -644,10 +564,6 @@ impl GoalController {
             .clone()
     }
 
-    ///
-    /// # Panics
-    ///
-    /// Panics if the goal controller mutex is poisoned.
     pub fn acknowledge_through(&self, revision: u64) {
         self.0
             .lock()

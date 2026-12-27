@@ -4,15 +4,12 @@
 
 use std::cell::Cell;
 
-/// A snapshot of the warnings store, oldest first, shown one at a time in
-/// place of the composer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WarningsOverlay {
     pub warnings: Vec<String>,
     pub current: usize,
-    /// First visible row of the current warning's wrapped text.
     pub offset: usize,
-    /// Rows the last frame could scroll past, so scrolling stops at the end.
+    /// Scroll limit from the last frame.
     pub max_offset: Cell<usize>,
 }
 

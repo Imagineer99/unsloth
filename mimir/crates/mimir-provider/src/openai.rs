@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! OpenAI Chat Completions adapter for OpenAI-format providers.
-
 use crate::registry::{HeaderSpec, ResolvedModel, ThinkingLevelMap};
 use crate::*;
 use mimir_types::*;
@@ -43,8 +41,7 @@ impl OpenAiChatCompletions {
             thinking_level_map: resolved.model.thinking_level_map.clone(),
             thinking_toggle: resolved.model.thinking_toggle,
             body_params: resolved.model.body_params.clone(),
-            // Studio's internal workflow key is scoped to one trusted loopback
-            // origin, never an ambient proxy or redirect destination.
+            // Studio's internal workflow key must never reach an ambient proxy or redirect destination.
             client: if resolved.provider_id() == "studio-local" {
                 reqwest::Client::builder()
                     .no_proxy()
@@ -61,9 +58,6 @@ impl OpenAiChatCompletions {
         base_url.trim_end_matches('/') != OPENAI_API_BASE
     }
 
-    /// Lists models from the OpenAI Chat Completions `/models` endpoint.
-    /// Official `OpenAI` returns bare IDs; richer gateways may advertise extra
-    /// per-model metadata parsed by [`crate::discovery::parse_discovered_models`].
     async fn list_models(&self) -> Result<Vec<DiscoveredModel>> {
         #[derive(Deserialize)]
         struct ModelsResponse {

@@ -60,9 +60,7 @@ pub(super) struct PromptReference {
 }
 
 impl PromptReference {
-    /// Recover the visible token as well as its selected path. Inputs without
-    /// a parseable token get an explicit canonical mention rather than losing
-    /// their reference or binding unrelated literal text.
+    /// Inputs without a parseable token get a canonical mention so their reference is not lost.
     pub(super) fn from_run_reference(reference: &RunReference) -> (String, Self) {
         let (visible_text, visible_path) =
             if let Some((path, _)) = parse_visible_reference(reference.visible_text()) {

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Shared real-process support for CLI integration tests.
-
 #![allow(
     dead_code,
     reason = "each integration-test crate uses a different subset of this shared process driver"
@@ -28,7 +26,6 @@ use serde_json::{Value, json};
 
 pub const PROCESS_DEADLINE: Duration = Duration::from_secs(180);
 
-/// Isolated HOME, agent directory, and working project for a real Mimir process.
 pub struct ProcessSandbox {
     _root: tempfile::TempDir,
     project: PathBuf,
@@ -207,7 +204,6 @@ fn tool_environment() -> Vec<(&'static str, std::ffi::OsString)> {
         .collect()
 }
 
-/// Real installed test-frontend process. Framing belongs to the external fixture.
 pub struct FrontendProcess {
     child: StdChild,
     stdin: Option<ChildStdin>,
@@ -370,7 +366,6 @@ struct PtyOutput {
     closed: bool,
 }
 
-/// Real pseudo-terminal process with a parsed terminal screen and event barriers.
 pub struct PtyProcess {
     child: Box<dyn PtyChild + Send + Sync>,
     master: Box<dyn MasterPty + Send>,
@@ -461,7 +456,6 @@ impl PtyProcess {
         );
     }
 
-    /// Return the exact screen that satisfied the predicate, under the reader lock.
     pub fn wait_until(&self, predicate: impl Fn(&str) -> bool, description: &str) -> String {
         self.wait_until_for(Duration::from_secs(30), predicate, description)
     }
@@ -563,8 +557,7 @@ impl PtyProcess {
 impl Drop for PtyProcess {
     fn drop(&mut self) {
         if self.child.try_wait().ok().flatten().is_none() {
-            // Let the host settle retained shell processes even when a frame
-            // assertion panics; killing only the TUI would orphan gated fixtures.
+            // Killing only the TUI would orphan gated shell fixtures, so let the host settle them first.
             let deadline = Instant::now() + Duration::from_secs(5);
             while self.child.try_wait().ok().flatten().is_none() && Instant::now() < deadline {
                 let _ = self.writer.write_all(CTRL_C);
@@ -582,7 +575,6 @@ impl Drop for PtyProcess {
     }
 }
 
-/// A deliberately small action vocabulary for bounded human PTY scripts.
 pub enum PtyAction<'a> {
     WaitFor(&'a str),
     Key(&'a [u8]),
@@ -594,7 +586,6 @@ pub const ENTER: &[u8] = b"\r";
 
 pub const CTRL_C: &[u8] = b"\x03";
 
-/// Check every canonical session written by a real frontend process.
 pub fn assert_durable_session_invariants(sandbox: &ProcessSandbox) {
     let files = canonical_session_files(sandbox);
     assert!(
@@ -612,9 +603,7 @@ pub fn assert_durable_session_invariants(sandbox: &ProcessSandbox) {
     }
 }
 
-/// Validate tool-call, result, and invocation identities within one session file.
-/// Forks are checked independently because their shared history intentionally
-/// repeats identities across files.
+/// Forks are checked independently: their shared history intentionally repeats identities across files.
 #[expect(
     clippy::too_many_lines,
     reason = "one pass checks every durable identity invariant together"

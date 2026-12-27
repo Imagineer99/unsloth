@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Session-owned descriptor and generation-pinned Human Command authority.
-
 use std::{
     collections::{BTreeMap, HashMap},
     fmt,
@@ -74,7 +72,6 @@ impl CommandArgument {
     }
 }
 
-/// Host-resolved activity policy, independent of command identity and delivery.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CommandAvailability {
     IdleOnly,
@@ -97,7 +94,6 @@ pub(crate) struct CommandDescriptor {
     pub(crate) availability: CommandAvailability,
     // Native lifecycle actions may remain invocable without being suggested.
     suggest_while_busy: bool,
-    /// Only the native terminal UI can carry out this command.
     pub(crate) terminal_only: bool,
 }
 
@@ -702,8 +698,6 @@ impl CommandSnapshot {
         }
     }
 
-    /// Resolve an exact, unambiguous command with no argument text yet.
-    /// Use the invocation name index so aliases, namespaces and native priority agree.
     pub(crate) fn argument_hint(&self, text: &str) -> Option<&str> {
         if text.contains(['\n', '\r', '\t']) {
             return None;

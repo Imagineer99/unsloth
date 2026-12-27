@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Deterministic HTTP/lifecycle tests of the real native Studio execution boundary.
 use super::*;
 use crate::runtime::{
     RuntimeHost, SessionFrontend, SessionHostOpen, controller::InputDelivery,
@@ -34,7 +33,6 @@ struct Server {
     lost_acquire: Arc<AtomicBool>,
     question: Arc<AtomicBool>,
     changed: Arc<AtomicBool>,
-    /// Tool calls the model makes on successive inferences before replying.
     task: tokio::task::JoinHandle<()>,
 }
 impl Drop for Server {

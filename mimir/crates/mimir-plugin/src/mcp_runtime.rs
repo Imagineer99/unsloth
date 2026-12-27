@@ -97,10 +97,6 @@ pub struct McpCallContext {
 }
 
 impl McpCallContext {
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the operation is cancelled or has no active progress channel.
     /// A caller may discard progress and still await the terminal result.
     pub async fn emit_progress(&self, progress: McpProgress) -> Result<(), String> {
         let events = self

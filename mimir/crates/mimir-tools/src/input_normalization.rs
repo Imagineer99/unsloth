@@ -2,16 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Schema-directed decoding and structural repair of tool arguments.
-//!
-//! One normalizer owns every automatic input correction: stringified JSON
-//! containers and scalars, misplaced properties, unwrapped array items,
-//! singular names and single strings or objects for required arrays, `null`
-//! for optional fields, numeric maximum violations, and, for `edit_file`,
-//! field aliases and a one-edit `edits` envelope. A repair is kept
-//! only when the fully repaired input validates against the pinned schema,
-//! so the strict schema remains the single contract and this module the
-//! single forgiver.
+//! A repair is kept only when the fully repaired input validates against the pinned schema.
 
 use jsonschema::{
     JsonType, Validator,
@@ -29,8 +20,6 @@ pub(crate) enum Policy {
 }
 
 impl Policy {
-    /// What to do instead, for an input this policy recognizes but must
-    /// reject.
     pub(crate) fn rejection_hint(self, input: &Value) -> Option<&'static str> {
         match self {
             Self::Schema => None,
@@ -49,8 +38,7 @@ impl Policy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExtraOptions {
     Reject,
-    /// Only remarks about the call. Any other name could have meant something
-    /// for a tool that changes things, such as a directory to run in.
+    /// Only remarks about the call; any other name could matter to a mutating tool, such as a directory to run in.
     Remarks,
     /// Any plain value, for tools that only read.
     Plain,
@@ -75,8 +63,7 @@ impl ExtraOptions {
     }
 }
 
-/// As [`normalize`], then leaves out undeclared options when that alone makes
-/// an input valid that no repair could.
+/// Leaves out undeclared options only when that alone makes an otherwise unrepairable input valid.
 pub(crate) fn normalize_with_extras(
     validator: &Validator,
     schema: &Value,
@@ -115,14 +102,10 @@ pub(crate) fn normalize_with_extras(
     (candidate, repairs)
 }
 
-/// Normalization passes before giving up. Every applied repair either
-/// removes validation errors or moves stray fields one schema level deeper,
-/// so real inputs finish far below this bound.
+/// Each repair removes errors or moves fields one level deeper, so real inputs finish far below this.
 const MAX_PASSES: usize = 8;
 
-/// Owned facts extracted from one validation pass. Validation errors borrow
-/// the candidate input, so the facts are collected while that borrow is
-/// live and repairs are applied after it ends.
+/// Validation errors borrow the candidate, so facts are collected before repairs mutate it.
 #[derive(Default)]
 struct ValidationFacts {
     missing: Vec<(String, String)>,
@@ -136,12 +119,7 @@ struct ValidationFacts {
     nulls: Vec<String>,
 }
 
-/// Decodes stringified containers and repairs common structural slips.
-///
-/// Returns the effective input plus one short description per applied
-/// repair. The descriptions are empty when the input was already valid or
-/// when no repair produced a fully valid input; in that case the original
-/// input is returned unchanged so validation reports the real problem.
+/// Returns the original input unchanged when no repair fully validates, so validation reports the real problem.
 pub(crate) fn normalize(
     validator: &Validator,
     schema: &Value,
@@ -241,7 +219,6 @@ pub(crate) fn normalize(
     (original, Vec::new())
 }
 
-/// Renders an instance pointer for short repair and rejection messages.
 pub(crate) fn describe_pointer(pointer: &str) -> String {
     if pointer.is_empty() {
         return "the request root".to_string();
@@ -296,8 +273,6 @@ fn collect_facts(error: &ValidationError<'_>, facts: &mut ValidationFacts) {
     }
 }
 
-/// Derives and applies structural repairs from one validation pass, preserving
-/// their established order.
 fn apply_repairs(
     schema: &Value,
     facts: &ValidationFacts,
@@ -306,8 +281,7 @@ fn apply_repairs(
 ) -> bool {
     let mut changed = false;
 
-    // Move a misplaced property from an ancestor to the sole object that
-    // requires it. More than one object missing the property stays ambiguous.
+    // More than one object missing the property stays ambiguous.
     for (target, key) in &facts.missing {
         let mut sources = facts
             .forbidden
@@ -330,8 +304,6 @@ fn apply_repairs(
         }
     }
 
-    // Wrap stray fields into the missing required array-of-objects property
-    // of the same object.
     for (at, keys) in &facts.forbidden {
         for (missing_at, property) in &facts.missing {
             if missing_at != at {
@@ -356,8 +328,6 @@ fn apply_repairs(
         }
     }
 
-    // Convert a singular sibling of a missing required array-of-strings
-    // property (for example `path` for `paths`).
     for (at, property) in &facts.missing {
         let Some(property_schema) = schema_at(schema, at)
             .and_then(|object| object.get("properties"))
@@ -472,7 +442,6 @@ const EDIT_ALIASES: &[(&str, &[&str])] = &[
     ("replace_all", &["replaceAll"]),
 ];
 
-/// Unwraps a single `edit_file` edit and normalizes its field aliases.
 fn repair_edit_shape(candidate: &mut Value, repairs: &mut Vec<String>) {
     let Some(call) = candidate.as_object_mut() else {
         return;
@@ -481,10 +450,7 @@ fn repair_edit_shape(candidate: &mut Value, repairs: &mut Vec<String>) {
     rename_edit_aliases(call, repairs);
 }
 
-/// Moves the fields of one edit, sent as a one-element `edits` array or a
-/// bare `edits` object, into the call. Fields the call already holds must
-/// agree, so a nested `path` equal to the call's own is hoisted and a
-/// different one stays rejected.
+/// Fields the call already holds must agree; a differing nested `path` stays rejected.
 fn flatten_single_edit(call: &mut serde_json::Map<String, Value>, repairs: &mut Vec<String>) {
     let edit = match call.get("edits") {
         Some(Value::Array(edits)) => match edits.as_slice() {
@@ -508,9 +474,7 @@ fn flatten_single_edit(call: &mut serde_json::Map<String, Value>, repairs: &mut 
     repairs.push("the one edit in edits moved into the call".into());
 }
 
-/// Renames aliases of edit fields. A present field is never overwritten: an
-/// alias repeating its value is dropped, while an alias that differs from it,
-/// or from another alias, stays rejected.
+/// An alias that differs from the present field or another alias stays rejected.
 fn rename_edit_aliases(call: &mut serde_json::Map<String, Value>, repairs: &mut Vec<String>) {
     for (field, aliases) in EDIT_ALIASES {
         let present = aliases
@@ -539,8 +503,6 @@ fn rename_edit_aliases(call: &mut serde_json::Map<String, Value>, repairs: &mut 
     }
 }
 
-/// Removes a null property that its object's schema does not require, as an
-/// omitted optional field written out as `null`.
 fn drop_optional_null(schema: &Value, candidate: &mut Value, pointer: &str) -> bool {
     let Some((parent, key)) = pointer.rsplit_once('/') else {
         return false;
@@ -634,9 +596,7 @@ fn is_ancestor(ancestor: &str, descendant: &str) -> bool {
     descendant.starts_with(&format!("{ancestor}/"))
 }
 
-/// Resolves the sub-schema that governs one instance pointer by walking
-/// object properties and array items. Returns `None` when the schema cannot
-/// be statically resolved (for example across `$ref` targets).
+/// Returns `None` when the schema cannot be resolved statically, for example across `$ref`.
 fn schema_at<'a>(schema: &'a Value, pointer: &str) -> Option<&'a Value> {
     let mut current = schema;
     for token in pointer.split('/').filter(|token| !token.is_empty()) {
@@ -667,11 +627,6 @@ fn is_array_of_strings(schema: &Value) -> bool {
             .is_some_and(|kind| kind == "string")
 }
 
-/// Collects shape repairs from one validation error, recursing through union
-/// branches: JSON-encoded containers decode in place, a string or an object
-/// where an array is required wraps into a one-element array, a string where
-/// a boolean or number is required decodes, and a null is noted so an
-/// optional field can be dropped.
 fn collect_string_facts(error: &ValidationError<'_>, facts: &mut ValidationFacts) {
     match error.kind() {
         ValidationErrorKind::AnyOf { context } | ValidationErrorKind::OneOfNotValid { context } => {
@@ -701,7 +656,6 @@ fn collect_string_facts(error: &ValidationError<'_>, facts: &mut ValidationFacts
     }
 }
 
-/// Returns true when the expected type set includes an array.
 fn expects_array(kind: &TypeKind) -> bool {
     expects(kind, JsonType::Array)
 }
@@ -713,8 +667,6 @@ fn expects(kind: &TypeKind, expected: JsonType) -> bool {
     }
 }
 
-/// Reads a boolean or number the model sent as a string, such as `"true"`
-/// or `"20"`, when the schema expects that scalar. Integers must be whole.
 fn decode_scalar(text: &str, kind: &TypeKind) -> Option<Value> {
     let text = text.trim();
     if expects(kind, JsonType::Boolean) {
@@ -908,7 +860,6 @@ mod tests {
             repairs,
             vec!["\"items\" decoded from a JSON string".to_string()]
         );
-        // Numeric strings inside a decoded array read as the integers it requires.
         let (value, repairs) = normalize(
             &validator,
             &schema,
@@ -948,7 +899,6 @@ mod tests {
             )
         );
         assert!(run(remark, ExtraOptions::Reject).1.is_empty());
-        // The usual repairs still apply to the rest of the call.
         let (value, repairs) = run(
             json!({"command": "ls", "limit": "5", "reason": "x"}),
             ExtraOptions::Remarks,
@@ -958,7 +908,6 @@ mod tests {
         for (input, extras) in [
             // It would run in another directory than asked.
             (json!({"command": "ls", "cwd": "/a"}), ExtraOptions::Remarks),
-            // A misspelled required name stays an error.
             (json!({"comand": "ls"}), ExtraOptions::Plain),
             (json!({"command": 1, "x": 1}), ExtraOptions::Plain),
             (json!({"command": "ls", "more": [1]}), ExtraOptions::Plain),

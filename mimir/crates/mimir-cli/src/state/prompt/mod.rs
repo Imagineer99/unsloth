@@ -20,10 +20,8 @@ mod references;
 mod restoration;
 pub(crate) use references::ReferenceToken;
 
-/// Threshold for hiding large pasted text behind a placeholder.
 pub(crate) const LARGE_PASTE_CHAR_THRESHOLD: usize = 1000;
 
-/// Maximum draft size exposed through the TUI composer capability.
 pub(crate) const MAX_COMPOSER_DRAFT_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -339,8 +337,7 @@ impl PromptComposer {
             return Err(ComposerDraftEditError::StructuredContent);
         }
 
-        // Apply to a clone first so an edit adjacent to rich content cannot
-        // silently invalidate metadata before it is rejected.
+        // Edit a clone so a rejected edit cannot invalidate structured content metadata.
         let mut edited = self.clone();
         edited.leave_history_browse();
         if !edited.replace_range(range.start, range.end, replacement) {
@@ -983,8 +980,7 @@ impl PromptComposer {
             }
         });
         if payload_removed {
-            // The textarea cannot restore structured payload metadata, so do not
-            // retain an undo entry that could resurrect only its visible label.
+            // Undo cannot restore structured payload metadata, only its visible label.
             self.editor.reset_undo_history();
         }
         self.atoms.sort_unstable_by_key(|atom| atom.range.start);

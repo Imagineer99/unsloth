@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Local image viewing tool for model-visible screenshots.
-
 use std::path::Path;
 
 use async_trait::async_trait;
@@ -21,20 +19,17 @@ pub struct ImageInputSupport {
 }
 
 impl ImageInputSupport {
-    /// Creates a marker for the current model image-input capability.
     #[must_use]
     pub const fn new(supported: bool) -> Self {
         Self { supported }
     }
 
-    /// Returns whether the current model accepts image input.
     #[must_use]
     pub const fn is_supported(self) -> bool {
         self.supported
     }
 }
 
-/// Read-only tool that attaches a local image to the model context.
 pub struct ViewImageTool;
 
 #[derive(Debug, Deserialize)]

@@ -2,21 +2,16 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! `ask_user` prompts the user during agent execution.
-
-/// One live host-assigned request, independent of provider tool call identities.
 #[derive(Clone, Debug, Serialize)]
 pub struct UserRequest {
     pub id: String,
     pub questions: Vec<AskUserQuestion>,
     #[serde(skip)]
     pub approval: Option<ToolApprovalDetails>,
-    /// The agent waiting on it.
     #[serde(skip)]
     pub source: SessionAgent,
 }
 
-/// One agent of a session: its main agent or one attempt of a delegated child.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionAgent {
     Main,
@@ -34,8 +29,7 @@ struct Pending {
     answer: tokio::sync::oneshot::Sender<Answer>,
 }
 
-/// A session's pending user requests in the order they were asked, shared by
-/// its agent tree. Answering or withdrawing one leaves the others pending.
+/// Shared by the session's agent tree, in the order asked; answering or withdrawing one leaves the others pending.
 #[derive(Clone, Default)]
 pub struct UserRequests(std::sync::Arc<parking_lot::Mutex<Vec<Pending>>>);
 
@@ -95,8 +89,7 @@ impl UserRequests {
             .any(|pending| source(&pending.request.source))
     }
 
-    /// Answers this exact request, correlated with the host execution that
-    /// accepted it. Invalid or stale responses leave every request pending.
+    /// Invalid or stale responses leave every request pending.
     pub fn answer(&self, id: &str, request_id: Option<String>, response: AskUserResponse) -> bool {
         let mut pending = self.0.lock();
         let Some(index) = pending.iter().position(|pending| {
@@ -117,7 +110,7 @@ impl UserRequests {
     }
 }
 
-/// An owned wait for one request. Dropping it withdraws only that request.
+/// Dropping this wait withdraws only its own request.
 pub struct AskUserWait {
     request: UserRequest,
     requests: UserRequests,
@@ -160,16 +153,13 @@ impl Drop for AskUserWait {
     }
 }
 
-/// Tool-context extension that asks the person before a shell command, a file
-/// write or a file edit runs. Where nobody can answer, those calls are refused.
+/// Asks the person before a shell command, file write or edit; refused where nobody can answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChangeApproval {
-    /// Whether a frontend answers this session's user requests.
     pub can_ask: bool,
 }
 
 impl ChangeApproval {
-    /// Whether a call of `tool` with `input` needs this approval.
     #[must_use]
     pub fn covers(tool: &str, input: &Value) -> bool {
         matches!(
@@ -178,20 +168,16 @@ impl ChangeApproval {
         ) || Self::covers_command(tool, input)
     }
 
-    /// Whether a call starts a shell command.
     #[must_use]
     pub fn covers_command(tool: &str, input: &Value) -> bool {
         tool == crate::tool_names::SHELL && input.get("action").is_none_or(|action| action == "run")
     }
 }
 
-/// Tool-context extension marking a session where nobody answers user
-/// requests, such as a headless run. An approval asked there is refused rather
-/// than left waiting.
+/// Marks a session where nobody answers; an approval asked there is refused, not left waiting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NoApprover;
 
-/// The action captured at interception, before the exact answer waiter is published.
 #[derive(Debug, Clone)]
 pub struct ToolApprovalDetails {
     pub tool: String,
@@ -205,7 +191,6 @@ pub struct ToolApprovalDetails {
 #[derive(Clone)]
 pub struct RequestPublisher(pub std::sync::Arc<dyn Fn(String, UserRequest) + Send + Sync>);
 
-/// Optional frontend response service, polled only within the owning tool future.
 #[async_trait::async_trait]
 pub trait UserResponder: Send + Sync {
     async fn respond(
@@ -252,38 +237,29 @@ pub struct AskUserOption {
     pub description: String,
 }
 
-/// Records one structured answer returned by the user.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AskUserAnswer {
-    /// Stable identifier of the answered question.
     pub question_id: String,
-    /// Labels selected from the question's predefined options.
     pub selected_options: Vec<String>,
-    /// Verbatim freeform answer or note supplied by the user.
     pub freeform_text: Option<String>,
-    /// Whether the user selected the generated none-of-the-above choice.
     pub none_of_above: bool,
 }
 
-/// Carries structured answers for one `ask_user` invocation.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AskUserResponse {
-    /// Answers in the same order as the original questions.
     pub answers: Vec<AskUserAnswer>,
 }
 
 impl AskUserResponse {
     const DETAILS_KEY: &'static str = "ask_user_response";
 
-    /// Reads an `ask_user` response from tool-result details.
     #[must_use]
     pub fn from_details(details: &Value) -> Option<Self> {
         serde_json::from_value(details.get(Self::DETAILS_KEY)?.clone()).ok()
     }
 
-    /// Writes this response into tool-result details.
     pub fn write_to_details(&self, details: &mut Value) {
         if !details.is_object() {
             *details = serde_json::json!({});
@@ -298,18 +274,12 @@ impl AskUserResponse {
 
 const QUESTIONS_DETAILS_KEY: &str = "ask_user_questions";
 
-/// Reads the questions an `ask_user` result answered. Results saved before
-/// the questions were recorded have none.
+/// Results saved before the questions were recorded have none.
 #[must_use]
 pub fn questions_from_details(details: &Value) -> Option<Vec<AskUserQuestion>> {
     serde_json::from_value(details.get(QUESTIONS_DETAILS_KEY)?.clone()).ok()
 }
 
-/// Validate the exact controls before consuming a native waiter.
-/// Freeform text is retained verbatim; it may accompany a selected option.
-///
-/// # Errors
-/// Returns an error for missing, reordered, duplicate or unsupported controls.
 pub fn validate_response(
     questions: &[AskUserQuestion],
     response: &AskUserResponse,
@@ -438,8 +408,7 @@ impl Tool for AskUserQuestionTool {
                             if let Err(error) = validate_response(&request.questions, &response) {
                                 return ToolResult::error(error);
                             }
-                            // A concurrent native answer can win while the responder
-                            // returns; read this exact waiter rather than infer rejection.
+                            // A concurrent native answer can win, so read this exact waiter.
                             ctx.tool_runtime
                                 .user_requests()
                                 .answer(&request.id, None, response);

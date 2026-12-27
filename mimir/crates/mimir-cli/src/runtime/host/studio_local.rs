@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Private, host-owned Studio lifecycle HTTP. No plugin or inference-time loading.
 mod bootstrap;
 pub(crate) use bootstrap::Bootstrap;
 use mimir_provider::{
@@ -41,7 +40,6 @@ struct NativeThinking {
     preserve: Option<bool>,
 }
 
-/// A refused or failed Studio lifecycle call, with Studio's own reason when it gave one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StudioError {
     /// Another Studio workload holds the model runtime; the same request can succeed later.
@@ -114,13 +112,10 @@ struct CatalogModel {
     supports_vision: bool,
     context_length: Option<std::num::NonZeroU64>,
 }
-/// The thinking controls Studio's own chat offers for this model.
 #[derive(Deserialize)]
 struct CatalogReasoning {
     thinking: bool,
-    /// Uses the chat template's `enable_thinking` switch.
     toggle: bool,
-    /// Values the chat template accepts as `reasoning_effort`.
     levels: Vec<String>,
     preserve: Option<bool>,
 }
@@ -443,9 +438,7 @@ impl StudioLocal {
         };
         self.close_inference_admission(conversation);
         self.settle_inferences(&operation).await?;
-        // Studio release awaits any original load and tombstones unknown UUIDs,
-        // fencing a delayed acquire. Always use this exact retained operation.
-        // Explicit successful release or a retained released tombstone is required.
+        // Studio release tombstones unknown UUIDs, fencing a delayed acquire; always use this retained operation.
         match self.post("release", self.operation_body(&operation)).await {
             Ok(_) => {}
             Err(_) => {
@@ -487,7 +480,6 @@ impl StudioLocal {
         })
     }
 }
-/// Native model specs for Studio's catalog rows, with the thinking controls Studio's chat offers.
 fn native_models(rows: Vec<CatalogModel>) -> Result<Vec<ModelSpec>, String> {
     let mut models: Vec<ModelSpec> = Vec::new();
     for row in rows {
@@ -526,8 +518,7 @@ fn native_models(rows: Vec<CatalogModel>) -> Result<Vec<ModelSpec>, String> {
     }
     Ok(models)
 }
-/// Studio's reason for a refused call (`{"detail": "..."}` or `{"detail": {"message": "..."}}`),
-/// falling back to what the status alone says.
+/// Studio sends `{"detail": "..."}` or `{"detail": {"message": "..."}}`.
 async fn failure(response: reqwest::Response) -> StudioError {
     let status = response.status().as_u16();
     let detail = response
@@ -640,8 +631,7 @@ impl super::RuntimeHost {
         })
     }
 
-    /// Picker variant: when Studio's catalog fails, list every other provider
-    /// rather than failing the whole picker.
+    /// When Studio's catalog fails, list every other provider rather than failing the whole picker.
     pub(crate) async fn refresh_studio_catalog_or_omit(
         &self,
         config: &mut crate::session::SessionConfig,

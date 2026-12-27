@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Native command presentation and bounded, metadata-only session usage.
 //! Never retain model messages, error reasons, provider payloads or tool arguments.
 use crate::{projection::MAX_TEXT, protocol::Error};
 use mimir_plugin_sdk::public_rows::prefix;
@@ -20,7 +19,7 @@ const MAX_COMMANDS: usize = 128;
 const SETTLED_RECEIPTS: usize = 128;
 
 pub fn catalog(id: &str, descriptors: &[commands::Descriptor]) -> Result<Value, Error> {
-    // Do not silently omit an effective command or alter its executable identity.
+    // Do not silently omit a command or alter its executable identity.
     if descriptors.len() > MAX_COMMANDS {
         return Err(Error::limit());
     }
@@ -59,9 +58,7 @@ pub fn outcome(id: &str, result: &api::CommandResult) -> Value {
     }
 }
 
-/// Volatile delivery receipts only. An operation ID runs at most once while its
-/// receipt is kept: every pending one and the latest `SETTLED_RECEIPTS` settled
-/// ones. Pending receipts are bounded by command admission, never evicted.
+/// An operation ID runs at most once while its receipt is kept; pending receipts are never evicted.
 #[derive(Default)]
 pub struct Receipts {
     values: HashMap<String, Option<Result<Value, Error>>>,
@@ -109,9 +106,7 @@ impl Receipts {
     }
 }
 
-/// When a request's execution started and how long it took, plus the last
-/// model response's output tokens and generation time (first response byte to
-/// turn completion), measured by this process when it observes them.
+/// Generation time runs from first response byte to turn completion, as observed by this process.
 #[derive(Default)]
 pub struct Diagnostics {
     prompt: Option<Value>,
@@ -159,9 +154,7 @@ impl Diagnostics {
             });
         }
     }
-    /// Update shared aggregates once at `now` (`unix_ms` on the wall clock);
-    /// return whether this view must publish the safe usage projection, even
-    /// when another view already aggregated it.
+    /// Returns whether this view must publish usage, even when another view already aggregated it.
     pub fn event(&mut self, event: &api::ViewEvent, now: Instant, unix_ms: u64) -> bool {
         match &event.item {
             api::ViewItem::Start(start) | api::ViewItem::Reset(start) => {
@@ -223,7 +216,6 @@ impl Diagnostics {
                 self.execution = None;
                 self.response_started = None;
                 self.last_response = None;
-                // Prior prompt measurement is not the newly admitted request's size.
                 self.stale = self.prompt.is_some();
             }
             Event::ContextProjection(v) => {
@@ -246,7 +238,6 @@ impl Diagnostics {
             Event::CumulativeUsage(v) => self.request_usage = Some(usage(&v.request)),
             Event::TurnCompleted(v) => {
                 self.request_usage = Some(usage(&v.usage));
-                // Without a reported output count there is no generation rate.
                 let started = self.response_started.take();
                 self.last_response = started
                     .filter(|_| v.usage.output_tokens > 0)
@@ -291,8 +282,6 @@ impl Diagnostics {
         }
         true
     }
-    /// A finished execution keeps its observed start; one this process saw
-    /// only finish has an unknown start.
     fn finish(&mut self, consumed_ms: u64) {
         let started_at_ms = self
             .execution

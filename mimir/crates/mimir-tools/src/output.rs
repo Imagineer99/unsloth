@@ -5,12 +5,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Maximum aggregate bytes retained for complete before/after file contents.
+/// Combined limit for the before and after text.
 pub const MAX_FILE_CHANGE_CONTENT_BYTES: usize = 64 * 1024;
 
-// ─── Tool result ─────────────────────────────────────────────────────────────
-
-/// Recoverable anchors preserved in structured retrieval metadata.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetrievalAnchor {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -23,7 +20,6 @@ pub struct RetrievalAnchor {
     pub end_line: Option<u64>,
 }
 
-/// Structured summary of a retrieval result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetrievalProfile {
     pub subject: String,
@@ -35,7 +31,6 @@ pub struct RetrievalProfile {
     pub anchors: Vec<RetrievalAnchor>,
 }
 
-/// Structured summary of file changes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct FileChangeProfile {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -43,14 +38,12 @@ pub struct FileChangeProfile {
 }
 
 impl FileChangeProfile {
-    /// Creates a profile for one changed file.
     #[must_use]
     pub fn single(file: FileChangeFile) -> Self {
         Self { files: vec![file] }
     }
 }
 
-/// Structured summary of one changed file.
 #[expect(
     clippy::struct_excessive_bools,
     reason = "independent serialized flags of a wire record; each defaults separately"
@@ -59,7 +52,7 @@ impl FileChangeProfile {
 pub struct FileChangeFile {
     pub path: String,
     pub status: FileChangeStatus,
-    /// Supplied total counts. None means unavailable, never zero.
+    /// `None` means unavailable, never zero.
     pub additions: Option<u64>,
     pub deletions: Option<u64>,
     #[serde(default)]
@@ -82,10 +75,7 @@ pub struct FileChangeFile {
 }
 
 impl FileChangeFile {
-    /// Builds a file-change summary from old and new text.
-    ///
-    /// Complete contents are retained only when their aggregate size is within
-    /// [`MAX_FILE_CHANGE_CONTENT_BYTES`] and they agree with `status`.
+    /// Keeps complete contents only within [`MAX_FILE_CHANGE_CONTENT_BYTES`] and when they agree with `status`.
     #[must_use]
     pub fn from_text_diff(
         path: impl Into<String>,
@@ -128,7 +118,6 @@ impl FileChangeFile {
     }
 }
 
-/// Final state of a changed file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileChangeStatus {
@@ -137,7 +126,6 @@ pub enum FileChangeStatus {
     Deleted,
 }
 
-/// Bounded complete contents for one file operation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileChangeContents {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -163,14 +151,12 @@ impl FileChangeContents {
     }
 }
 
-/// Structured hunk in a file change.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct FileChangeHunk {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<FileChangeLine>,
 }
 
-/// One line in a file-change hunk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileChangeLine {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -198,7 +184,6 @@ impl From<crate::tool_primitives::diff::DiffLine> for FileChangeLine {
     }
 }
 
-/// Kind of line in a file-change hunk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FileChangeLineKind {
@@ -207,7 +192,6 @@ pub enum FileChangeLineKind {
     Removed,
 }
 
-/// Why a retained-terminal shell call stopped waiting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShellWaitOutcome {
@@ -239,7 +223,6 @@ impl ShellWaitOutcome {
     }
 }
 
-/// Typed execution facts emitted by the shell tool.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ShellExecutionMetadata {
@@ -275,7 +258,6 @@ pub struct ShellExecutionMetadata {
 impl ShellExecutionMetadata {
     pub const DETAILS_KEY: &'static str = "shell_execution";
 
-    /// Reads typed shell facts from the shell tool's raw metadata.
     #[must_use]
     pub fn from_metadata(metadata: &Value) -> Option<Self> {
         Some(Self {
@@ -322,13 +304,11 @@ impl ShellExecutionMetadata {
         })
     }
 
-    /// Reads typed shell facts persisted in tool-result details.
     #[must_use]
     pub fn from_details(details: &Value) -> Option<Self> {
         serde_json::from_value(details.get(Self::DETAILS_KEY)?.clone()).ok()
     }
 
-    /// Writes typed shell facts into tool-result details.
     pub fn write_to_details(&self, details: &mut Value) {
         if !details.is_object() {
             *details = serde_json::json!({});
@@ -341,7 +321,6 @@ impl ShellExecutionMetadata {
     }
 }
 
-/// Typed output profile for a tool result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(tag = "profile", rename_all = "snake_case")]
 pub enum ToolOutputProfile {
@@ -352,14 +331,12 @@ pub enum ToolOutputProfile {
     Retrieval(RetrievalProfile),
 }
 
-/// Structured metadata for one `read_file` result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileReadProfile {
     pub files: Vec<FileReadEntry>,
     pub content_fingerprint: String,
 }
 
-/// Structured metadata for one file in a `read_file` result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileReadEntry {
     pub path: String,
@@ -379,13 +356,11 @@ pub struct FileReadEntry {
 impl ToolOutputProfile {
     pub const DETAILS_KEY: &'static str = "output_profile";
 
-    /// Reads a profile previously stored in tool-result details.
     #[must_use]
     pub fn from_details(details: &Value) -> Option<Self> {
         serde_json::from_value(details.get(Self::DETAILS_KEY)?.clone()).ok()
     }
 
-    /// Writes this profile into a details object.
     pub fn write_to_details(&self, details: &mut Value) {
         if !details.is_object() {
             *details = serde_json::json!({});
@@ -397,7 +372,6 @@ impl ToolOutputProfile {
         }
     }
 
-    /// Stable label for diagnostics.
     #[must_use]
     pub const fn diagnostic_kind(&self) -> &'static str {
         match self {

@@ -39,7 +39,6 @@ impl App {
         self.spawn_sessions_listing(request_id);
     }
 
-    /// F5 replaces the listing request while keeping the query and surviving highlight.
     pub(super) fn reload_sessions(&mut self) {
         self.cancel_sessions();
         let request_id = self.next_background_request_id();
@@ -92,7 +91,6 @@ impl App {
         }
     }
 
-    /// Debounced; a newer filter cancels the older search.
     pub(super) fn search_sessions(&mut self) {
         const TYPING_PAUSE: std::time::Duration = std::time::Duration::from_millis(150);
         if let Some(request_id) = self.pending_sessions_search.take()
@@ -766,7 +764,6 @@ impl App {
             .and_then(mimir_tools::ToolRuntimeState::get_status_update)
             .map(|snapshot| snapshot.items)
             .unwrap_or_default();
-        // The accepted plan's card shows its stages advancing.
         if self.state.plan.lifecycle().is_some_and(|lifecycle| {
             matches!(
                 lifecycle.status,
@@ -860,7 +857,6 @@ async fn cleanup_tree_fork_result(
     let _ = memory.delete_session(&result.target_session_id).await;
 }
 
-/// Explains an attempt-bound control the runtime did not apply.
 fn attempt_control_outcome(
     refused: &str,
     run_id: &str,

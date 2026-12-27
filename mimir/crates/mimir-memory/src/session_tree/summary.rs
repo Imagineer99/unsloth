@@ -2,13 +2,11 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Shared lightweight session header and summary parsing primitives.
-
 use mimir_types::{ContentBlock, Message, MessageContent, MimirError, Result};
 
 use super::{SessionHeader, TREE_SESSION_VERSION};
 
-/// Listing titles are bounded summaries, never copies of an entire user turn.
+/// Listing titles are bounded, never copies of an entire user turn.
 pub(crate) fn session_title(message: &Message) -> Option<String> {
     const LIMIT: usize = 160;
     let (text, blocks): (Option<&str>, &[ContentBlock]) = match message.content()? {

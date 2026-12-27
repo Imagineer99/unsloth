@@ -2,15 +2,13 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Native presentation ingress at the persistence/publication boundary.
 use std::sync::{Arc, Mutex};
 
 use mimir_memory::SessionLeafTarget;
 
 use super::{SessionObservation, SessionObservationBroker, SessionObservationSource};
 
-/// Synchronous native delivery, distinct from asynchronous plugin observers.
-/// The callback must only enqueue host presentation and must not re-enter the broker.
+/// Synchronous native delivery: the callback must only enqueue host presentation, never re-enter the broker.
 pub enum NativeSessionDelivery<'a> {
     Observation(&'a SessionObservation),
     Checkpoint {
@@ -28,8 +26,7 @@ pub(super) struct NativeDeliveryState {
     sink: Option<(u64, Sink)>,
 }
 
-/// Retiring this exact registration waits for any synchronous publication to
-/// leave the sink lock. It cannot remove a replacement registration.
+/// Drop waits for any synchronous publication to leave the sink lock; it cannot remove a replacement.
 pub struct NativeDeliveryRegistration {
     state: Arc<Mutex<NativeDeliveryState>>,
     generation: u64,
@@ -52,12 +49,7 @@ impl Drop for NativeDeliveryRegistration {
 }
 
 impl SessionObservationBroker {
-    /// Installs the one native presentation ingress for this logical session.
-    /// The owning host retains the registration until its controller retires.
-    ///
-    /// # Panics
-    /// Panics if a native delivery owner is already attached or its state lock
-    /// was poisoned by a prior native callback.
+    /// The owning host retains the registration until its controller retires; a second live owner panics.
     pub fn attach_native_delivery(
         &self,
         sink: impl for<'a> Fn(NativeSessionDelivery<'a>) + Send + Sync + 'static,
@@ -80,9 +72,7 @@ impl SessionObservationBroker {
         }
     }
 
-    /// Serializes independent canonical tool appends/publication against a
-    /// controller's terminal journal cut. Never hold it across tool execution,
-    /// plugin observation, or a provider request.
+    /// Never hold it across tool execution, plugin observers or a provider request.
     pub async fn projection_commit(&self) -> tokio::sync::OwnedMutexGuard<()> {
         self.core.projection_commit.clone().lock_owned().await
     }
@@ -107,8 +97,7 @@ impl super::SessionEventEmitter {
     pub(crate) fn committed_projection(&self, journal_session_id: &str, target: SessionLeafTarget) {
         let publisher = &self.publisher;
         let state = publisher.state.lock().expect("observation publisher lock");
-        // Observation session identity is the root lineage, not necessarily the
-        // journal that owns this leaf (children share their parent's broker).
+        // `session_id` is the root lineage, not always this leaf's journal; children share the parent's broker.
         let source = SessionObservationSource {
             session_id: publisher.session_id.to_string(),
             run_id: state.run_id.clone(),

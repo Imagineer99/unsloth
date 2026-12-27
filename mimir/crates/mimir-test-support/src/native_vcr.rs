@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Shared native-provider setup for live-captured, offline-replayed runtime tests.
-
 use std::{
     collections::HashMap,
     future::Future,
@@ -22,7 +20,6 @@ use mimir_provider::{
 
 use crate::{NormalizationRule, RecordingServer, ReplayServer, TransportOptions};
 
-/// Pinned provider metadata, independent of local settings or live model discovery.
 #[derive(Clone, Copy)]
 pub struct ScenarioModel {
     pub provider: &'static str,
@@ -30,7 +27,6 @@ pub struct ScenarioModel {
     pub fixture_dir: &'static str,
     pub upstream: &'static str,
     pub context_window: u64,
-    /// Every recording runs at this reasoning effort.
     pub reasoning: ReasoningEffort,
 }
 
@@ -90,9 +86,8 @@ fn ollama_spec(endpoint: &str, scenario: ScenarioModel) -> ProviderSpec {
     }
 }
 
-/// Builds the real native adapter, using explicit capture credentials or dummy replay auth.
-///
 /// # Panics
+///
 /// Panics on missing/invalid capture credentials or invalid pinned model metadata.
 #[must_use]
 pub fn provider(endpoint: &str, record: bool, scenario: ScenarioModel) -> Arc<dyn Provider> {
@@ -136,13 +131,11 @@ pub fn provider(endpoint: &str, record: bool, scenario: ScenarioModel) -> Arc<dy
     Arc::from(ProviderRegistry::build_provider(&resolved))
 }
 
-/// Runs one bounded workload through the recorder or strict offline replayer.
-/// Return results from `exercise` and assert their semantics after this function
-/// returns, so failing live workloads still leave a finalized diagnostic candidate.
+/// Assert on results after this returns, so failing live runs still leave a candidate.
 ///
 /// # Panics
-/// Panics on invalid mode, missing fixture, reused candidate path, timeout, or any
-/// transport mismatch, extra request, or unconsumed interaction.
+///
+/// Panics on invalid mode, missing fixture, reused candidate path, timeout, or any transport mismatch, extra request, or unconsumed interaction.
 pub async fn run<T, F, Fut>(
     model: ScenarioModel,
     name: &str,
@@ -154,13 +147,7 @@ where
     F: FnOnce(String, bool) -> Fut,
     Fut: Future<Output = T>,
 {
-    // Commands the recorded work runs through the shell report timings: the
-    // shell tool how long each command ran (also in the metadata a goal's
-    // completion review sees), Python's unittest how long the suite took.
-    // Other output depends on the host: a long listing shows each entry's
-    // permissions (the umask), owner (another user in the replay sandbox),
-    // size and time, and its block total (the filesystem); Python's traceback
-    // markers under a failing line differ between versions.
+    // Timings and host details vary per run.
     options.normalization_rules.extend([
         NormalizationRule::replace(
             "shell-process-duration",

@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Adjacent native-call correlation only. Shell rendering has one owner in render/shell.rs.
 use mimir_tools::ShellExecutionMetadata;
 
 use crate::state::{ToolCall, TurnPart};
@@ -29,7 +28,6 @@ pub(in crate::ui::transcript) fn group_at(
     };
     let launch = facts(first)?.launch_id;
     let mut tools = vec![first];
-    // A repeated run, unrelated tool, or text is a chronological boundary.
     for part in &parts[start + 1..] {
         let TurnPart::Tool(tool) = part else { break };
         if shell::action(tool) == "run"

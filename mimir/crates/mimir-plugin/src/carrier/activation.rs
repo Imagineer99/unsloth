@@ -278,8 +278,7 @@ impl Component for GuestComponent {
         let instance = self.instance.clone();
         let factory = self.factory.clone();
         let configuration = self.configuration.clone();
-        // Recovery owns the guest's started cleanup before instantiation can
-        // schedule any, so a failed initializer cannot abort it with the store.
+        // Recovery owns guest cleanup before instantiation, so a failed initializer cannot abort it with the store.
         let retirements = GuestRetirements::default();
         let guest = scope
             .install(Effect::new(move |_| async move {
@@ -292,8 +291,7 @@ impl Component for GuestComponent {
                         retirements: retirements.clone(),
                     },
                     move || async move {
-                        // Every ledger entry is independent: a failed execution
-                        // or entry never skips the remaining recoveries.
+                        // A failed entry never skips the remaining recoveries.
                         let driver = instance_for_recovery
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Execution facts carried in the retained runtime context.
-
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -19,11 +17,7 @@ const RUNTIME_TEXT_CHAR_LIMIT: usize = 320;
 const TERMINAL_COMMAND_CHAR_LIMIT: usize = 120;
 const RUNTIME_TRUNCATION_MARKER: &str = " ... [truncated] ... ";
 
-/// Assembles current execution facts for one provider request, one retained
-/// section (`execution_state/<fact>`) per fact. Only facts the model cannot
-/// read from its own tool results belong here, each coarse enough to change
-/// rarely: an unchanged section is not resent, and a changed fact resends
-/// only its own section.
+/// Include only facts absent from tool results, coarse enough to change rarely.
 pub(super) fn assemble(
     agent: &Agent,
     execution: &ExecutionController,
@@ -73,11 +67,7 @@ fn time_fact(snapshot: &ExecutionSnapshot, goal: bool) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
-/// Remaining time in bands that narrow toward the deadline: ten-minute steps
-/// above an hour, five-minute steps above ten minutes, then one-minute and
-/// half-minute steps into the finalization reserve. A deadline run (headless
-/// timeout, timed goal, or a subagent inheriting its parent's deadline) would
-/// otherwise resend this fact on every request.
+/// Coarse bands keep a deadline run from resending this fact on every request.
 fn remaining_band(remaining_ms: u64) -> String {
     if remaining_ms == 0 {
         return "deadline reached".to_string();
@@ -116,10 +106,7 @@ fn format_duration(seconds: u64) -> String {
     parts.join(" ")
 }
 
-/// The work status, only while no `update_status` result in the request
-/// reports it: after a checkpoint drops that tool round, or when the host
-/// seeded it. Otherwise the tool result already shows it to the model, and
-/// repeating it here would resend this fact after every update.
+/// Reported only when no `update_status` result in the request already shows this status.
 fn status_fact(agent: &Agent, request_messages: &[Message]) -> Option<String> {
     let snapshot = agent.runtime.tools.tool_runtime.get_status_update()?;
     let reported = mimir_tools::status_update::latest_reported_status(request_messages);
@@ -348,8 +335,7 @@ pub(super) fn display_path(path: &Path, working_dir: &Path) -> String {
     }
 }
 
-/// The context band, when the window is known. Each band spans a tenth of
-/// the window, so this changes a handful of times per session.
+/// Tenth-of-window bands keep this fact from being resent on every request.
 fn context_fact(agent: &Agent, messages: &[Message]) -> Option<String> {
     let window = agent.window();
     let context_window = window.tokens;
@@ -377,8 +363,7 @@ fn shell_fact(agent: &Agent) -> Option<String> {
     })
 }
 
-/// Retained terminals by status. Unread output is left to the shell tool,
-/// which reports it on every poll; here it would flip with each read.
+/// Unread output is omitted because it would flip with each read.
 fn terminals_fact(agent: &Agent) -> Option<String> {
     let terminals = agent
         .runtime
@@ -414,8 +399,7 @@ fn terminals_fact(agent: &Agent) -> Option<String> {
     Some(text)
 }
 
-/// Which validation runs still describe the current workspace: a later edit
-/// makes an earlier pass stale, which no single tool result shows.
+/// A later edit makes an earlier pass stale, which no single tool result shows.
 fn validation_fact(agent: &Agent) -> Option<String> {
     let state = agent.runtime.tools.tool_runtime.workspace_runtime_state();
     if state.validations.is_empty() {

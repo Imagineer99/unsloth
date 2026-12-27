@@ -35,7 +35,6 @@ struct Selected {
 }
 
 impl TuiBrokerService {
-    /// Prepare one authoritative frame for rendering and input routing.
     #[expect(
         clippy::too_many_lines,
         reason = "allocation resolves the frame and contributions together"
@@ -150,9 +149,7 @@ impl TuiBrokerService {
             });
         let terminal = extent == Some(ViewExtent::Terminal);
         let composer = extent == Some(ViewExtent::Composer);
-        // Which owner class claims each region: guests take precedence over
-        // native fallbacks. Every replacement of the winning class is shown,
-        // stacked in contribution order.
+        // Guests take precedence over native fallbacks; all replacements of the winning class are stacked.
         let mut claims = BTreeMap::new();
         for stored in &snapshot {
             if let SurfaceKind::Replacement { region } | SurfaceKind::Hidden { region } =
@@ -328,7 +325,7 @@ impl TuiBrokerService {
                 native
             }
         };
-        // Keep the input available on tiny terminals; bars use only its remaining space.
+        // Keep the input available on tiny terminals.
         let input_height = if terminal || composer {
             0
         } else {
@@ -355,8 +352,6 @@ impl TuiBrokerService {
             host.inline_menu_height.min(remaining)
         };
         remaining -= menu_height;
-        // A temporary composer grows with its scene up to half the available
-        // rows (rounded up), leaving the rest for transcript, docks, and gap.
         let composer_height = if composer {
             selected
                 .iter()
@@ -554,13 +549,7 @@ impl TuiBrokerService {
     }
 }
 
-/// Sizes the surfaces docked above or below the transcript, from the `rows`
-/// the transcript and its docked surfaces share.
-///
-/// Host surfaces come first and leave the transcript `min_transcript` rows.
-/// Plugin surfaces yield to the transcript: together they never take it below
-/// half of `rows`, except that each keeps its first row while any remain, so a
-/// one-line summary stays visible on a small terminal.
+/// Plugin surfaces leave the transcript half of `rows`, but each keeps its first row while any remain.
 fn allocate_docked(selected: &mut [Selected], rows: u16, min_transcript: u16) -> HostSlotHeights {
     let docked = |surface: &Selected| {
         matches!(

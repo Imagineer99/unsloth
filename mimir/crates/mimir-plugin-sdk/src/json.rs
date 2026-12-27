@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Serde values and typed inputs on the shared component contract.
 use crate::raw::json::{JsonField, JsonNode, JsonValue};
 use serde_json::Value;
 
@@ -38,19 +37,12 @@ pub fn encode(value: Value) -> JsonValue {
     JsonValue { root, nodes }
 }
 
-/// Encode a serializable request or response without losing integer precision.
-///
-/// # Errors
-/// Returns the Serde error when the value cannot be represented as JSON.
 pub fn to_wire<T: serde::Serialize>(value: &T) -> Result<JsonValue, String> {
     serde_json::to_value(value)
         .map(encode)
         .map_err(|error| error.to_string())
 }
 
-/// Decode one owned JSON tree received from the host.
-///
-/// # Errors
 /// Rejects invalid indices, repeated or unreachable nodes, duplicate keys, and nonfinite numbers.
 pub fn decode(value: JsonValue) -> Result<Value, String> {
     fn take(index: u32, nodes: &mut [Option<JsonNode>]) -> Result<Value, String> {
@@ -93,10 +85,6 @@ pub fn decode(value: JsonValue) -> Result<Value, String> {
     Ok(value)
 }
 
-/// Decode a typed value using its Serde input contract.
-///
-/// # Errors
-/// Returns malformed-tree or input-deserialization errors.
 pub fn from_wire<T: serde::de::DeserializeOwned>(value: JsonValue) -> Result<T, String> {
     serde_json::from_value(decode(value)?).map_err(|error| error.to_string())
 }

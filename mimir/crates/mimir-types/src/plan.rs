@@ -2,16 +2,11 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Plan and prompt intent types.
-
 use crate::mode::SessionMode;
 use serde::{Deserialize, Serialize};
 
 use std::path::PathBuf;
 
-// ─── Plan proposals ─────────────────────────────────────────────────────────
-
-/// Persisted identity for a session-owned plan artifact.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -35,7 +30,6 @@ impl PlanArtifactIdentity {
         }
     }
 
-    /// Derives the plan path from the owning session's working directory.
     #[must_use]
     pub fn path_in(&self, cwd: impl AsRef<std::path::Path>) -> PathBuf {
         cwd.as_ref()
@@ -45,31 +39,23 @@ impl PlanArtifactIdentity {
     }
 }
 
-/// Context for an accepted plan implementation run.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum AcceptedPlanContext {
-    /// Implement the accepted plan in the current conversation.
     CurrentSession,
-    /// Implement the accepted plan after the caller has reset conversation context.
+    /// The caller must have reset the conversation context first.
     FreshSession,
 }
 
-/// User prompt intent independent of the task being performed.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PromptIntent {
-    /// Start a fresh user turn.
     Fresh,
-    /// Answer the user's question in the selected session mode.
     Ask,
-    /// Continue the active task using the latest request and runtime context.
     Continue,
-    /// Real-time follow-up submitted while another run was active.
     RealtimeFollowUp,
 }
 
-/// A selected prompt reference persisted with a prompt command.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -80,7 +66,6 @@ pub struct PromptCommandReference {
     pub line_range: Option<PromptCommandLineRange>,
 }
 
-/// The filesystem kind selected by a prompt reference.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum PromptCommandReferenceKind {
@@ -88,7 +73,7 @@ pub enum PromptCommandReferenceKind {
     Directory,
 }
 
-/// A one-based inclusive line range persisted with a prompt command.
+/// One-based inclusive line range.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -97,7 +82,7 @@ pub struct PromptCommandLineRange {
     pub end: usize,
 }
 
-/// A zero-based byte range identifying one selected mention in prompt text.
+/// Zero-based byte range into the prompt text.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -106,7 +91,6 @@ pub struct PromptCommandTextRange {
     pub end: usize,
 }
 
-/// A selected Agent Skill persisted with a prompt command.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -118,7 +102,6 @@ pub struct PromptCommandSkill {
     pub text_range: Option<PromptCommandTextRange>,
 }
 
-/// A selected subagent mention persisted with a prompt command.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -130,28 +113,21 @@ pub struct PromptCommandSubagentMention {
     pub text_range: Option<PromptCommandTextRange>,
 }
 
-/// Lifecycle state for a Mimir subagent run.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SubagentRunStatus {
-    /// The run is waiting for a concurrency slot.
     Queued,
-    /// The child agent is actively working.
     Running,
-    /// The subagent returned a result.
     Completed,
-    /// The subagent failed before returning a result.
     Failed,
     /// The child exhausted its execution allocation.
     Deadline,
-    /// The user stopped the subagent.
     Stopped,
     /// The saved attempt was active when its runtime stopped.
     Interrupted,
 }
 
 impl SubagentRunStatus {
-    /// Returns the stable model-facing status label.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -165,7 +141,6 @@ impl SubagentRunStatus {
         }
     }
 
-    /// Returns whether the run has reached a terminal state.
     #[must_use]
     pub const fn is_terminal(self) -> bool {
         matches!(
@@ -175,16 +150,13 @@ impl SubagentRunStatus {
     }
 }
 
-/// Semantic identity and progress for one subagent run.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct SubagentRunPresentation {
-    /// Journal attempt number, when available.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attempt: Option<u32>,
     pub agent_id: String,
     pub agent: String,
-    /// Resolved `provider/model` identity used by this run, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     pub description: String,
@@ -214,7 +186,6 @@ pub struct SubagentRunPresentation {
 }
 
 impl SubagentRunPresentation {
-    /// Creates display state for a run before progress metrics are available.
     #[must_use]
     pub fn new(
         agent_id: impl Into<String>,
@@ -243,7 +214,6 @@ impl SubagentRunPresentation {
         }
     }
 
-    /// Returns whether two snapshots have the same transcript-visible semantic progress.
     #[must_use]
     pub fn same_semantic_progress(&self, other: &Self) -> bool {
         self.attempt == other.attempt
@@ -264,14 +234,12 @@ impl SubagentRunPresentation {
     }
 }
 
-/// A plugin status notice delivered to the model as hidden boundary context.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginNotice {
-    /// Posting plugin identity.
     pub plugin: String,
-    /// Posting plugin's display name; empty in records that predate it.
+    /// Display name; empty in records that predate this field.
     #[serde(default)]
     pub name: String,
     /// Plugin-chosen coalescing key.
@@ -283,8 +251,7 @@ pub struct PluginNotice {
     pub wake: bool,
 }
 
-/// A person's direct action on one subagent attempt, reported to the parent
-/// agent at its next model boundary.
+/// A person's direct action on one attempt, reported to the parent agent at its next model boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserSubagentAction {
     pub agent_id: String,
@@ -294,12 +261,10 @@ pub struct UserSubagentAction {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserSubagentActionKind {
-    /// The user's message to the child.
     Messaged(String),
     Stopped,
 }
 
-/// A background subagent completion persisted with a prompt command.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "camelCase")]
@@ -314,7 +279,6 @@ pub struct PromptCommandSubagentCompletion {
 }
 
 impl PromptCommandSubagentCompletion {
-    /// Creates model-only context for one terminal background subagent.
     #[must_use]
     pub fn new(
         agent_id: impl Into<String>,
@@ -329,7 +293,7 @@ impl PromptCommandSubagentCompletion {
         )
     }
 
-    /// Creates completion context from canonical run presentation data.
+    /// `run` must already have a terminal status.
     #[must_use]
     pub fn from_run(run: SubagentRunPresentation, result_preview: impl Into<String>) -> Self {
         debug_assert!(run.status.is_terminal());
@@ -360,32 +324,27 @@ impl PromptCommandSubagentCompletion {
         self
     }
 
-    /// Records whether the retained result is longer than its preview.
     #[must_use]
     pub const fn with_result_truncated(mut self, result_truncated: bool) -> Self {
         self.result_truncated = result_truncated;
         self
     }
 
-    /// Returns the opaque run identifier.
     #[must_use]
     pub fn agent_id(&self) -> &str {
         &self.run.agent_id
     }
 
-    /// Returns the selected agent definition.
     #[must_use]
     pub fn agent(&self) -> &str {
         &self.run.agent
     }
 
-    /// Returns the delegated task description.
     #[must_use]
     pub fn description(&self) -> &str {
         &self.run.description
     }
 
-    /// Returns the terminal run status.
     #[must_use]
     pub const fn status(&self) -> SubagentRunStatus {
         self.run.status
@@ -406,7 +365,6 @@ impl PromptCommandSubagentCompletion {
         &self.result_preview
     }
 
-    /// Returns whether the retained result exceeds its preview.
     #[must_use]
     pub const fn result_truncated(&self) -> bool {
         self.result_truncated
@@ -437,7 +395,6 @@ const fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// Task intent attached to one run.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TaskIntent {
@@ -458,8 +415,7 @@ pub enum TaskIntent {
     },
 }
 
-/// A plan parsed from a `<proposed_plan>` block: its name, review tabs, and
-/// ordered delivery stages.
+/// Parsed from a `<proposed_plan>` block.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PlanProposal {
@@ -468,7 +424,6 @@ pub struct PlanProposal {
     pub delivery_steps: Vec<PlanDeliveryStage>,
 }
 
-/// A review tab of a proposed plan.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PlanTab {
@@ -476,7 +431,6 @@ pub struct PlanTab {
     pub body: String,
 }
 
-/// An implementation stage of a proposed plan.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct PlanDeliveryStage {
@@ -485,7 +439,6 @@ pub struct PlanDeliveryStage {
 }
 
 impl PlanProposal {
-    /// Return a plan with display-oriented entry prefixes removed from titles.
     #[must_use]
     pub fn normalized(mut self) -> Self {
         self.name = self.name.trim().to_string();
@@ -500,8 +453,6 @@ impl PlanProposal {
         self
     }
 
-    /// Whether this proposal is complete enough to present for review: a name
-    /// and at least one titled section or stage.
     #[must_use]
     pub fn is_reviewable(&self) -> bool {
         has_alphanumeric_content(&self.name)

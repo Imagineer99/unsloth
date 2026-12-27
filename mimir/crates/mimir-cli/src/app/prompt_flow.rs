@@ -83,8 +83,7 @@ impl App {
     }
 
     pub(super) fn start_agent_prompt(&mut self, prompt: SubmittedPrompt) {
-        // A missing or broken plan file is reported; the prompt still runs,
-        // and the next proposal replaces the file.
+        // A missing or broken plan file is reported; the prompt still runs, and the next proposal replaces the file.
         if self.should_reload_plan_before_prompt() {
             self.reload_current_plan();
         }
@@ -174,8 +173,7 @@ impl App {
         let cancel = cancellation.clone();
         let request_id = id.clone();
         let task = tokio::spawn(async move {
-            // Accepted input must finish persistence even when interrupted before
-            // this task is first polled; the host owns its cancellation/replay.
+            // Accepted input must finish persisting even when interrupted before the first poll.
             let result = match submission.persist().await {
                 Ok(_) if cancel.is_cancelled() => {
                     controller.cancel_request(&request_id).await.map(|_| ())
@@ -395,9 +393,7 @@ impl App {
         if session_id != self.session.config.id {
             return;
         }
-        // State updates while the session was busy compressing marked it as
-        // streaming. Compression, cancelled or not, ends with this update
-        // instead of a finished run, so nothing else clears the indicator.
+        // Compression ends without a finished run, so nothing else clears the streaming indicator.
         if self.pending_compression.is_none() && !self.controller().is_busy() {
             self.state.view.finish_stream();
         }

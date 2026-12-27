@@ -29,8 +29,7 @@ impl wit::HostWithStore<GuestStore> for wasmtime::component::HasSelf<GuestStore>
                 let result = service.query(plugin_id, request, task_cancellation).await;
                 let _ = sender.send(result);
             });
-            // Only settled tasks can be forgotten. Cancelling the guest host-call
-            // drops the guard, while the activation retains the worker's join.
+            // The activation retains the worker's join until it settles.
             store.usage_queries.retain(|(_, task)| !task.is_finished());
             store.usage_queries.push((cancellation, task));
             Ok::<_, String>((response, cancel_on_drop))

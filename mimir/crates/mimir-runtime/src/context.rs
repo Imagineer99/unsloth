@@ -26,10 +26,7 @@ pub type ComponentResult<T = ()> = Result<T, BoxError>;
 
 const DEFAULT_RETIREMENT_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// A reusable native component definition.
-///
-/// Each mount is durable across dependency changes. Every dependency-satisfied
-/// activation receives a fresh owner-bound scope and recovery ledger.
+/// Each dependency-satisfied activation of a mount receives a fresh owner-bound scope and recovery ledger.
 #[async_trait]
 pub trait Component: Send + Sync + 'static {
     fn spec(&self) -> ComponentSpec {
@@ -61,7 +58,6 @@ pub enum DiagnosticStage {
     Recovery,
 }
 
-/// One attributed lifecycle failure retained by the Context.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ContextDiagnostic {
     mount: MountId,
@@ -104,7 +100,6 @@ impl fmt::Display for ContextDiagnostic {
     }
 }
 
-/// A currently unresolved dependency cycle among durable mounts.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DependencyCycle {
     mounts: Vec<MountId>,
@@ -133,23 +128,16 @@ impl fmt::Display for DependencyCycle {
     }
 }
 
-/// How the retirement of a mount, or the shutdown of a Context, ended.
-///
-/// Handles retain the outcome after their mount is removed, so repeated
-/// requests keep reporting it. A completed outcome never changes to `Clean`.
+/// Handles retain the outcome after their mount is removed; a completed outcome never changes to `Clean`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Retirement {
-    /// Removed after every inverse, including its descendants', succeeded.
     Clean,
     /// Removed, but these inverses failed and their effects may remain.
     Failed(Vec<ContextDiagnostic>),
-    /// The deadline expired first. The Context still owns the mount and keeps
-    /// recovering it; a later request waits for the same retirement again.
+    /// The deadline expired first; the Context still owns the mount and keeps recovering it.
     Pending,
 }
 
-/// Combines independent retirements: pending while any is pending, otherwise
-/// failed when any failed, with every failure in order.
 impl FromIterator<Retirement> for Retirement {
     fn from_iter<I: IntoIterator<Item = Retirement>>(outcomes: I) -> Self {
         let mut failures: Option<Vec<ContextDiagnostic>> = None;
@@ -200,11 +188,7 @@ pub enum ContextError {
     RetirementIncomplete { mount: MountId },
 }
 
-/// Admission gate shared by every borrow, callback, stream, and carrier call
-/// that may continue observing one activation.
-///
-/// Retirement closes the gate before withdrawing providers and waits for all
-/// admitted [`UseLease`] values to drop before beginning recovery.
+/// Retirement closes the gate before withdrawing providers and waits for all leases to drop before recovery.
 #[derive(Clone)]
 pub struct UseGate {
     inner: Arc<UseState>,
@@ -240,15 +224,6 @@ impl UseGate {
         }
     }
 
-    /// Pins this activation for one in-flight operation.
-    ///
-    /// # Errors
-    ///
-    /// Returns `UseRejected` after this activation stops accepting new uses.
-    ///
-    /// # Panics
-    ///
-    /// Panics if another thread poisoned the activation's admission mutex.
     pub fn acquire(&self) -> Result<UseLease, UseRejected> {
         let _admission = self
             .inner
@@ -276,7 +251,6 @@ impl UseGate {
         self.inner.accepting.load(Ordering::SeqCst)
     }
 
-    /// Waits until retirement or fatal carrier loss stops new work.
     pub async fn closed(&self) {
         while self.is_accepting() {
             let changed = self.inner.changed.notified();
@@ -332,7 +306,6 @@ impl UseGate {
 #[error("activation is no longer accepting work")]
 pub struct UseRejected;
 
-/// An admitted operation that keeps its activation and provider lineage alive.
 pub struct UseLease {
     inner: Arc<UseState>,
 }
@@ -351,8 +324,6 @@ fn release_use(state: &UseState) {
     }
 }
 
-/// A typed service value pinned to the provider activation from which it was
-/// borrowed.
 pub struct ServiceBorrow<T> {
     value: T,
     _lease: UseLease,
@@ -366,23 +337,19 @@ impl<T> Deref for ServiceBorrow<T> {
     }
 }
 
-/// A host-owned mediated composition environment.
-///
-/// Root components enter through the host. Descendants can enter only through
-/// their owner's [`ActivationScope`].
+/// Root components enter through the host; descendants only through their owner's [`ActivationScope`].
 #[derive(Clone)]
 pub struct Context {
     inner: Arc<ContextInner>,
 }
 
-/// Temporary native retirement fence. It holds composition state and every
-/// activation admission gate, so a new mount/use cannot escape the expiry check.
+/// Holds composition state and every admission gate, so no new mount or use escapes the expiry check.
 pub struct ContextQuiescenceGuard<'a> {
     state: tokio::sync::MutexGuard<'a, ContextState>,
     uses: Vec<UseFreeze>,
 }
 impl ContextQuiescenceGuard<'_> {
-    /// Permanently close only after the caller has validated its owning attachment.
+    /// Closes permanently; call only after validating the owning attachment.
     pub fn close_admission(&mut self) {
         if !self.state.closed {
             self.state.closed = true;
@@ -407,7 +374,6 @@ impl Context {
         Self::with_retirement_timeout(DEFAULT_RETIREMENT_TIMEOUT)
     }
 
-    /// Creates a Context with one host-wide outer deadline for retirement.
     #[must_use]
     pub fn with_retirement_timeout(retirement_timeout: Duration) -> Self {
         let epoch = Arc::new(AtomicU64::new(0));
@@ -428,7 +394,6 @@ impl Context {
         }
     }
 
-    /// Monotonic composition activity across activation generations and removals.
     #[must_use]
     pub fn activity_epoch(&self) -> u64 {
         self.inner.epoch.load(Ordering::SeqCst)
@@ -451,8 +416,7 @@ impl Context {
             })
     }
 
-    /// Fence all activation uses and composition changes without cancelling work.
-    /// None means admitted callbacks/services or lifecycle/recovery are unfinished.
+    /// Fences uses and composition changes without cancelling work; `None` means admitted work is unfinished.
     #[must_use]
     pub fn try_quiescence_guard(&self) -> Option<ContextQuiescenceGuard<'_>> {
         let state = self.inner.state.try_lock().ok()?;
@@ -473,20 +437,12 @@ impl Context {
         Some(ContextQuiescenceGuard { state, uses })
     }
 
-    /// Inserts a durable mount.
-    ///
-    /// Missing requirements leave the mount ordinarily inactive.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the context or parent scope is closed, or the component specification cannot be admitted.
+    /// Missing requirements leave the mount inactive rather than failing.
     pub async fn mount(&self, component: Arc<dyn Component>) -> Result<MountHandle, ContextError> {
         self.inner.clone().insert(None, component).await
     }
 
-    /// Retires a mount by identity. This host-facing entry point permits a
-    /// carrier or parent coordinator to withdraw an activation still in flight.
-    /// Returns `None` when no mount with this identity remains.
+    /// Lets a carrier or parent coordinator withdraw an activation still in flight; `None` when no such mount remains.
     pub async fn retire(&self, id: MountId) -> Option<Retirement> {
         let completion = self
             .inner
@@ -499,15 +455,12 @@ impl Context {
         Some(self.inner.retire(id, &completion).await)
     }
 
-    /// Reports fatal carrier loss, withdraws all live work, and leaves the
-    /// mount failed for inspection until it is restarted or retired.
+    /// The mount stays failed for inspection until it is restarted or retired.
     pub async fn carrier_failed(&self, id: MountId, message: impl Into<String>) {
         self.inner.clone().carrier_failed(id, message.into()).await;
     }
 
-    /// Closes admission and retires every mount. Every call reports each root
-    /// mounted at the first call and each detached root once, so a failed
-    /// inverse remains visible after removal.
+    /// Every call reports each root mounted at the first call and each detached root once.
     pub async fn shutdown(&self) -> Retirement {
         let deadline = Instant::now() + self.inner.retirement_timeout;
         let roots = {
@@ -544,8 +497,6 @@ impl Context {
         outcomes.into_iter().collect()
     }
 
-    /// Reports dependency cycles that currently prevent otherwise fully
-    /// declared inactive mounts from activating.
     pub async fn dependency_cycles(&self) -> Vec<DependencyCycle> {
         self.inner.state.lock().await.dependency_cycles()
     }
@@ -562,10 +513,7 @@ struct ScopedService {
     provider_uses: UseGate,
 }
 
-/// The only component-facing composition capability.
-///
-/// Its provider snapshot belongs to one activation generation and cannot be
-/// rebound by component code.
+/// The provider snapshot belongs to one activation generation and component code cannot rebind it.
 pub struct ActivationScope {
     context: Arc<ContextInner>,
     owner: MountId,
@@ -584,7 +532,6 @@ impl ActivationScope {
         self.owner
     }
 
-    /// Returns the host-assigned generation of this activation.
     #[must_use]
     pub const fn generation(&self) -> u64 {
         self.generation
@@ -595,18 +542,7 @@ impl ActivationScope {
         self.parent
     }
 
-    /// Borrows a declared service and pins its exact provider activation until
-    /// the returned value is dropped.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for an undeclared service, an absent optional service
-    /// (use [`Self::try_require`] for those), or a scope/provider that has
-    /// stopped accepting uses.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an admitted activation has an incorrectly typed service snapshot, indicating a runtime invariant violation.
+    /// Pins the exact provider activation until the returned value is dropped.
     pub async fn require<T>(&self, key: ServiceKey<T>) -> Result<ServiceBorrow<T>, ContextError>
     where
         T: Clone + Send + Sync + 'static,
@@ -619,16 +555,7 @@ impl ActivationScope {
             })
     }
 
-    /// Borrows a declared service like [`Self::require`]; `None` when an
-    /// optional service has no provider in this activation.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for an undeclared service or a scope/provider that has stopped accepting uses.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an admitted activation has an incorrectly typed service snapshot, indicating a runtime invariant violation.
+    /// `None` when an optional service has no provider in this activation.
     pub async fn try_require<T>(
         &self,
         key: ServiceKey<T>,
@@ -663,12 +590,7 @@ impl ActivationScope {
         }))
     }
 
-    /// Returns the activation's common admission gate. Domain services retain
-    /// this gate beside owner-attributed callbacks, streams, and carrier calls.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if this activation scope has closed.
+    /// Domain services keep this gate beside owner-attributed callbacks, streams and carrier calls.
     pub async fn use_gate(&self) -> Result<UseGate, ContextError> {
         self.ensure_open().await?;
         Ok(self.uses.clone())
@@ -683,13 +605,7 @@ impl ActivationScope {
         self.uses.closed().await;
     }
 
-    /// Stages one declared provision for this activation.
-    ///
     /// Staged values do not resolve for consumers until activation completes.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for an undeclared or duplicate provision, or a closed activation scope.
     pub async fn provide<T>(&self, key: ServiceKey<T>, value: T) -> Result<(), ContextError>
     where
         T: Clone + Send + Sync + 'static,
@@ -724,10 +640,7 @@ impl ActivationScope {
         Ok(())
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the effect fails or the activation closes before its output is admitted. Applied effects remain owned for recovery.
+    /// Applied effects remain owned for recovery even if the activation closes before output is admitted.
     pub async fn install<T>(&self, effect: Effect<T>) -> Result<T, ContextError>
     where
         T: Send + 'static,
@@ -769,10 +682,6 @@ impl ActivationScope {
         Ok(applied.output)
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the context or parent scope is closed, or the component specification cannot be admitted.
     pub async fn mount(&self, component: Arc<dyn Component>) -> Result<MountHandle, ContextError> {
         self.ensure_open().await?;
         self.context
@@ -792,7 +701,6 @@ impl ActivationScope {
     }
 }
 
-/// Durable identity and retirement capability for one mounted instance.
 pub struct MountHandle {
     component: Arc<dyn Component>,
     context: Arc<ContextInner>,
@@ -806,15 +714,12 @@ impl MountHandle {
         self.id
     }
 
-    /// Withdraws dependents, descendants, and uses before recovering this
-    /// mount, and reports how its retirement ended.
+    /// Withdraws dependents, descendants, and uses before recovering this mount.
     pub async fn retire(&self) -> Retirement {
         self.context.retire(self.id, &self.completion).await
     }
 
-    /// Retires this root mount and hands its outcome to the Context, whose
-    /// shutdown reports it even after removal. Use [`Self::retire`] when the
-    /// caller reports the outcome itself.
+    /// Hands the outcome to the Context, whose shutdown reports it even after removal.
     pub async fn detach(self) {
         {
             let mut state = self.context.state.lock().await;
@@ -830,13 +735,7 @@ impl MountHandle {
         self.retire().await;
     }
 
-    /// Retires this Mount, then inserts its Component as a fresh Mount.
-    /// Replacement waits for recovery to finish, but failed inverses may leave
-    /// effects behind. The predecessor outcome is returned beside the replacement.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if retirement remains pending or the replacement cannot be admitted.
+    /// Replacement waits for recovery to finish, but failed inverses may leave effects behind.
     pub async fn revise(&self) -> Result<(MountHandle, Retirement), ContextError> {
         let retirement = self.retire().await;
         if retirement == Retirement::Pending {
@@ -850,8 +749,7 @@ impl MountHandle {
         Ok((replacement, retirement))
     }
 
-    /// Reports this mount's retirement without requesting it: `None` while it
-    /// is not retiring, `Pending` until it is removed, then its retained outcome.
+    /// `None` while not retiring, `Pending` until removed, then the retained outcome.
     pub async fn retirement(&self) -> Option<Retirement> {
         let state = self.context.state.lock().await;
         match state.mounts.get(&self.id) {
@@ -860,8 +758,7 @@ impl MountHandle {
         }
     }
 
-    /// Handles fatal loss of the carrier backing this mount. Unlike retirement,
-    /// the withdrawn mount remains failed until it is restarted or retired.
+    /// Unlike retirement, the withdrawn mount stays failed until it is restarted or retired.
     pub async fn carrier_failed(&self, message: impl Into<String>) {
         self.context
             .clone()
@@ -869,15 +766,11 @@ impl MountHandle {
             .await;
     }
 
-    /// Returns a failed mount to inactive, so it activates again once its
-    /// requirements resolve, and waits until that settles. The failed
-    /// activation was recovered before the mount became failed. Returns
-    /// `false`, changing nothing, unless the mount is failed and not retiring.
+    /// Returns `false`, changing nothing, unless the mount is failed and not retiring.
     pub async fn restart(&self) -> bool {
         self.context.clone().restart(self.id).await
     }
 
-    /// Returns the mount's sticky failure after activation recovery settles.
     pub async fn failure(&self) -> Option<Vec<ContextDiagnostic>> {
         self.context
             .state
@@ -891,8 +784,6 @@ impl MountHandle {
             })
     }
 
-    /// The currently published, accepting activation generation. A mount with
-    /// satisfied requirements may still be activating or recovering, not live.
     pub async fn active_generation(&self) -> Option<u64> {
         let state = self.context.state.lock().await;
         state.mounts.get(&self.id).and_then(|record| {
@@ -908,8 +799,6 @@ impl MountHandle {
         })
     }
 
-    /// Returns semantic Service names that currently keep this mount inactive.
-    /// The list is stable and empty once all declared requirements resolve.
     pub async fn missing_requirements(&self) -> Vec<&'static str> {
         let state = self.context.state.lock().await;
         let providers = &state.published;
@@ -945,8 +834,7 @@ struct ContextState {
     mounts: HashMap<MountId, MountRecord>,
     published: HashMap<ServiceId, ProviderBinding>,
     closed: bool,
-    /// Root completions reported by shutdown, once per mount: detached roots,
-    /// and once closed, every root mounted at the first shutdown.
+    /// Reported by shutdown: detached roots and, once closed, every root mounted at the first shutdown.
     reported: BTreeMap<MountId, Arc<Completion>>,
 }
 
@@ -1013,8 +901,7 @@ struct ProviderBinding {
     uses: UseGate,
 }
 
-/// The provider generation of every declared service at activation; `None`
-/// records an absent optional service, so its appearance also reactivates.
+/// `None` records an absent optional service, so its appearance also reactivates.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct ActivationTarget(Vec<(ServiceId, Option<ProviderGeneration>)>);
 
@@ -1377,8 +1264,7 @@ impl ContextState {
                         .providers()
                         .any(|provider| relevant.contains(&provider.mount))
                 };
-                // Consumers of a newly optional-provided service reactivate
-                // after this returns; only current dependents are awaited.
+                // Consumers of a newly provided optional service reactivate later and are not awaited.
                 let depends_on_relevant = if let Some(activation) = record.state.activation() {
                     target_depends_on_relevant(&activation.target)
                 } else if matches!(record.state, MountState::Inactive) {

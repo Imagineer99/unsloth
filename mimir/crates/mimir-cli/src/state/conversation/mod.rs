@@ -129,13 +129,12 @@ pub enum TurnPart {
     Checkpoint(HistoryCheckpointNotice),
     BranchSummary(String),
     PluginSnapshot(Box<mimir_memory::PluginDisplaySnapshot>),
-    /// Plugin notices delivered together at one model boundary.
     PluginNotices(Vec<PluginNoticeRow>),
 
     SubagentNotice(SubagentNotice),
 }
 
-/// Transcript identity of one delivered plugin notice; its body stays model-only.
+/// The notice body stays model-only.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct PluginNoticeRow {
     pub plugin: String,
@@ -149,7 +148,6 @@ pub struct PluginNoticeRow {
 }
 
 impl PluginNoticeRow {
-    /// Rows recorded in a hidden boundary message's details.
     pub(crate) fn from_details(details: &Value) -> Vec<Self> {
         details
             .get(mimir_types::USER_PLUGIN_NOTICES_KEY)
@@ -184,15 +182,13 @@ pub enum SubagentNotice {
 pub struct ThinkingPart {
     pub content: String,
     pub kind: ThinkingKind,
-    /// Accumulated reasoning duration, including time before observation.
     duration_ms: u64,
     observed_at: Option<Instant>,
     stopped: bool,
 }
 
 impl ThinkingPart {
-    /// Retain reasoning before this part became visible (summaries arrive late),
-    /// but start its live display timer and animation at first observation.
+    /// Keeps reasoning time from before this part was visible, but starts the live timer at first observation.
     pub fn streaming(
         content: impl Into<String>,
         kind: ThinkingKind,
@@ -227,8 +223,7 @@ impl ThinkingPart {
         self.duration_ms.saturating_add(self.live_duration_ms())
     }
 
-    /// Live headers show time since observation; completed headers show the
-    /// entire reasoning duration, including time before a summary arrived.
+    /// Live headers count from observation; completed ones show the whole reasoning duration.
     pub fn display_elapsed_secs(&self) -> u64 {
         if self.is_active() {
             self.live_duration_ms() / 1_000
@@ -255,8 +250,6 @@ impl ThinkingPart {
         self.stopped
     }
 
-    /// Finished thinking with no text that took under a second tells the reader
-    /// nothing, so the transcript omits it.
     pub(crate) fn is_negligible(&self) -> bool {
         self.stopped && self.content.trim().is_empty() && self.duration_ms() < 1_000
     }
@@ -340,7 +333,6 @@ pub(crate) struct DirectShellMessageDetails {
     duration_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bounded_output: Option<String>,
-    /// The public tool event represented by this manual-shell row, when retained.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     invocation_id: Option<String>,
 }
@@ -408,7 +400,6 @@ pub struct ToolCall {
 
     pub(crate) subagent_steered: bool,
     pub(crate) subagent_folded: bool,
-    /// The failed result's own presentation summarizes the failure.
     pub(crate) failure_summary: bool,
 
     pub shell_execution: Option<ShellExecutionMetadata>,
@@ -416,7 +407,6 @@ pub struct ToolCall {
     pub output_profile: Option<ToolOutputProfile>,
     pub presentation: ToolPresentation,
     pub ask_user_response: Option<AskUserResponse>,
-    /// The goal a successful `finish_goal` completed; it renders as the goal card.
     pub completed_goal: Option<Box<mimir_types::GoalRecord>>,
     pub model_compactions: Vec<ToolResultCompaction>,
     pub duration_ms: Option<u64>,
@@ -739,8 +729,7 @@ impl ToolCall {
         self.ask_user_response = Some(response);
     }
 
-    /// Freezes the currently visible portion and returns a live continuation for
-    /// deltas that arrive after an inline transcript boundary.
+    /// Freezes the visible output; the returned copy takes deltas that arrive after an inline boundary.
     pub(crate) fn take_inline_continuation(&mut self) -> Option<Self> {
         if self.status != ToolStatus::Running || self.output().is_none() {
             return None;
@@ -863,8 +852,7 @@ fn turns_from_messages_with_artifact_root(
 ) -> Vec<Turn> {
     let mut turns = Vec::new();
     let mut tool_locations = HashMap::new();
-    // A manual-shell context owns the presentation of its exact tool invocation.
-    // Keep the journal events, but don't also render their synthetic assistant call.
+    // The manual-shell row shows this tool invocation, so its synthetic assistant call is not rendered.
     let manual_shell_invocations = messages
         .iter()
         .filter_map(|message| {
@@ -890,9 +878,7 @@ fn turns_from_messages_with_artifact_root(
                     continue;
                 }
 
-                // A persisted tool start carries only its call, and a response
-                // after the output limit continues an open plan block; both join
-                // the assistant turn before them, as they did live.
+                // A lone tool call or the continuation of an open plan block joins the previous assistant turn.
                 let joins_previous = turns.last().is_some_and(|turn| {
                     turn.role == TurnRole::Assistant
                         && (parts.iter().all(|part| matches!(part, TurnPart::Tool(_)))
@@ -1019,8 +1005,7 @@ fn transcript_item_from_display_item(
     }
 }
 
-/// The plan under review renders from its answer's own block; only a missing
-/// or unreadable artifact needs a transcript notice.
+/// The plan renders from its answer's block; only a missing or unreadable artifact needs a notice.
 fn unavailable_plan_item(
     session_id: &str,
     lifecycle: &SessionPlanLifecycle,

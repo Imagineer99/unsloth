@@ -460,8 +460,7 @@ impl MimirAgentBuilder {
             builder = match child_attempt {
                 None => builder.tool_runtime(runtime.clone()),
                 Some(attempt) => {
-                    // Subagents share the root agent's file access, so no agent
-                    // reads another's write half done, and ask the session's user.
+                    // Subagents share the root's file access, so no agent reads another's half-done write.
                     let root = runtime.state();
                     builder.tool_runtime_state(
                         mimir_tools::ToolRuntimeState::new()
@@ -512,9 +511,6 @@ impl MimirAgentBuilder {
     }
 }
 
-/// Claims boundary input for the root agent: a bounded batch of background
-/// completions, every pending plugin notice and the user's actions on
-/// children, delivered as one hidden message.
 pub(crate) fn boundary_follow_up(
     runs: Option<&SubagentRuns>,
     notices: Option<&crate::runtime::notices::SessionNotices>,

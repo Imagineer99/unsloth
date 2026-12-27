@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Live, generation-pinned authority for tool contribution and dispatch.
-
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fmt,
@@ -17,7 +15,6 @@ use parking_lot::Mutex;
 
 use crate::{PermissionLevel, Tool, ToolContract};
 
-/// Stable provenance for one catalog contribution owner.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ToolOwner(Arc<str>);
 
@@ -49,7 +46,6 @@ impl ToolGeneration {
         self.0
     }
 
-    /// Rehydrates an identity transported across a carrier boundary.
     #[must_use]
     pub const fn from_raw(value: u64) -> Self {
         Self(value)
@@ -62,7 +58,6 @@ impl fmt::Display for ToolGeneration {
     }
 }
 
-/// Immutable structural facts available to deny-only filters.
 #[derive(Clone, Debug)]
 pub struct ToolDescriptor {
     contract: ToolContract,
@@ -122,12 +117,7 @@ impl ToolDescriptor {
         &self.contract
     }
 
-    /// Decodes stringified containers and repairs common structural slips,
-    /// keeping only repairs that leave the input fully valid.
-    ///
-    /// Returns the effective input plus one short description per applied
-    /// repair; the list is empty when the input was already valid or when no
-    /// repair produced a fully valid input.
+    /// Keeps only repairs that leave the input fully valid; returns one description per applied repair.
     #[must_use]
     pub fn normalize_input(&self, input: serde_json::Value) -> (serde_json::Value, Vec<String>) {
         crate::input_normalization::normalize_with_extras(
@@ -139,7 +129,6 @@ impl ToolDescriptor {
         )
     }
 
-    /// Validates one invocation input against this generation's exact schema.
     pub fn validate_input(&self, input: &serde_json::Value) -> Result<(), String> {
         self.validator.validate(input).map_err(|error| {
             crate::input_normalization::diagnostics::describe(
@@ -170,15 +159,13 @@ fn extra_options(tool: &dyn Tool) -> crate::input_normalization::ExtraOptions {
     }
 }
 
-/// One immutable deny-only structural predicate.
 #[derive(Clone)]
 pub struct ToolFilter {
     predicate: Arc<dyn Fn(&ToolDescriptor) -> bool + Send + Sync>,
 }
 
 impl ToolFilter {
-    /// Creates a filter whose `true` result retains a descriptor and whose
-    /// `false` result can only hide it.
+    /// `true` retains a descriptor; `false` can only hide it.
     #[must_use]
     pub fn new(predicate: impl Fn(&ToolDescriptor) -> bool + Send + Sync + 'static) -> Self {
         Self {
@@ -276,7 +263,6 @@ impl fmt::Display for ToolCatalogError {
 
 impl std::error::Error for ToolCatalogError {}
 
-/// Exact current Tool Slot facts used for explicit compare-and-swap takeover.
 #[derive(Clone, Debug)]
 pub struct ToolInspection {
     generation: ToolGeneration,
@@ -409,7 +395,6 @@ struct ToolCatalogInner {
     state: Mutex<CatalogState>,
 }
 
-/// Session-owned mutation authority for all tool implementations and policies.
 #[derive(Clone)]
 pub struct ToolCatalog {
     inner: Arc<ToolCatalogInner>,
@@ -452,7 +437,6 @@ impl ToolCatalogBatch {
         self.checks.push((name.into(), expected));
     }
 
-    ///
     /// # Panics
     ///
     /// Panics if a successful single-add batch produces no committed contribution.
@@ -464,7 +448,6 @@ impl ToolCatalogBatch {
         Ok(())
     }
 
-    ///
     /// # Panics
     ///
     /// Panics if a successful single-takeover batch produces no committed contribution.
@@ -493,7 +476,6 @@ impl ToolCatalogBatch {
         }
     }
 
-    ///
     /// # Panics
     ///
     /// Panics if a takeover predecessor disappears after validation while the catalog lock is held, indicating a catalog invariant violation.
@@ -622,7 +604,6 @@ impl ToolCatalogBatch {
     }
 }
 
-/// Published contribution and optional exact predecessor dependency.
 pub struct CommittedTool {
     contribution: ToolContribution,
     predecessor: Option<PinnedTool>,
@@ -683,7 +664,6 @@ impl ToolCatalog {
         }
     }
 
-    /// Inspects the exact currently published generation for one public name.
     #[must_use]
     pub fn inspect(&self, name: &str) -> Option<ToolInspection> {
         let state = self.inner.state.lock();
@@ -694,7 +674,6 @@ impl ToolCatalog {
         })
     }
 
-    /// Begins one owner-scoped atomic mutation set.
     #[must_use]
     pub fn begin_batch(&self, owner: ToolOwner) -> ToolCatalogBatch {
         ToolCatalogBatch {
@@ -707,7 +686,6 @@ impl ToolCatalog {
         }
     }
 
-    ///
     /// # Panics
     ///
     /// Panics if a successful single-add batch produces no committed contribution.
@@ -725,7 +703,6 @@ impl ToolCatalog {
             .contribution)
     }
 
-    ///
     /// # Panics
     ///
     /// Panics if a successful single-takeover batch produces no committed contribution.
@@ -985,8 +962,7 @@ impl ToolCatalogView {
         &self.catalog
     }
 
-    /// Pins one coherent generation and policy set for a prepared operation.
-    /// The supplied predicate is an additional deny-only request policy.
+    /// Pins one coherent generation and policy set; `predicate` can only deny further tools.
     #[must_use]
     pub fn snapshot_where(&self, predicate: impl Fn(&dyn Tool) -> bool) -> ToolCatalogSnapshot {
         let (candidates, suppressions, filters, policy_leases) = {
@@ -1140,12 +1116,7 @@ impl ToolCatalogSnapshot {
             .collect()
     }
 
-    /// Returns the exact pinned generations advertised by an effective model request.
-    ///
-    /// Interception may suppress tools, but it cannot synthesize an executable
-    /// generation or replace the contract that the host advertised for a pinned
-    /// generation. The advertised contracts can intentionally differ from the
-    /// catalog's base contracts when a mode narrows a tool schema.
+    /// Interception may suppress tools but cannot add one or replace its advertised contract.
     pub fn reconcile_definitions(
         &self,
         advertised: &[mimir_types::ToolDefinition],

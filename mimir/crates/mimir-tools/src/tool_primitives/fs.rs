@@ -2,11 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! File path primitives.
-
 use std::path::{Component, Path, PathBuf};
 
-/// Resolves a path against a working directory without filesystem I/O.
 #[must_use]
 pub fn resolve_path(path: impl AsRef<Path>, working_dir: impl AsRef<Path>) -> PathBuf {
     let path = path.as_ref();
@@ -29,9 +26,7 @@ pub fn resolve_path(path: impl AsRef<Path>, working_dir: impl AsRef<Path>) -> Pa
     resolved
 }
 
-/// Whether a path from [`resolve_path`] stays inside `root` once the links in
-/// its existing part are followed, so a symlink or junction under `root`
-/// cannot lead a file tool outside it.
+/// Follows links first, so a symlink or junction under `root` cannot lead a file tool outside it.
 #[must_use]
 pub fn is_contained(path: &Path, root: &Path) -> bool {
     let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
@@ -44,7 +39,7 @@ pub fn is_contained(path: &Path, root: &Path) -> bool {
         missing.push(name);
         existing = parent;
     }
-    // A dangling link fails here, so a write cannot create its target elsewhere.
+    // A dangling link fails here, so no write can follow it.
     let Ok(mut resolved) = std::fs::canonicalize(existing) else {
         return false;
     };

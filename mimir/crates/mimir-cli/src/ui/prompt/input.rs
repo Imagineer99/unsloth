@@ -210,8 +210,7 @@ fn render_prompt_input(
     }
 }
 
-/// Ghost text is clipped to the current row, never changes wrapping or submitted input,
-/// and leaves the trailing cursor cell untouched.
+/// Ghost text is clipped to the row and spares the cursor cell.
 fn render_argument_hint(text: &str, hint: Option<&str>, area: Rect, buf: &mut Buffer) {
     let Some(hint) = hint else { return };
     let offset = text.cell_width().saturating_add(1);

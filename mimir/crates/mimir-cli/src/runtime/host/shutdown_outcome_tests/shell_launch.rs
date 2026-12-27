@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! An installed SDK plugin wraps, refuses, or passes through native shell launches.
 use super::*;
 
 static SHELL_LAUNCH_GUEST: std::sync::LazyLock<Vec<u8>> =

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Connects the catalog and model resolver to Mimir's agent builder.
-
 use mimir_agent::profiles::{
     AgentBackgroundHint, AgentIsolation, AgentMcpScope, AgentProfileCatalog,
     AgentProfileDescriptor, AgentProfileOwner, AgentProfileRequirements, AgentToolFilter,
@@ -29,7 +27,6 @@ use super::{
     runs::{SubagentLaunch, SubagentRequest, SubagentRuns, SubagentType},
 };
 
-/// Configures one session's catalog, resolver, and child builder.
 pub(crate) fn configure(
     runs: &SubagentRuns,
     parent_connection: &Connection,
@@ -61,7 +58,7 @@ pub(crate) fn configure(
     warnings
 }
 
-/// Reloads definitions and model resolution without replacing the child builder.
+/// Keeps the existing child builder.
 #[expect(
     clippy::too_many_arguments,
     reason = "the orchestration boundary names each service, policy input, and lifecycle authority explicitly"
@@ -473,9 +470,7 @@ fn plan_eligible(
         })
 }
 
-/// Whether these tools can change the workspace in `mode`: a tool that runs
-/// commands or of an unknown level can, and a file-writing tool can outside
-/// Plan mode, which refuses it.
+/// Tools of unknown level count as able to modify; Plan mode refuses file-writing tools.
 fn can_modify_workspace(
     tools: &[String],
     mode: SessionMode,
@@ -514,8 +509,6 @@ impl CatalogRuntime {
         self.warnings.clone()
     }
 
-    /// The model a definition's model class resolves to, keyed by its name;
-    /// empty for a definition without a model class.
     fn definition_models(
         &self,
         descriptor: &AgentProfileDescriptor,

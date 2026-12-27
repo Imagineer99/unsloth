@@ -2,16 +2,11 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Mode policy for model-originated tool calls.
-//!
-//! Every mode and goal state sees the same tool definitions, so switching
-//! never changes the cached request prefix. The active mode is enforced here,
-//! when a call is made, before approval or command hooks run.
+//! Enforces mode at call time: all modes see the same tool definitions, so the cached prefix never changes.
 
 use mimir_tools::{PermissionLevel, Tool, tool_names};
 use mimir_types::SessionMode;
 
-/// Returns why the active mode refuses a model-originated call, if it does.
 #[must_use]
 pub(crate) fn model_denial(
     mode: SessionMode,

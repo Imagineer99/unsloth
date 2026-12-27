@@ -22,7 +22,6 @@ pub struct RetainedShellFacts {
     pub duration_ms: u64,
 }
 
-/// One source read retained for later structural history compression.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetainedSourceRead {
     pub path: String,
@@ -32,7 +31,6 @@ pub struct RetainedSourceRead {
     pub content_fingerprint: String,
 }
 
-/// One changed path retained independently from rendered edit output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetainedFileChange {
     pub path: String,
@@ -42,7 +40,6 @@ pub struct RetainedFileChange {
     pub replacements: Option<u64>,
 }
 
-/// Failure state and bounded diagnostics retained from exact raw output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolFailureFacts {
     pub is_error: bool,

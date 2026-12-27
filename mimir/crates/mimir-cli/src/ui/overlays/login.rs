@@ -2,9 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Provider setup rendered inside the model dialog body. The stages and their input remain
-//! owned by `LoginOverlay`; this module only lays them out within the space the dialog gives.
-
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -81,7 +78,6 @@ fn render_api_key(login: &LoginOverlay, area: Rect, cursor_visible: bool, buf: &
     }
 }
 
-/// The three fields scroll so the focused one stays visible on short terminals.
 fn render_custom(login: &LoginOverlay, area: Rect, cursor_visible: bool, buf: &mut Buffer) {
     let fields = [
         ("Name", LoginField::Name, &login.name, Some("optional")),
@@ -242,8 +238,7 @@ fn subtle(content: String) -> Line<'static> {
     ))
 }
 
-/// Content rows of a scrolled setup body; rows outside the body are skipped. The last row is
-/// reserved for errors.
+/// Rows outside the body are skipped; the last row is reserved for errors.
 struct Rows {
     area: Rect,
     offset: u16,

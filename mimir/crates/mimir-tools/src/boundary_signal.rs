@@ -2,22 +2,15 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Session-scoped wakeups for input that the next model boundary delivers.
-
 use std::sync::Arc;
 
-/// One producer of input that a root agent receives at its next model boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BoundaryUpdate {
-    /// User guidance accepted by the active run.
     Steering,
-    /// A background subagent attempt reached a terminal state.
     SubagentCompletion,
-    /// A plugin posted a notice that asks to wake the session.
     PluginNotice,
 }
 
-/// Producers signalled since the last consumed boundary.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BoundaryUpdates {
     pub steering: bool,
@@ -26,7 +19,6 @@ pub struct BoundaryUpdates {
 }
 
 impl BoundaryUpdates {
-    /// Returns whether no producer has signalled.
     #[must_use]
     pub const fn is_empty(self) -> bool {
         !(self.steering || self.subagent_completions || self.plugin_notices)
@@ -41,13 +33,7 @@ impl BoundaryUpdates {
     }
 }
 
-/// Wakeup shared by one session's root agent, its host, and waiting tools.
-///
-/// Producers signal after their input becomes claimable. The run loop reads
-/// [`generation`](Self::generation) before draining boundary input and then
-/// marks that generation consumed, so a signal racing with the drain remains
-/// pending instead of being lost. Waiters observe a generation before checking
-/// their sources and then wait for a newer one.
+/// Read `generation` before draining input, then mark it consumed, so a racing signal stays pending.
 #[derive(Debug, Clone, Default)]
 pub struct BoundarySignal(Arc<Inner>);
 
@@ -65,7 +51,6 @@ struct State {
 }
 
 impl BoundarySignal {
-    /// Announces claimable boundary input and wakes every waiter.
     pub fn signal(&self, update: BoundaryUpdate) {
         {
             let mut state = self.0.state.lock();
@@ -75,13 +60,11 @@ impl BoundarySignal {
         self.0.changed.notify_waiters();
     }
 
-    /// Returns the latest signal generation.
     #[must_use]
     pub fn generation(&self) -> u64 {
         self.0.state.lock().generation
     }
 
-    /// Marks every signal up to `generation` delivered. Newer signals stay pending.
     pub fn mark_consumed(&self, generation: u64) {
         let mut state = self.0.state.lock();
         if generation == state.generation {
@@ -90,7 +73,6 @@ impl BoundarySignal {
         state.consumed = generation;
     }
 
-    /// Returns producers signalled after the last consumed boundary.
     #[must_use]
     pub fn pending(&self) -> BoundaryUpdates {
         let state = self.0.state.lock();
@@ -101,7 +83,6 @@ impl BoundarySignal {
         }
     }
 
-    /// Waits until a signal newer than `generation` arrives.
     pub async fn changed_after(&self, generation: u64) {
         loop {
             let changed = self.0.changed.notified();

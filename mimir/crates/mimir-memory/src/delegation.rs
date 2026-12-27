@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Parent-scoped durable delegation attempt journal.
-
 use std::{
     collections::HashMap,
     fs::{File, OpenOptions},
@@ -27,7 +25,6 @@ type SharedJournalState = Arc<Mutex<JournalState>>;
 static JOURNAL_STATES: OnceLock<Mutex<HashMap<PathBuf, Weak<Mutex<JournalState>>>>> =
     OnceLock::new();
 
-/// Durable storage for one parent session's delegation attempts.
 #[derive(Debug, Clone)]
 pub struct DelegationStore {
     path: PathBuf,
@@ -106,11 +103,6 @@ enum TestCompactionFault {
 }
 
 impl DelegationStore {
-    /// Creates a journal below a parent-scoped directory.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `parent_session_id` is not a valid session identity.
     pub fn new(root: impl AsRef<Path>, parent_session_id: &str) -> Result<Self> {
         crate::validate_session_id(parent_session_id)?;
         let path = root.as_ref().join(format!("{parent_session_id}.jsonl"));
@@ -124,10 +116,6 @@ impl DelegationStore {
     }
 
     /// Appends a monotonic complete snapshot for one immutable attempt.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the journal cannot be locked, read, serialized, or written, or its blocking task fails.
     pub async fn append(&self, record: &DelegationAttemptRecord) -> Result<()> {
         let store = self.clone();
         let record = record.clone();
@@ -139,10 +127,6 @@ impl DelegationStore {
     }
 
     /// Loads the latest monotonic snapshot for each attempt in first-seen order.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the journal cannot be locked or synchronized from disk.
     pub fn load(&self) -> Result<Vec<DelegationAttemptRecord>> {
         let mut state = self.state.lock();
         if state.deleted {
@@ -163,11 +147,6 @@ impl DelegationStore {
             .collect())
     }
 
-    /// Deletes this parent's journal.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the journal cannot be locked or removed, or its blocking task fails.
     pub async fn delete(&self) -> Result<bool> {
         let store = self.clone();
         tokio::task::spawn_blocking(move || store.delete_blocking())

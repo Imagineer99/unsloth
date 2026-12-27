@@ -13,7 +13,6 @@ use super::{
     CommandOwner, HumanCommandRegistry,
 };
 
-/// Bridges guest descriptors and callbacks into the session's authoritative registry.
 pub(crate) fn service(
     registry: HumanCommandRegistry,
     sessions: std::sync::Weak<crate::runtime::session_registry::LiveSessions>,

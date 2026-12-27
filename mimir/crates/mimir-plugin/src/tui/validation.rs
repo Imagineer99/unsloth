@@ -7,7 +7,6 @@ use super::{
     SceneSnapshot, SceneSpan, SceneTab, SurfaceContribution, SurfaceKind, TuiBrokerError,
 };
 
-/// Columns one table may declare.
 const MAX_TABLE_COLUMNS: usize = 16;
 const MAX_LINK_BYTES: usize = 2048;
 
@@ -171,8 +170,7 @@ fn validate_block(
     Ok(())
 }
 
-/// Links open in the user's browser or mail client, so only absolute web,
-/// mail and file URLs without control characters are accepted.
+/// Links open in the user's browser or mail client, so schemes are allowlisted.
 fn validate_links(surface: &str, spans: &[SceneSpan]) -> Result<(), TuiBrokerError> {
     for link in spans.iter().filter_map(|span| span.link.as_deref()) {
         let lower = link.to_ascii_lowercase();

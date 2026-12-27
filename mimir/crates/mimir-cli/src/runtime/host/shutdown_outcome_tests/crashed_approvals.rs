@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! While a plugin that decides tool approvals is down, its calls go to the person.
 use super::shell_launch::{builder, parent, plugin_mount_until};
 use super::*;
 use mimir_tools::ask_user::{AskUserAnswer, AskUserResponse};
@@ -58,7 +57,6 @@ async fn open_host(
     (runtime, host)
 }
 
-/// Runs one tool call, answering its approval with `choice` if it asks one.
 /// Returns the result and the reason the person was asked with.
 async fn call(
     agent: &mimir_agent::Agent,

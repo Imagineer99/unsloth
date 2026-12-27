@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Stable guest registration adapters for the typed interception points.
-
 use std::future::Future;
 use std::sync::Arc;
 
@@ -25,11 +23,6 @@ pub struct GuestInterception<'a> {
 }
 
 impl GuestInterception<'_> {
-    /// Registers a turn-input callback in its stable guest slot.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the same guest identity is already live at this point.
     pub fn intercept_turn_input<F, Fut>(
         self,
         owner: InterceptionOwner,
@@ -49,11 +42,6 @@ impl GuestInterception<'_> {
         )
     }
 
-    /// Registers a model-request callback in its stable guest slot.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the same guest identity is already live at this point.
     pub fn intercept_model_request<F, Fut>(
         self,
         owner: InterceptionOwner,
@@ -73,11 +61,6 @@ impl GuestInterception<'_> {
         )
     }
 
-    /// Registers model-response middleware in its stable guest slot.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the same guest identity is already live at this point.
     pub fn intercept_model_response_stream<F, Fut, E>(
         self,
         owner: InterceptionOwner,
@@ -101,11 +84,6 @@ impl GuestInterception<'_> {
         )
     }
 
-    /// Registers a tool pre-execution callback in its stable guest slot.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the same guest identity is already live at this point.
     pub fn intercept_tool_pre_execution<F, Fut>(
         self,
         owner: InterceptionOwner,
@@ -125,11 +103,6 @@ impl GuestInterception<'_> {
         )
     }
 
-    /// Registers tool-execution middleware in its stable guest slot.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the same guest identity is already live at this point.
     pub fn intercept_tool_execution<F, Fut, E>(
         self,
         owner: InterceptionOwner,
@@ -153,11 +126,6 @@ impl GuestInterception<'_> {
         )
     }
 
-    /// Registers a tool post-execution callback in its stable guest slot.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the same guest identity is already live at this point.
     pub fn intercept_tool_post_execution<F, Fut>(
         self,
         owner: InterceptionOwner,
@@ -177,11 +145,6 @@ impl GuestInterception<'_> {
         )
     }
 
-    /// Registers a turn-stopping callback in its stable guest slot.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the same guest identity is already live at this point.
     pub fn intercept_turn_stopping<F, Fut>(
         self,
         owner: InterceptionOwner,
@@ -201,11 +164,6 @@ impl GuestInterception<'_> {
         )
     }
 
-    /// Registers a shell-launch callback in its stable guest slot.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the same guest identity is already live at this point.
     pub fn intercept_shell_launch<F, Fut>(
         self,
         owner: InterceptionOwner,

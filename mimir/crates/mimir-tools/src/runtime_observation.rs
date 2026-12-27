@@ -2,21 +2,15 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Bounded runtime observations shared between tools and the agent prompt.
-
 use serde::{Deserialize, Serialize};
 
-/// Number of observations retained per session.
-///
-/// The cap keeps prompt assembly predictable while preserving enough recent tool
-/// activity to orient the model after compaction or long tool batches.
+/// Per session; keeps prompt assembly predictable yet leaves enough recent activity after compaction.
 pub const MAX_RUNTIME_OBSERVATIONS: usize = 16;
 
 const MAX_SUMMARY_CHARS: usize = 240;
 const MAX_PATHS: usize = 6;
 const MAX_PATH_CHARS: usize = 160;
 
-/// Compact kind for a runtime observation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RuntimeObservationKind {
@@ -29,7 +23,6 @@ pub enum RuntimeObservationKind {
 }
 
 impl RuntimeObservationKind {
-    /// Returns the prompt-facing observation label.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -43,7 +36,6 @@ impl RuntimeObservationKind {
     }
 }
 
-/// Recent runtime fact recorded after a tool execution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuntimeObservation {
     pub sequence: u64,
@@ -60,7 +52,6 @@ pub struct RuntimeObservation {
 }
 
 impl RuntimeObservation {
-    /// Creates a compact runtime observation.
     #[must_use]
     pub fn new(
         kind: RuntimeObservationKind,
@@ -80,14 +71,12 @@ impl RuntimeObservation {
         }
     }
 
-    /// Marks the observation with the tool error state.
     #[must_use]
     pub const fn with_error(mut self, is_error: bool) -> Self {
         self.is_error = is_error;
         self
     }
 
-    /// Adds the observed tool duration in milliseconds.
     #[must_use]
     pub const fn with_duration_millis(mut self, duration_millis: u64) -> Self {
         self.duration_millis = Some(duration_millis);
@@ -101,14 +90,12 @@ impl RuntimeObservation {
         self
     }
 
-    /// Adds compact path references associated with the observation.
     #[must_use]
     pub fn with_paths(mut self, paths: impl IntoIterator<Item = String>) -> Self {
         self.paths = paths.into_iter().collect();
         self
     }
 
-    /// Returns this observation normalized for bounded prompt rendering.
     #[must_use]
     pub fn normalized(mut self) -> Self {
         self.normalize();

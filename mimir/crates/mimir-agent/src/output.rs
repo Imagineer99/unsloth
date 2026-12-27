@@ -34,7 +34,7 @@ pub struct FinishedTool {
     pub display_content: Vec<mimir_types::DisplayContent>,
     pub input: serde_json::Value,
     pub result: String,
-    /// Bounded result text suitable for model history.
+    /// Bounded result text for model history.
     pub model_result: String,
     pub is_error: bool,
     pub outcome: mimir_types::ToolOutcome,

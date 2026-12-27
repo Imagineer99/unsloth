@@ -2,12 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Syntax highlighting helpers for Ratatui lines.
-//!
 //! Adapted from OpenAI's Rust TUI highlighter under Apache-2.0.
-//! Mimir keeps a subset: bundled syntaxes,
-//! bundled themes, guardrails, and conversion from syntect styles to
-//! Ratatui spans.
 
 use std::sync::OnceLock;
 
@@ -21,7 +16,7 @@ use syntect::util::LinesWithEndings;
 
 static SYNTAX_SET: OnceLock<SyntaxSet> = OnceLock::new();
 
-// Large generated blocks should stay responsive, so they render as plain code.
+// Larger blocks render as plain code to stay responsive.
 const MAX_HIGHLIGHT_BYTES: usize = 128 * 1024;
 const MAX_HIGHLIGHT_LINES: usize = 2_000;
 const CODE_BODY_INDENT: &str = "  ";
@@ -30,14 +25,12 @@ fn syntax_set() -> &'static SyntaxSet {
     SYNTAX_SET.get_or_init(two_face::syntax::extra_newlines)
 }
 
-/// Highlights code into indented Ratatui lines.
 pub fn highlight_code_to_lines(code: &str, lang: &str) -> Vec<Line<'static>> {
     highlight_code_to_styled_spans(code, lang).map_or_else(
         || plain_code_lines(code),
         |lines| lines.into_iter().map(indented_code_line).collect(),
     )
 }
-/// Converts code into unindented styled spans when highlighting is within guardrails.
 pub fn highlight_code_to_styled_spans(code: &str, lang: &str) -> Option<Vec<Vec<Span<'static>>>> {
     if code.is_empty() {
         return None;

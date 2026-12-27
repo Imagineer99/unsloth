@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Complete-file write tool.
-
 use crate::{
     FileChangeFile, FileChangeProfile, FileChangeStatus, FileContextSource, PermissionLevel, Tool,
     ToolContext, ToolDisplayKind, ToolOutputProfile, ToolPresentation, ToolPreviewPolicy,
@@ -75,8 +73,7 @@ impl Tool for WriteFileTool {
             Err(e) => return ToolResult::error(format!("Invalid input: {e}")),
         };
 
-        // Written after earlier calls of the batch finish, and never between
-        // another tool's read and its rows.
+        // Never write between another tool's read and its rows.
         let access = file_access::write_files(ctx).await;
         let path = match crate::path_guidance::contained_path(&input.path, "path", ctx) {
             Ok(path) => path,
@@ -158,8 +155,7 @@ impl Tool for WriteFileTool {
     }
 }
 
-/// An overwrite keeps the file's BOM and CRLF line endings, as `edit_file`
-/// does: rows never show them, so content written from rows carries neither.
+/// Rows never show the BOM or CRLF, so restore them.
 fn keep_file_conventions(before: &str, mut content: String) -> String {
     let file = split_file_text(before);
     if file.newline == LineEnding::Crlf && !content.contains('\r') {

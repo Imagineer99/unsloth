@@ -11,11 +11,7 @@ use std::{
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-/// An object document and its exact on-disk revision, including absence.
-///
-/// Missing files read as empty objects without creating directories. Paths are
-/// made absolute and symlinks followed, so the real file is what gets
-/// replaced. Contents are deliberately omitted from Debug (they may be secret).
+/// Contents are omitted from Debug because they may be secret.
 #[derive(Clone)]
 pub(crate) struct DocumentSnapshot {
     path: PathBuf,
@@ -92,12 +88,7 @@ impl DocumentSnapshot {
         &self.value
     }
 
-    /// Commit an edit of the current object if the document still has this
-    /// snapshot's revision; a stale revision returns `WouldBlock`, and callers
-    /// must refresh rather than silently retry a user edit (see [`Self::modify`]).
-    ///
-    /// Unknown fields survive because the closure edits the current object. The
-    /// returned snapshot is the committed revision.
+    /// A stale revision returns `WouldBlock`; callers must refresh, not silently retry a user edit.
     pub(crate) fn update(
         &self,
         edit: impl FnOnce(&mut Map<String, Value>) -> io::Result<()>,
@@ -105,10 +96,7 @@ impl DocumentSnapshot {
         self.update_with_inputs(&[], edit)
     }
 
-    /// Protect retained semantic validation inputs and the exact target revision
-    /// together. All native writers use these same stable OS lock identities;
-    /// sorted, deduplicated paths prevent alias/reentrant locks and lock inversion.
-    /// Input formatting changes alone do not invalidate semantic validation.
+    /// Sorted, deduplicated paths prevent reentrant locks and lock inversion.
     pub(crate) fn update_with_inputs(
         &self,
         inputs: &[Self],
@@ -140,8 +128,6 @@ impl DocumentSnapshot {
         Ok(current)
     }
 
-    /// Read-edit-commit for machine writers: a concurrent change is re-read and
-    /// the edit re-applied, up to three attempts.
     pub(crate) fn modify(
         path: &Path,
         mut edit: impl FnMut(&mut Map<String, Value>) -> io::Result<()>,
@@ -173,15 +159,10 @@ thread_local! {
     static AFTER_READ: std::cell::RefCell<Option<ReadObserver>> = const { std::cell::RefCell::new(None) };
 }
 
-/// In-process writers serialize before validation. A per-document OS writer
-/// lock also orders native writers in other processes through the final revision
-/// check and replacement; noncooperating external editors are revision-rechecked.
+/// `WRITERS` serializes in-process writers; a per-document OS lock orders other processes through replacement
 static WRITERS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Atomically replace `path` with `bytes` if it still holds exactly `expected`
-/// (`None`: absent), else `WouldBlock`. New files are private (0600 on Unix);
-/// replacements keep the existing permissions. A directory-sync failure after
-/// the commit is only logged, so it cannot invite a duplicate edit.
+/// A directory-sync failure after commit is only logged, so it cannot invite a duplicate edit.
 pub(crate) fn replace_if_unchanged(
     path: &Path,
     expected: Option<&[u8]>,
@@ -209,14 +190,12 @@ fn document_writers<'a>(paths: impl Iterator<Item = &'a Path>) -> io::Result<Vec
     paths
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
-        // Absent/read-only inputs also participate, without creating anything
-        // in their directories. Only the actual commit target needs write access.
+        // Absent/read-only inputs are locked too, creating nothing beside them; only the target needs write access
         .map(document_writer)
         .collect()
 }
 
-/// Caller holds WRITERS and every participating document's OS writer lock.
-/// Never reacquire a lock here: `update_with_inputs` may include the target itself.
+/// Caller holds `WRITERS` and every document's OS lock; never reacquire one here.
 fn commit_locked(path: &Path, expected: Option<&[u8]>, bytes: &[u8]) -> io::Result<()> {
     let parent = path.parent().expect("absolute document path has parent");
     let current = || match fs::read(path) {
@@ -224,7 +203,6 @@ fn commit_locked(path: &Path, expected: Option<&[u8]>, bytes: &[u8]) -> io::Resu
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     };
-    // Another native writer may have committed before acquisition of all locks.
     if current()?.as_deref() != expected {
         return Err(stale(path));
     }
@@ -237,7 +215,7 @@ fn commit_locked(path: &Path, expected: Option<&[u8]>, bytes: &[u8]) -> io::Resu
             .set_permissions(metadata.permissions())?;
     }
     temporary.as_file().sync_all()?;
-    // Recheck immediately before committing to catch noncooperating edits.
+    // Recheck to catch editors that ignore the lock.
     if current()?.as_deref() != expected {
         return Err(stale(path));
     }
@@ -248,9 +226,7 @@ fn commit_locked(path: &Path, expected: Option<&[u8]>, bytes: &[u8]) -> io::Resu
     Ok(())
 }
 
-/// One private registry per OS user, independent of configurable HOME/TMPDIR/
-/// XDG/agent profiles. Input directories may be read-only or absent. Lock files
-/// must never be unlinked on release: another process can already hold that inode.
+/// Never unlink lock files on release: another process can already hold that inode.
 fn writer_registry() -> io::Result<PathBuf> {
     #[cfg(unix)]
     {
@@ -274,7 +250,6 @@ fn writer_registry() -> io::Result<PathBuf> {
     }
     #[cfg(not(unix))]
     {
-        // On Windows dirs uses the OS LocalAppData known folder, not HOME/TMPDIR.
         let root = dirs::cache_dir()
             .ok_or_else(|| io::Error::other("OS user cache directory is unavailable"))?
             .join("mimir/config-write-locks");
@@ -289,9 +264,7 @@ fn writer_registry() -> io::Result<PathBuf> {
     }
 }
 
-/// All callers supply the canonical absolute snapshot path (including retained
-/// missing tails). SHA-256 is stable across native processes/toolchain versions;
-/// aliases resolve to the same identity, even when another profile uses them.
+/// Callers pass the canonical absolute path, so aliases share a lock; SHA-256 is stable across toolchains.
 fn document_writer_path(path: &Path) -> io::Result<PathBuf> {
     use sha2::Digest as _;
     use std::fmt::Write as _;
@@ -335,12 +308,7 @@ fn document_writer(path: &Path) -> io::Result<fs::File> {
     }
 }
 
-/// Reject links (including dangling links) and non-file destinations before any
-/// read/open. Checking ancestors also prevents a missing file under a linked
-/// directory from escaping the selected configuration location.
-/// The real file behind `path`: symlinks (a dotfiles-managed agent directory,
-/// a linked settings file) are followed, so writes replace the target and
-/// leave the link in place. Missing trailing components are kept as given.
+/// Symlinks are followed so writes replace the target and keep the link; missing trailing parts stay as given.
 fn resolve_document_path(path: &Path) -> io::Result<PathBuf> {
     let mut missing = Vec::new();
     let mut existing = path;
@@ -405,7 +373,6 @@ pub(super) fn object_field<'a>(
         .expect("object field was inserted")
 }
 
-/// Atomically replace a machine-owned file (caches) with no revision check.
 pub(super) fn write_atomic<T: Serialize>(path: &Path, value: &T) -> io::Result<Option<String>> {
     write_atomic_with_parent_sync(path, value, mimir_memory::atomic_file::sync_parent)
 }
@@ -442,7 +409,7 @@ pub(super) fn write_atomic_with_parent_sync<T: Serialize>(
         return Err(error);
     }
 
-    // The replacement is committed; directory sync only strengthens crash durability.
+    // Already replaced; the directory sync only strengthens crash durability.
     Ok(sync_parent(parent).err().map(|error| {
         format!(
             "cache {} was updated, but failed to sync directory {}: {error}",

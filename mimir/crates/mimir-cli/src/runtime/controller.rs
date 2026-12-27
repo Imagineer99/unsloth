@@ -148,7 +148,6 @@ struct ControllerLifecycle {
     running_configuration: Option<SessionConfiguration>,
     execution_preparation: Option<mimir_plugin::session_control::ExecutionPreparation>,
     protection_cleanup_pending: bool,
-    /// User interruption owns a cleanup/replay barrier independent of root execution.
     user_cancellation: goals::UserCancellationState,
 }
 
@@ -226,7 +225,6 @@ pub(crate) struct SessionController {
     cwd: std::path::PathBuf,
     frontend: crate::runtime::SessionFrontend,
     child_journal_dir: std::path::PathBuf,
-    /// This session's tool output artifacts, for restoring public tool output.
     tool_output_artifact_dir: Option<std::path::PathBuf>,
     supports_images: std::sync::atomic::AtomicBool,
     context_window: std::sync::atomic::AtomicU64,
@@ -276,8 +274,6 @@ fn reload_message(outcome: &super::host::ReconcileOutcome) -> String {
 const RETAINED_TERMINAL_LIMIT: usize = 32;
 
 impl SessionController {
-    /// Every agent of the session whose terminals the host retains: the main
-    /// agent, then each child whose agent is held, at its current attempt.
     pub(crate) fn terminal_owners(
         &self,
     ) -> Vec<(mimir_tools::SessionAgent, mimir_tools::ToolRuntimeState)> {
@@ -293,7 +289,6 @@ impl SessionController {
             .collect()
     }
 
-    /// Every agent's retained terminals, running ones first, newest first.
     pub(crate) fn retained_terminals(
         &self,
     ) -> Vec<(
@@ -320,8 +315,7 @@ impl SessionController {
         terminals
     }
 
-    /// The most recent output of one launch of any agent, without consuming
-    /// what its model has not read.
+    /// Does not consume output the agent's model has not read.
     pub(crate) fn retained_terminal_tail(
         &self,
         launch_id: uuid::Uuid,
@@ -462,9 +456,7 @@ impl SessionController {
         }
     }
 
-    /// Follow a moved active branch, then end its view barrier with a reset
-    /// carrying the state restored for it. Views rebuild from the branch even
-    /// when its saved configuration cannot be applied.
+    /// Views rebuild from the branch even when its saved configuration cannot be applied.
     async fn restore_branch(
         &self,
         projection: &mimir_memory::SessionProjectionSnapshot,
@@ -496,8 +488,7 @@ impl SessionController {
                 self.update_host(&selected, false, None, false).await
             };
             if let Err(error) = applied {
-                // Navigation has already committed. Retain that branch's exact
-                // identity and block model work, not the previous branch's agent.
+                // Navigation has already committed, so keep that branch's selection and block model work.
                 selected.unavailable.get_or_insert_with(|| {
                     "Selected model cannot be configured. Retry it or select a replacement.".into()
                 });
@@ -536,8 +527,7 @@ impl SessionController {
             .lock()
             .expect("session lifecycle mutex poisoned")
             .ensure_active()?;
-        // Busy configuration is next-turn intent. Validate new input against
-        // that selection without changing the running generation's tool support.
+        // Pending configuration applies to the next turn, so validate new input against it.
         let pending = self
             .config_pending
             .lock()
@@ -568,8 +558,7 @@ impl SessionController {
         response: mimir_tools::ask_user::AskUserResponse,
     ) -> bool {
         let answered = {
-            // Match Stop/admission lock order. Validation and waiter consumption
-            // are one synchronous native boundary; Stop cannot race in between.
+            // Match Stop's lock order and hold the lock so Stop cannot race between validation and waiter consumption.
             let lifecycle = self
                 .lifecycle
                 .lock()
@@ -606,8 +595,7 @@ impl SessionController {
             .retiring
     }
 
-    /// Frontend capabilities are copied into each agent generation. Rebuild at
-    /// the next prompt, preserving any model/mode change already queued there.
+    /// Takes effect at the next prompt and preserves any model or mode change already queued.
     pub(crate) fn refresh_capabilities(&self) {
         self.capabilities_dirty
             .store(true, std::sync::atomic::Ordering::Release);
@@ -646,11 +634,9 @@ impl SessionController {
     }
 
     pub(crate) async fn reconcile_plugins(&self) -> Result<super::host::ReconcileOutcome, String> {
-        // Runtime reconciliation is always the outer boundary. Process shutdown
-        // takes the same boundary before asking controllers to close.
+        // Lock order: the runtime plugin operation is always taken before `host_operation`.
         let cancellation = self.command_token();
-        // Retirement must release a reload waiting for either boundary. Once
-        // application starts, however, its activation/recovery remains awaited.
+        // Retirement releases a reload waiting for either boundary, but a started application is always awaited.
         let _plugin_operation = tokio::select! {
             biased;
             () = cancellation.cancelled() => return Err("session is closed".into()),
@@ -665,9 +651,7 @@ impl SessionController {
         let mut host = self.host.lock().await;
         let host = host.as_mut().ok_or("session is closed")?;
         let outcome = self.runtime.reconcile_plugins_locked(host).await;
-        // Activation/recovery changes effective lazy skill registrations even
-        // without a prompt. Publish the authoritative post-pass snapshot before
-        // the reload can be reported terminal to frontend/SDK consumers.
+        // Publish the post-pass skill registrations before the reload can be reported finished.
         self.publish_presentation(host);
         Ok(outcome)
     }
@@ -739,7 +723,6 @@ impl SessionController {
         ))
     }
 
-    /// Whether the open session has a model agent to run work on.
     pub(crate) async fn has_agent(&self) -> bool {
         self.host
             .lock()
@@ -833,8 +816,7 @@ impl SessionController {
             return Ok(next);
         }
         if let Err(error) = self.update_host(&next, true, None, false).await {
-            // A failed replacement leaves the original selection alone. A failed
-            // exact retry retains that selection with an actionable explanation.
+            // A failed retry of the same model keeps that selection and marks it unavailable.
             if matches!(&error, ConfigurationError::Setup(_))
                 && current.selected.provider == next.selected.provider
                 && current.selected.model == next.selected.model
@@ -1005,8 +987,7 @@ impl SessionController {
             }
             return Err(error.into());
         }
-        // Command callbacks may select models while awaiting host services. Resolve
-        // the next choice only after dispatch, at the actual native start boundary.
+        // Command callbacks may select models, so resolve the next choice only after dispatch.
         let mut execution_window = input.execution_window().cloned();
         let mut use_outer_window = true;
         // Lowering a command replaces the input, not the request it answers.
@@ -1127,10 +1108,7 @@ impl SessionController {
                         self.ensure_mode_available(mode)
                             .await
                             .map_err(PromptError::InvalidState)?;
-                        // Merge with the latest pending identity/effort under the
-                        // same serialization as external configure calls. A pure
-                        // mode command must not overwrite committed config while
-                        // leaving a stale pending mode for the next request.
+                        // Use `configure` so a mode command merges with pending configuration and leaves no stale pending mode.
                         self.configure(SessionConfigChange {
                             mode: Some(mode),
                             ..Default::default()
@@ -1341,8 +1319,7 @@ impl SessionController {
                         drop(locked);
                         let subagents = self.subagents();
                         let mut completions = self.completion_rx.lock().await;
-                        // Background work keeps this request open; a wake notice
-                        // continues it early with whatever is ready.
+                        // Background work keeps this request open; a wake notice continues it early.
                         let follow_up = loop {
                             let follow_up = tokio::select! {
                                 biased;
@@ -1407,10 +1384,7 @@ impl SessionController {
         result
     }
 
-    /// Queues `plugin`'s notice for this session's model. A wake notice also
-    /// ends a boundary wait or, when the session is idle, starts a delivery run.
-    /// Host code may call this on a plugin's behalf, for example to report its
-    /// failure or restart.
+    /// A wake notice also ends a boundary wait or, when the session is idle, starts a delivery run.
     pub(crate) fn notify(
         self: &Arc<Self>,
         plugin: &str,
@@ -1450,10 +1424,7 @@ impl SessionController {
             .lock()
             .expect("Session lifecycle mutex poisoned")
             .retire();
-        // Idle restart retains every independent configuration guard here. Seal
-        // those owners permanently before the guards drop; retained SDK snapshots
-        // and direct child/MCP handles must not reopen admission during cleanup.
-        // Lifecycle is released before acquiring the outer subagents mutex.
+        // Seal admission permanently so retained handles cannot reopen it during cleanup.
         self.tool_runtime.close_admission();
         self.mcp.close_admission();
         self.subagents().close_admission();
@@ -1540,14 +1511,12 @@ impl SessionController {
             }
         }
         self.finish_local_protection(None).await?;
-        // Another process may execute this conversation only now that this
-        // one, its children and its tools have settled.
+        // Release the lease only after this process, its children and its tools have settled.
         self.lease
             .lock()
             .expect("session lease mutex poisoned")
             .take();
-        // Failed interruption recovery is owned by the controller too. Its
-        // claims were classified and settled above before resources closed.
+        // The controller owns failed interruption recovery; its claims were settled before resources closed.
         self.lifecycle
             .lock()
             .expect("session lifecycle mutex poisoned")
@@ -1570,9 +1539,7 @@ fn run_failure_outcome(
     message: String,
     diagnostic: mimir_types::FailureDiagnostic,
 ) -> Result<PromptOutcome, PromptError> {
-    // Early native admission can emit Cancelled rather than a completed output.
-    // Classify that typed outcome, never private error text: requesting Stop must
-    // not erase concurrent provider, persistence or terminal-cleanup failures.
+    // Classify by typed outcome: a requested Stop must not hide concurrent provider or persistence failures.
     if cancel_requested && diagnostic == mimir_types::FailureDiagnostic::Cancelled {
         Ok(PromptOutcome::new(StopReason::Cancelled))
     } else {

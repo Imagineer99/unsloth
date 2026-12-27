@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Shared provider HTTP client and error helpers.
-
 use mimir_types::{
     ProviderFailure, StreamEvent, classify_provider_http_failure, classify_provider_stream_failure,
     retry_after_from_headers,
@@ -12,9 +10,7 @@ use tokio::sync::mpsc;
 
 use crate::STREAM_IDLE_TIMEOUT;
 
-/// Builds the client for a provider base URL. A server on this machine is
-/// reached directly: an ambient `HTTP_PROXY` cannot forward to the user's
-/// loopback, and leaving `NO_PROXY` unset is the common case.
+/// Loopback servers are reached directly: an ambient `HTTP_PROXY` cannot forward to the user's loopback.
 pub(crate) fn client_for(base_url: &str) -> reqwest::Client {
     if is_loopback_url(base_url) {
         let mut builder = reqwest::Client::builder().no_proxy();
@@ -41,7 +37,6 @@ pub(crate) fn is_loopback_url(base_url: &str) -> bool {
     }
 }
 
-/// Executes a streaming request within the shared provider header deadline.
 pub(crate) async fn execute_stream_request(
     client: &reqwest::Client,
     request: reqwest::Request,
@@ -82,12 +77,10 @@ pub(crate) async fn execute_stream_request_with_timeout(
     }
 }
 
-/// Sends a classified provider stream error.
 pub(crate) async fn send_stream_error(tx: &mpsc::Sender<StreamEvent>, failure: ProviderFailure) {
     let _ = tx.send(StreamEvent::Error { failure }).await;
 }
 
-/// Sends a retryable network error.
 pub(crate) async fn send_network_error(
     tx: &mpsc::Sender<StreamEvent>,
     error: impl std::fmt::Display,
@@ -95,7 +88,6 @@ pub(crate) async fn send_network_error(
     send_stream_error(tx, ProviderFailure::retryable(error.to_string(), None)).await;
 }
 
-/// Converts a non-success HTTP response into a stream error.
 pub(crate) async fn send_http_error(
     tx: &mpsc::Sender<StreamEvent>,
     response: reqwest::Response,
@@ -122,7 +114,6 @@ async fn send_http_error_with_timeout(
     send_stream_error(tx, classify(status, &body, retry_after)).await;
 }
 
-/// Classifies normal provider HTTP errors.
 pub(crate) fn provider_response_failure(
     status: u16,
     body: &str,
@@ -131,7 +122,6 @@ pub(crate) fn provider_response_failure(
     classify_provider_http_failure(status, body, retry_after)
 }
 
-/// Classifies provider-supplied stream error events.
 pub(crate) fn stream_failure(message: impl Into<String>, retryable_hint: bool) -> ProviderFailure {
     classify_provider_stream_failure(message, retryable_hint, None)
 }

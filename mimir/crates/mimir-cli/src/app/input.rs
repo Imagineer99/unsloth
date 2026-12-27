@@ -57,8 +57,7 @@ impl App {
             if self.copy_active_selection() {
                 return Ok(());
             }
-            // Other keys sync this in route_tui_input; without it an answered
-            // question keeps Ctrl+C on the question surface, which cannot quit.
+            // Without this sync an answered question keeps Ctrl+C on the question surface, which cannot quit.
             self.sync_tui_input();
             let target = self.tui_broker().host_focus();
             let input_surface = self.state.view.native_input_surface(
@@ -512,7 +511,6 @@ impl App {
         ))
     }
 
-    /// Scroll the plan view when it is open, otherwise the transcript.
     fn scroll_active_view(&mut self, direction: Direction, rows: u16) {
         match (self.state.plan.is_view_open(), direction) {
             (true, Direction::Up) => self.state.plan.scroll_up(rows),
@@ -626,19 +624,14 @@ impl App {
 
 #[derive(Debug, PartialEq, Eq)]
 enum LinkGesture {
-    /// Not a link gesture: route the event as usual.
     None,
-    /// A press on a link inside a plugin surface, kept from the surface so the
-    /// link does not also fire its row's callback.
+    /// A press on a link inside a plugin surface, kept from the surface so its row's callback does not also fire.
     Pressed,
     OpenNow(String),
-    /// A release that also ends the selection its press began.
     OpenOnRelease(String),
 }
 
-/// Ctrl or Super opens at once; a plain press opens
-/// on release in the same cell, and a drag or wheel turns it into selection.
-/// Only web and mail links open; others stay plain text to the pointer.
+/// Only web and mail links open; a drag or wheel turns a plain press into selection.
 fn link_gesture(view: &mut crate::state::ViewState, event: MouseEvent) -> LinkGesture {
     let (column, row) = (event.column, event.row);
     let link = || {

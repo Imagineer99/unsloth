@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! State host interface.
-
 use super::{GuestStore, Resource, StateError, bindings};
 use crate::StateMutation;
 use bindings::mimir::state::plugin_state as wit;

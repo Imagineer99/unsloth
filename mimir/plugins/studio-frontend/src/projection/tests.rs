@@ -208,7 +208,6 @@ fn oversized_goal_display_fits_frames_without_changing_native_admission_or_compl
         assert!(crate::protocol::encode(&frame).is_ok());
     }
     assert!(crate::protocol::encode(&json!({"id":42,"result":shown})).is_ok());
-    // Display truncation never writes back to the host-owned record.
     assert_eq!(
         native
             .goal

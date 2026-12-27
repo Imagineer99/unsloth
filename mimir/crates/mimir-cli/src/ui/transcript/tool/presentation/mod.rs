@@ -39,13 +39,12 @@ impl ToolHeading {
 }
 
 pub(super) enum ToolHeadingSummary {
-    /// `title: summary`, the owner's description of the call or its failure.
+    /// `title: summary`
     Colon(String),
-    /// `title · note`, a host-authored qualifier such as the members of a row group.
+    /// `title · note`
     Dot(String),
 }
 
-/// `label · item, item`, naming as many items as fit before "N more".
 pub(super) fn row_group_heading(label: &str, items: &[&str], width: u16) -> ToolHeading {
     let label = single_line(label);
     let items = items

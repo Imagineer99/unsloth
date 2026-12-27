@@ -97,10 +97,6 @@ impl PluginStateService {
         }
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for an invalid namespace/key, an unavailable scope, or a storage failure.
     pub fn get(
         &self,
         plugin_id: &str,
@@ -117,10 +113,6 @@ impl PluginStateService {
         })
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for invalid input, a revision conflict, or unavailable storage.
     pub fn put(
         &self,
         plugin_id: &str,
@@ -144,10 +136,6 @@ impl PluginStateService {
         Ok(revision)
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for invalid input, a revision conflict, or unavailable storage.
     pub fn delete(
         &self,
         plugin_id: &str,
@@ -166,10 +154,7 @@ impl PluginStateService {
         Ok(())
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if any mutation is invalid, conflicts with a revision, or cannot be persisted. The batch is atomic.
+    /// The batch is atomic.
     pub fn batch(
         &self,
         plugin_id: &str,
@@ -230,12 +215,7 @@ impl PluginStateService {
         })
     }
 
-    /// Snapshots the entries under `prefix`; later writes never change what
-    /// the cursor returns.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for an invalid namespace/prefix or unavailable storage.
+    /// Later writes never change what the cursor returns.
     pub fn cursor(
         &self,
         plugin_id: &str,
@@ -262,11 +242,7 @@ impl PluginStateService {
         })
     }
 
-    /// Explicitly purges one plugin namespace. Package removal never calls this.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the namespace is invalid or its storage cannot be accessed.
+    /// Package removal never calls this.
     pub fn purge(&self, plugin_id: &str, scope: StateScope) -> Result<(), StateError> {
         if scope != StateScope::Memory {
             validate_plugin_id(plugin_id)?;
@@ -338,8 +314,7 @@ impl PluginStateService {
     }
 }
 
-/// A consistent snapshot of one prefix, taken when the scan starts: writes
-/// made after that, by this plugin or another, are not visible to it.
+/// Consistent snapshot of one prefix taken at scan start; later writes by any plugin are not visible.
 pub struct StateCursor {
     entries: std::vec::IntoIter<StateEntry>,
 }

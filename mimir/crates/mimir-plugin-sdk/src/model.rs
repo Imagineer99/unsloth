@@ -2,15 +2,11 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Small helpers over Model Runtime, not a separate inference lifecycle.
-//!
-//! Requests remain ordinary public contract values. Authors may adjust model
-//! options or consume the raw response themselves for incremental UI updates.
+//! Helpers over Model Runtime, not a separate inference lifecycle; authors may consume the raw response themselves.
 
 use crate::raw::{agent_types as types, model_runtime};
 
 impl model_runtime::InferError {
-    /// A person-readable explanation of this error.
     #[must_use]
     pub fn message(&self) -> String {
         match self {
@@ -22,14 +18,12 @@ impl model_runtime::InferError {
     }
 }
 
-/// Lets `?` carry an inference start error into a plugin's text error.
 impl From<model_runtime::InferError> for String {
     fn from(error: model_runtime::InferError) -> Self {
         error.message()
     }
 }
 
-/// Construct a plain user message without unrelated metadata.
 #[must_use]
 pub fn user_message(text: impl Into<String>) -> types::Message {
     types::Message::User(types::UserMessage {
@@ -38,8 +32,7 @@ pub fn user_message(text: impl Into<String>) -> types::Message {
     })
 }
 
-/// Construct an independent text request with no tools or inherited provider
-/// continuation. No session history is read or written by this helper.
+/// Builds a request with no tools or provider continuation; session history is neither read nor written.
 #[must_use]
 pub fn text_request(
     model: impl Into<String>,
@@ -77,20 +70,13 @@ pub fn text_request(
     }
 }
 
-/// Collected text and the original terminal/usage result. In particular,
-/// `End(MaxTokens)` is still distinguishable from a complete answer.
+/// Check `outcome`: `End(MaxTokens)` is distinguishable from a complete answer.
 pub struct TextResponse {
     pub text: String,
     pub outcome: model_runtime::Outcome,
 }
 
-/// Collect bounded text, draining both the stream and completion future.
-///
-/// On a stream failure or size limit, cancel inference and drain before returning
-/// the error. Dropping this helper drops its owned inference as usual.
-///
-/// # Errors
-/// Returns stream, cancellation, deadline, terminal, or byte-limit failures.
+/// On a stream failure or size limit, cancels inference and drains before returning the error.
 pub async fn collect_text(
     mut response: model_runtime::Response,
     max_bytes: usize,

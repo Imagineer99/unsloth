@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Compact active-subagent widget rendered above the prompt.
-
 use mimir_types::SubagentRunPresentation;
 use ratatui::{
     buffer::CellWidth,
@@ -25,7 +23,6 @@ use super::{
 
 const MAX_WIDGET_HEIGHT: u16 = 8;
 const MIN_TERMINAL_HEIGHT: u16 = 12;
-// Preserve room for transcript, composer panel, help, and optional task status.
 const RESERVED_NON_WIDGET_HEIGHT: u16 = 9;
 const MIN_AGENT_LABEL_WIDTH: usize = 6;
 const COMFORTABLE_AGENT_LABEL_WIDTH: usize = 32;
@@ -216,8 +213,7 @@ pub(crate) fn tick_snapshots(
     use crate::subagents::runs::SubagentRunScope;
 
     let widget_terminal = terminal.filter(|terminal| widget_surface_available(app, *terminal));
-    // Inline foreground tools need one terminal snapshot even when the widget is hidden or
-    // scoped to background runs; otherwise parallel siblings leave a stale running row.
+    // Inline tools need a snapshot even when the widget is hidden, or parallel siblings keep a stale running row.
     let snapshot_retention = std::time::Duration::from_secs(2);
     let result = app
         .subagents()

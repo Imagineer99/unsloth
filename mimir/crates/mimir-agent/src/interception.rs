@@ -2,10 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Point-specific mutable Agent Interception.
-//!
-//! Each interception point owns its exact authority. Registrations are ordered,
-//! owner-attributed, generation-pinned, and quiescently retired.
+//! Interception listeners are ordered, owner-attributed, generation-pinned, and drained when retired.
 
 mod guest_registration;
 
@@ -32,7 +29,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::FinishedTool;
 
-/// Stable attribution for one native or guest interception contribution.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct InterceptionOwner(String);
 
@@ -53,7 +49,7 @@ impl InterceptionOwner {
     }
 }
 
-/// Session-stable ordering identity for one guest callback at a typed point.
+/// Ordering identity of one guest callback, stable for the session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuestInterceptionIdentity {
     plugin_id: String,
@@ -74,17 +70,14 @@ impl GuestInterceptionIdentity {
     }
 }
 
-/// Initial placement of a listener in a point's stable order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum InterceptionPlacement {
-    /// Append after all existing listeners.
     #[default]
     Normal,
     /// Insert before every existing listener. Later prepends run first.
     Prepend,
 }
 
-/// One attributed mutable-listener failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InterceptionFailure {
     pub point: &'static str,
@@ -108,10 +101,7 @@ impl fmt::Display for InterceptionFailure {
 
 impl std::error::Error for InterceptionFailure {}
 
-/// Error propagated through the tool-execution around chain.
-///
-/// Listener-created errors are attributed at the listener that returned them;
-/// downstream failures retain the owner and generation that originally failed.
+/// Downstream failures keep the owner and generation that originally failed.
 #[derive(Debug)]
 pub enum ToolExecutionError {
     Listener(String),
@@ -144,7 +134,6 @@ impl From<InterceptionFailure> for ToolExecutionError {
 type CallbackFuture<T> = Pin<Box<dyn Future<Output = Result<T, String>> + Send + 'static>>;
 type WaterfallCallback<T> = Arc<dyn Fn(T) -> CallbackFuture<T> + Send + Sync>;
 
-/// Point-specific immutable candidate for the proposed user-visible turn input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnInput {
     visible_text: String,
@@ -170,7 +159,6 @@ impl TurnInput {
     }
 }
 
-/// Turn-input waterfall decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TurnInputOutcome {
     Continue(TurnInput),
@@ -179,7 +167,6 @@ pub enum TurnInputOutcome {
 
 type TurnInputCallback = Arc<dyn Fn(TurnInput) -> CallbackFuture<TurnInputOutcome> + Send + Sync>;
 
-/// Model-request waterfall decision.
 #[derive(Debug, Clone)]
 #[expect(
     clippy::large_enum_variant,
@@ -193,7 +180,6 @@ pub enum ModelRequestOutcome {
 type ModelRequestCallback =
     Arc<dyn Fn(CompletionRequest) -> CallbackFuture<ModelRequestOutcome> + Send + Sync>;
 
-/// Error propagated through the model-response-stream around chain.
 #[derive(Debug)]
 pub enum ModelStreamError {
     Listener(String),
@@ -382,16 +368,12 @@ impl<I, O, E> Drop for ContinuationCall<I, O, E> {
     }
 }
 
-/// Explicit one-shot authority over the next model stream middleware or source.
+/// One-shot authority over the next model stream middleware or source.
 pub struct ModelResponseStreamNext {
     state: Arc<ModelStreamNextState>,
 }
 
 impl ModelResponseStreamNext {
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if an interceptor fails, violates its continuation contract, or is cancelled before completing.
     pub async fn run(&self) -> Result<CompletionStream, ModelStreamError> {
         let call = self.state.begin().map_err(|error| {
             ModelStreamError::Listener(
@@ -416,7 +398,6 @@ impl ModelResponseStreamNext {
     }
 }
 
-/// One generation-pinned model stream callback invocation.
 pub struct ModelResponseStreamInvocation {
     next: ModelResponseStreamNext,
     owner: InterceptionOwner,
@@ -445,8 +426,7 @@ type ModelStreamFuture =
 type ModelStreamCallback =
     Arc<dyn Fn(ModelResponseStreamInvocation) -> ModelStreamFuture + Send + Sync>;
 
-/// Immutable candidate at tool pre-execution. Call identity and lifecycle
-/// metadata are host-owned; listeners may replace only input and context.
+/// Call identity and lifecycle metadata are host-owned; listeners may replace only input and context.
 #[derive(Debug, Clone)]
 pub struct ToolPreExecution {
     execution_context: mimir_tools::ToolContext,
@@ -457,7 +437,7 @@ pub struct ToolPreExecution {
     message_count: usize,
 }
 
-/// Attributed tool pre-execution failure paired with the last accepted waterfall value.
+/// Pairs the failure with the last accepted waterfall value.
 #[derive(Debug)]
 pub struct ToolPreExecutionFailure {
     pub failure: InterceptionFailure,
@@ -500,10 +480,6 @@ impl ToolPreExecution {
     }
 
     #[must_use]
-    ///
-    /// # Panics
-    ///
-    /// Panics only if constructed without the host-admitted tool identity.
     pub fn tool_call_id(&self) -> &str {
         self.execution_context
             .tool_call_id
@@ -527,7 +503,6 @@ impl ToolPreExecution {
     }
 }
 
-/// Serial tool pre-execution authority.
 #[derive(Debug, Clone)]
 pub enum ToolPreExecutionOutcome {
     Continue(ToolPreExecution),
@@ -538,7 +513,6 @@ pub enum ToolPreExecutionOutcome {
 type ToolPreCallback =
     Arc<dyn Fn(ToolPreExecution) -> CallbackFuture<ToolPreExecutionOutcome> + Send + Sync>;
 
-/// Immutable value passed through the tool-execution around chain.
 #[derive(Clone)]
 pub struct ToolExecution {
     execution_context: mimir_tools::ToolContext,
@@ -565,10 +539,6 @@ impl ToolExecution {
     }
 
     #[must_use]
-    ///
-    /// # Panics
-    ///
-    /// Panics only if constructed without the host-admitted tool identity.
     pub fn tool_call_id(&self) -> &str {
         self.execution_context
             .tool_call_id
@@ -593,7 +563,6 @@ impl ToolExecution {
     }
 }
 
-/// Explicit one-shot downstream authority for one tool-execution around listener.
 type ToolExecutionNextState = ContinuationState<ToolExecution, ToolResult, ToolExecutionError>;
 
 pub struct ToolExecutionNext {
@@ -601,12 +570,7 @@ pub struct ToolExecutionNext {
 }
 
 impl ToolExecutionNext {
-    /// Invokes the next listener or canonical tool exactly once while this
-    /// listener callback remains active.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if an interceptor fails, violates its continuation contract, or is cancelled before completing.
+    /// Runs the next listener or canonical tool at most once, only while this listener callback is active.
     pub async fn run(&self, execution: ToolExecution) -> Result<ToolResult, ToolExecutionError> {
         let call = self.state.begin().map_err(|error| {
             ToolExecutionError::Listener(
@@ -637,8 +601,7 @@ type ToolExecutionGuard = Arc<dyn Fn(&ToolExecution) -> Option<ToolResult> + Sen
 type ToolExecutionCallback =
     Arc<dyn Fn(ToolExecution, ToolExecutionNext) -> ToolExecutionFuture + Send + Sync>;
 
-/// Immutable value passed through the tool post-execution waterfall. Call
-/// identity and lifecycle metadata remain host-owned.
+/// Call identity and lifecycle metadata remain host-owned.
 #[derive(Debug, Clone)]
 pub struct ToolPostExecution {
     execution_context: mimir_tools::ToolContext,
@@ -677,10 +640,6 @@ impl ToolPostExecution {
     }
 
     #[must_use]
-    ///
-    /// # Panics
-    ///
-    /// Panics only if constructed without the host-admitted tool identity.
     pub fn tool_call_id(&self) -> &str {
         self.execution_context
             .tool_call_id
@@ -709,7 +668,7 @@ impl ToolPostExecution {
     }
 }
 
-/// Attributed tool post-execution failure paired with the last accepted waterfall value.
+/// Pairs the failure with the last accepted waterfall value.
 #[derive(Debug)]
 pub struct ToolPostExecutionFailure {
     pub failure: InterceptionFailure,
@@ -730,7 +689,6 @@ impl std::error::Error for ToolPostExecutionFailure {
 
 type ToolPostCallback = WaterfallCallback<ToolPostExecution>;
 
-/// Immutable proposed turn-stopping boundary.
 #[derive(Debug, Clone)]
 pub struct TurnStopping {
     pub turn: u32,
@@ -740,7 +698,7 @@ pub struct TurnStopping {
     pub tool_calls: Vec<FinishedTool>,
 }
 
-/// Serial turn-stopping authority. Steering is additive and implies continue.
+/// Steering is additive and implies continue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TurnStoppingOutcome {
     Continue,
@@ -754,7 +712,6 @@ type TurnStoppingCallback =
 type ShellLaunchCallback =
     Arc<dyn Fn(ShellLaunch) -> CallbackFuture<Option<ShellLauncher>> + Send + Sync>;
 
-/// Effective stopping decision after serial interception.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnStoppingDecision {
     pub stop: bool,
@@ -964,7 +921,6 @@ impl Point {
 
 type RetireInterception = Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send>;
 
-/// Exact registration identity retained for exclusion and quiescent recovery.
 pub struct InterceptionRegistration {
     retire: Option<RetireInterception>,
 }
@@ -1218,17 +1174,7 @@ impl AgentInterception {
         )
     }
 
-    /// Asks every shell-launch listener in order. A refusal stops the launch.
-    /// Launchers do not nest, so a second launcher refuses it too.
-    ///
-    /// # Errors
-    ///
-    /// Returns the refusing listener's failure, or a failure attributed to the
-    /// second listener that returned a launcher.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an interception registry mutex is poisoned.
+    /// A refusal stops the launch. Launchers do not nest, so a second launcher refuses it too.
     pub async fn shell_launch(
         &self,
         launch: ShellLaunch,
@@ -1256,14 +1202,6 @@ impl AgentInterception {
         Ok(chosen)
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if an interceptor fails, violates its continuation contract, or is cancelled before completing.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an interception registry mutex is poisoned.
     pub async fn turn_input(&self, mut input: TurnInput) -> Result<TurnInput, InterceptionFailure> {
         let entries = self
             .core
@@ -1282,14 +1220,6 @@ impl AgentInterception {
         Ok(input)
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if an interceptor fails, violates its continuation contract, or is cancelled before completing.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an interception registry mutex is poisoned.
     pub async fn model_request(
         &self,
         mut request: CompletionRequest,
@@ -1312,14 +1242,6 @@ impl AgentInterception {
     }
 
     /// Applies a generation-pinned around chain to one live provider stream.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if an interceptor fails, violates its continuation contract, or is cancelled before completing.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an interception registry mutex is poisoned.
     pub async fn model_response_stream(
         &self,
         source: CompletionStream,
@@ -1351,10 +1273,6 @@ impl AgentInterception {
         Ok(pin_model_stream(effective, entries, lifetime))
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if an interceptor fails, violates its continuation contract, or is cancelled before completing.
     #[expect(
         clippy::result_large_err,
         reason = "failure retains the effective intercepted request for deterministic recovery"
@@ -1405,10 +1323,6 @@ impl AgentInterception {
         Ok(ToolPreExecutionOutcome::Continue(input))
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if an interceptor fails, violates its continuation contract, or is cancelled before completing.
     pub async fn tool_execution<F, Fut>(
         &self,
         input: ToolExecution,
@@ -1448,10 +1362,6 @@ impl AgentInterception {
         invoke_tool_chain(entries, 0, input, terminal, cancel, accepted, guard).await
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if an interceptor fails, violates its continuation contract, or is cancelled before completing.
     #[expect(
         clippy::result_large_err,
         reason = "failure retains the effective intercepted result for deterministic recovery"
@@ -1489,14 +1399,6 @@ impl AgentInterception {
         Ok(input)
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if an interceptor fails, violates its continuation contract, or is cancelled before completing.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an interception registry mutex is poisoned.
     pub async fn turn_stopping(
         &self,
         input: TurnStopping,

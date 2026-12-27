@@ -2,12 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Live-recorded coding work with the real file, search, edit and shell tools:
-//! the model finds and fixes a bug in a small Python package until its test
-//! suite passes. Each run spans several dependent requests, so the recorded
-//! provider usage also shows how much of each request was served from the
-//! prompt cache.
-
 use std::{path::Path, process::Command, sync::Arc};
 
 use mimir_agent::{Agent, AgentOutput, RunInput};
@@ -122,8 +116,6 @@ async fn exercise(
     agent.run(RunInput::new(PROMPT)).await
 }
 
-/// The fix, then the session is closed, reopened from disk and continued
-/// with follow-up work. Returns the follow-up run and the stored messages.
 async fn exercise_resume(
     endpoint: &str,
     record: bool,
@@ -150,8 +142,7 @@ async fn exercise_resume(
     Ok((followed, store.load(SESSION).await?))
 }
 
-/// The project at a fixed path per scenario and model: the model's commands
-/// name it, so it must be the same on replay, and tests run in parallel.
+/// The model's commands name this path, so it must be the same on replay.
 fn project(prefix: &str, model: ScenarioModel) -> std::path::PathBuf {
     let root = Path::new("/tmp").join(format!("{prefix}-{}", model.fixture_dir));
     let _ = std::fs::remove_dir_all(&root);
@@ -215,8 +206,6 @@ async fn scenario(model: ScenarioModel, name: &str) {
         "the suite runs after the last edit"
     );
     assert!(output.turns >= 4, "a multi-request run: {}", output.turns);
-    // Every request after the first extends the previous one, so a provider
-    // that caches prompts serves part of the run from its cache.
     assert!(output.usage.input_tokens > 0 && output.usage.output_tokens > 0);
     if model.provider == LUNA.provider {
         assert!(output.usage.cache_read_tokens > 0, "{:?}", output.usage);
@@ -240,9 +229,6 @@ async fn deepseek_fixes_a_failing_suite() {
     scenario(DEEPSEEK, "real-fix").await;
 }
 
-/// The fixed session is closed and reopened from disk, and the follow-up
-/// resends its whole history on a new connection: the same prompt cache key
-/// finds the earlier prefix, so the reopened session starts warm.
 #[tokio::test]
 #[ignore = "needs a gpt-6-luna re-recording after the harness prompt change"]
 async fn luna_resumes_the_fix_from_the_prompt_cache() {

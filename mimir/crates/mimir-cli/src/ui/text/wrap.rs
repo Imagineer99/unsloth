@@ -40,7 +40,6 @@ impl WrapOptions {
         }
     }
 
-    /// Uses first-fit wrapping without inserted hyphens instead of balancing rows.
     pub fn greedy(mut self) -> Self {
         self.greedy = true;
         self

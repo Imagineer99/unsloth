@@ -11,9 +11,6 @@ use crate::context::ToolContext;
 use crate::result::ToolResult;
 use crate::tool_presentation::{ToolDisplayKind, ToolPresentation};
 
-// ─── Model-facing tool contracts ────────────────────────────────────────────
-
-/// Model-facing contract for one exposed tool.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolContract {
     pub name: String,
@@ -25,7 +22,6 @@ pub struct ToolContract {
 }
 
 impl ToolContract {
-    /// Converts this contract to the provider request shape.
     #[must_use]
     pub fn to_definition(&self) -> ToolDefinition {
         ToolDefinition {
@@ -70,9 +66,6 @@ impl ToolContract {
     }
 }
 
-/// Builds a compact model-facing contract for `tool`.
-///
-/// Compact contracts render only their concise description and normalized JSON Schema.
 #[must_use]
 pub fn compact_contract<T: Tool + ?Sized>(tool: &T, summary: impl Into<String>) -> ToolContract {
     ToolContract {
@@ -162,68 +155,50 @@ fn schema_type_includes_object(schema_type: Option<&Value>) -> bool {
     }
 }
 
-// ─── Tool trait ──────────────────────────────────────────────────────────────
-
 #[async_trait]
 pub trait Tool: Send + Sync + std::any::Any {
-    /// Tool name (used by the model to invoke it).
     fn name(&self) -> &str;
 
-    /// Resolved start semantics, authored by this exact tool generation.
     fn presentation(&self, _input: &Value) -> ToolPresentation {
         ToolPresentation::new(ToolDisplayKind::Generic, self.name().replace('_', " "))
     }
 
-    /// JSON Schema for the tool's input parameters.
     fn input_schema(&self) -> Value;
 
-    /// Permission level required for this tool.
     fn permission_level(&self) -> PermissionLevel {
         PermissionLevel::None
     }
 
-    /// Returns whether this tool can be used in the current environment.
     fn is_available(&self) -> bool {
         true
     }
 
-    /// Explains why an unavailable tool's provider is down, as opposed to the
-    /// tool being unsupported or hidden. Calls then fail as
-    /// [`ToolRetryPolicy::Unavailable`](crate::ToolRetryPolicy::Unavailable).
+    /// Why the provider is down, not that the tool is unsupported or hidden; calls then fail as `Unavailable`.
     fn outage(&self) -> Option<String> {
         None
     }
 
-    /// Whether this tool reads or writes files through the agent tree's file
-    /// access. Such calls in a parallel batch take it in call order (see
-    /// [`CallOrder`](crate::file_access::CallOrder)).
+    /// Whether it uses the agent tree's file access; such calls in a parallel batch take it in call order (`CallOrder`).
     fn orders_file_access(&self) -> bool {
         false
     }
 
-    /// Whether this tool starts only after the file calls before it in a
-    /// parallel batch finish, without making later calls wait for it. A
-    /// command batched after an edit then runs against the edited file.
+    /// Starts only after earlier file calls in a parallel batch finish; later calls do not wait for it.
     fn follows_earlier_file_access(&self) -> bool {
         false
     }
 
-    /// The one file this call writes, relative to `working_dir`. `None` for a
-    /// tool that writes no file or several, and for a file outside it.
+    /// The one file written, relative to `working_dir`; `None` if it writes none or several, or the file is outside.
     fn written_file(&self, _input: &Value, _working_dir: &std::path::Path) -> Option<String> {
         None
     }
 
-    /// Execute the tool with the given JSON input.
     async fn execute(&self, input: Value, ctx: &ToolContext) -> ToolResult;
 
-    /// Convert to a structured model-facing tool contract.
     fn contract(&self) -> ToolContract {
         compact_contract(self, self.name().replace('_', " "))
     }
 }
-
-// ─── Permission levels ───────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

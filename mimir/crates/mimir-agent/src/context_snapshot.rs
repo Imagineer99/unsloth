@@ -2,20 +2,15 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Read-only, caller-bounded context selection for independent inference.
-//!
-//! Selection runs on the already projected (and therefore compacted) active
-//! branch. It neither assembles the main agent contract nor changes its history.
+//! Selects from the already projected (compacted) active branch; never changes the main agent's history.
 
 use std::{collections::HashSet, io, ops::Range};
 
 use mimir_types::{ContentBlock, Message, MessageContent};
 
-/// Hard admission limits, not defaults imposed on plugin authors.
 pub const MAX_CONTEXT_MESSAGES: u32 = 4096;
 pub const MAX_CONTEXT_BYTES: u32 = 4 * 1024 * 1024;
 
-/// Select the newest complete messages subject to both explicit limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContextSelection {
     pub max_messages: u32,
@@ -26,22 +21,12 @@ pub struct ContextSelection {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SelectedContext {
     pub messages: Vec<Message>,
-    /// Complete messages excluded by the requested count or byte budget.
     pub omitted_messages: u64,
-    /// Orphaned results and unfinished or malformed tool exchanges.
     pub incomplete_messages: u64,
     pub bytes: u64,
 }
 
-/// Select a bounded suffix without cloning the entire conversation.
-///
-/// A tool-calling assistant and its results are indivisible. If the next older
-/// group does not fit, selection stops rather than skipping it to fill the
-/// budget with less recent content. Incomplete exchanges are never returned.
-/// Either zero limit requests no messages. Only selected messages are cloned.
-///
-/// # Errors
-/// Returns an error for limits above the host maximum or unencodable messages.
+/// Tool calls and their results are indivisible; selection stops at the first group that does not fit.
 pub fn select_context_messages(
     messages: &[Message],
     selection: ContextSelection,
@@ -128,8 +113,7 @@ fn complete_groups(messages: &[Message]) -> (Vec<Range<usize>>, usize) {
     (groups, incomplete)
 }
 
-/// Stop encoding as soon as the remaining budget is exceeded. A large image or
-/// tool result must not require allocating another unbounded serialized copy.
+/// Stops at the budget, so a large image or tool result never allocates an unbounded copy.
 fn encoded_size(message: &Message, limit: usize) -> Result<Option<usize>, String> {
     struct Counter {
         bytes: usize,

@@ -23,7 +23,6 @@ use super::{
     },
 };
 
-// Only these parts change presentation between preview and expanded transcript.
 fn parts_output_mode(parts: &[TurnPart], mode: ToolOutputMode) -> Option<ToolOutputMode> {
     parts
         .iter()
@@ -323,7 +322,6 @@ pub(super) fn render_live_parts_segments_with_cache(
     )
 }
 
-// Background notices retain chronological positions without owning foreground activity.
 fn foreground_part_index(parts: &[TurnPart]) -> Option<usize> {
     parts
         .iter()
@@ -366,7 +364,6 @@ fn render_part_segments(
     let foreground_index = foreground_part_index(parts);
     let mut active_thinking_segment = None;
     let mut rendered_part = false;
-    // Collapsed thinking time waiting for the next tool row.
     let mut folded_thought_ms = None;
     let mut index = 0usize;
     while let Some(part) = parts.get(index) {
@@ -543,9 +540,7 @@ enum ThoughtPlacement {
     Hidden,
 }
 
-/// Collapsed, finished thinking folds into the next visible tool row and hides
-/// with the quiet calls it alone precedes; before text or anything else it
-/// stays a compact row.
+/// Collapsed finished thinking joins the next visible tool row or hides with quiet calls; else keeps a row.
 fn thought_placement(
     parts: &[TurnPart],
     index: usize,
@@ -574,7 +569,6 @@ fn thought_row(duration_ms: u64, width: u16) -> RenderedSegment {
     thinking_lines("", false, false, duration_ms / 1_000, 0, width).into()
 }
 
-/// Right-aligns folded thinking time, `∴ 5s`, on the first rendered row when it fits.
 fn fold_thought(segments: &mut [RenderedSegment], folded_ms: &mut Option<u64>, width: u16) {
     let Some(segment) = segments
         .iter_mut()
@@ -639,8 +633,7 @@ fn thinking_lines(
     .display_lines(width)
 }
 
-/// One compact row per plugin delivering notices at this boundary; bodies stay
-/// model-only, and notices that did not wake the session are quiet.
+/// Bodies stay model-only; notices that did not wake the session are quiet.
 fn plugin_notice_lines(
     notices: &[crate::state::PluginNoticeRow],
     width: u16,
@@ -687,9 +680,7 @@ fn has_plan_block(content: &str) -> bool {
     content.contains(proposed_plan::OPEN_TAG)
 }
 
-/// Answer text still carrying a plan block (while it streams) renders like
-/// its committed form: prose, then the card. `stages` keeps the rows of stages
-/// already written, so each frame renders only the one still streaming.
+/// `stages` keeps rows of finished stages, so each frame renders only the one still streaming.
 fn plan_text_segments(
     content: &str,
     width: u16,
@@ -848,7 +839,6 @@ fn completion_group_at(
     (!notices.is_empty()).then_some((notices, next))
 }
 
-/// Rows joined by a blank line, as separate parts would be.
 fn separated(rows: Vec<RenderedSegment>) -> RenderedSegment {
     let mut segments = Vec::new();
     for row in rows.into_iter().filter(|row| !row.lines.is_empty()) {
@@ -860,7 +850,6 @@ fn separated(rows: Vec<RenderedSegment>) -> RenderedSegment {
     combine_segments(segments)
 }
 
-/// Adjacent visible calls from one model round that share a row group key.
 fn row_group_at(
     parts: &[TurnPart],
     start: usize,

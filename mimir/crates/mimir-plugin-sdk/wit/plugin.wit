@@ -12,8 +12,7 @@ world completion-callback {
     export mimir:tui/completion-handler@9.0.0;
 }
 
-/// Executable imports declare required host Services. Only activation is
-/// mandatory; plugins select their callback domains through the SDK.
+/// Only activation is mandatory; plugins select their callback domains through the SDK.
 world component {
     import mimir:plugin-core/plugin-runtime@3.0.0;
     import mimir:services/plugin-services@2.0.0;
@@ -53,7 +52,7 @@ world component-observer {
     export mimir:observations/session-observer@10.0.0;
 }
 
-/// The composed SDK authoring world. Selective exports still share one Activation.
+/// Selective exports still share one Activation.
 world component-full {
     include component;
     export mimir:frontend/frontend@1.0.0;

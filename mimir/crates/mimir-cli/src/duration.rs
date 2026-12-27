@@ -2,11 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Human-readable elapsed and remaining durations, shared across CLI surfaces.
-
 use std::{fmt::Write as _, time::Duration};
 
-/// Whole seconds, promoting through minutes, hours, days, and weeks.
 pub(crate) fn format_duration(duration: Duration) -> String {
     let mut remaining = duration.as_secs();
     let mut label = String::new();
@@ -32,7 +29,7 @@ pub(crate) fn format_duration(duration: Duration) -> String {
     label
 }
 
-/// Live timers retain tenths below one minute without rounding into the next unit.
+/// Truncates so 59.99s never shows as 60.0s.
 pub(crate) fn format_live_duration(duration: Duration) -> String {
     if duration.as_secs() < 60 {
         format!("{}.{}s", duration.as_secs(), duration.subsec_millis() / 100)
@@ -41,7 +38,6 @@ pub(crate) fn format_live_duration(duration: Duration) -> String {
     }
 }
 
-/// Shell timings retain milliseconds below one second.
 pub(crate) fn format_tool_duration(duration: Duration) -> String {
     if duration.as_secs() == 0 {
         format!("{}ms", duration.as_millis())

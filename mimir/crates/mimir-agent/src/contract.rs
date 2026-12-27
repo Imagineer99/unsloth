@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Agent contract rendering for model-facing prompts and tool definitions.
-
 use std::fmt::Write as _;
 
 use mimir_tools::ToolContract;
@@ -13,16 +11,12 @@ use sha2::{Digest, Sha256};
 
 use crate::turn_mode::prompts::{self as turn_mode_prompts, BuildPromptContext};
 
-/// Keeps the available-skill list scannable while still preserving intent.
 const SKILL_DESCRIPTION_PROMPT_LINE_CHARS: usize = 180;
 const SKILL_DESCRIPTION_PROMPT_LINES: usize = 2;
 
-/// How the model applies the retained `<runtime_context>` envelope
-/// (`runner/retained_context.rs`). Stated once in the stable prefix so each
-/// appended update carries only its changed sections.
+/// Explained once in the stable prefix so each appended update carries only its changed sections.
 const RUNTIME_CONTEXT_PROTOCOL: &str = "The host adds `<runtime_context>` updates at the end of a user message or tool result. They come from the host, not the user or the tool, and carry the active mode, guidance and facts as named `<section>`s. A section replaces its earlier value, removed=\"true\" expires its earlier guidance, unmentioned sections stay active, and reset=\"true\" discards every earlier section.";
 
-/// A named prompt block rendered into the contract.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ContractBlock {
     pub name: String,
@@ -30,7 +24,6 @@ pub struct ContractBlock {
 }
 
 impl ContractBlock {
-    /// Creates a non-empty named block.
     #[must_use]
     pub fn new(name: impl Into<String>, content: impl Into<String>) -> Self {
         Self {
@@ -43,8 +36,6 @@ impl ContractBlock {
 /// The section of guidance that holds for the next request only.
 pub(crate) const REQUEST_LOCAL_GUIDANCE: &str = "request_local_guidance";
 
-/// Runtime guidance for the next request, retained in the runtime section
-/// that matches its lifetime (see `section`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RequestGuidance {
     RepeatedToolErrors,
@@ -81,9 +72,7 @@ impl RequestGuidance {
         }
     }
 
-    /// The retained runtime section this guidance travels in. Guidance with
-    /// its own lifetime gets its own section: one-shot items come and go
-    /// without resending the run-long acceptance text or a file alert.
+    /// Guidance with its own lifetime gets its own section, so one-shot items do not resend the rest.
     fn section(&self) -> &'static str {
         match self {
             Self::AcceptancePacks { .. } => "acceptance_guidance",
@@ -98,7 +87,6 @@ impl RequestGuidance {
         }
     }
 
-    /// Renders the guidance text for its runtime section.
     #[must_use]
     pub fn render(&self) -> String {
         match self {
@@ -128,7 +116,6 @@ fn file_context_changed_guidance(paths: &[String]) -> String {
     text
 }
 
-/// Options for rendering the complete agent contract.
 #[derive(Debug, Clone)]
 pub struct AgentContractOptions {
     pub mode: SessionMode,
@@ -137,10 +124,8 @@ pub struct AgentContractOptions {
     pub working_directory: Option<String>,
     pub role_prompt: Option<String>,
     pub prompt_context: mimir_tools::prompt_context::PromptContextSnapshot,
-    /// Host facts, each its own retained runtime section.
     pub dynamic_context: Vec<ContractBlock>,
 
-    /// The goal contract while a goal runs.
     pub goal: Option<String>,
     pub request_guidance: Vec<RequestGuidance>,
 }
@@ -162,7 +147,6 @@ impl Default for AgentContractOptions {
     }
 }
 
-/// Rendered contract and provider tool definitions.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct AgentContract {
     pub stable_instructions: String,
@@ -185,14 +169,12 @@ impl AgentContract {
     }
 }
 
-/// Redacted request-shape fingerprints used for diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ContractRequestShape {
     pub stable_prompt_hash: String,
     pub tool_schema_hash: String,
 }
 
-/// Renders the exact model-facing contract.
 #[must_use]
 pub fn render_agent_contract(
     opts: &AgentContractOptions,
@@ -271,8 +253,7 @@ fn build_runtime_sections(
     blocks
 }
 
-/// The active mode travels as appended runtime context so switching modes
-/// never changes the stable instructions or tool definitions.
+/// Sent as runtime context so switching modes never changes the stable instructions or tool definitions.
 fn mode_block(mode: SessionMode, build_context: BuildPromptContext) -> String {
     match mode {
         SessionMode::Build => format!(
@@ -361,8 +342,6 @@ fn tool_use_block(tools: &[ToolContract]) -> String {
     text
 }
 
-/// Points file searches and reads made through shell at the file tools the
-/// agent has, whose rows are bounded and numbered.
 fn shell_file_tools_bullet(tools: &[ToolContract]) -> String {
     use mimir_tools::tool_names::{GLOB, GREP, READ_FILE};
 
@@ -493,9 +472,7 @@ fn runtime_sections(opts: &AgentContractOptions) -> Vec<ContractBlock> {
     for (section, texts) in guidance {
         push_runtime_section(&mut blocks, section, &texts.join("\n\n"));
     }
-    // Keep each source independent: changing one small runtime fact must not
-    // append the entire prompt registry again. Host facts use their own names,
-    // which prompts cite; plugin sections are namespaced apart from them.
+    // Keep each source separate: one changed fact must not append the entire prompt registry again.
     for block in &opts.dynamic_context {
         push_runtime_section(&mut blocks, &block.name, &block.content);
     }
@@ -555,8 +532,6 @@ mod tests {
 
     #[test]
     fn build_contract_stays_within_prompt_budget() {
-        // Equivalent-tool budgets bound both workflow and retained mode guidance.
-        // Mode changes must not expand the model-facing contract.
         for (update_status_available, subagents_available, workflow_budget, mode_budget) in [
             (false, false, 1220, 1900),
             (false, true, 1650, 2340),

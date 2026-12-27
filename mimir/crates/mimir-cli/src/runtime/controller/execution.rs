@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Native next-request commitment. Admission/queue payloads contain no model snapshot.
 #[cfg(test)]
 mod studio_tests;
 use super::SessionController;
@@ -12,9 +11,7 @@ use mimir_agent::SessionMode;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
-/// Holds selection serialization through host-local admission and native start.
-/// Request protection stays with the `RuntimeHost` until awaited native settlement;
-/// dropping this short boundary guard releases selection serialization only.
+/// Dropping this releases only selection serialization; `RuntimeHost` keeps request protection.
 pub(super) struct ExecutionBoundary<'a> {
     pub(super) configuration: SessionConfiguration,
     _admission: crate::runtime::activity::OperationGuard<'a>,
@@ -142,8 +139,7 @@ impl SessionController {
             .current_model()
             .map(|model| model.api_model.clone());
         let mut settings = configuration.settings.clone();
-        // Acquisition protects the resident model while its effective capabilities
-        // replace the inventory metadata used before it finished loading.
+        // Acquisition protects the loaded model while its effective capabilities replace pre-load inventory metadata.
         tokio::select! {
             biased;
             () = token.cancelled() => return Err(ConfigurationError::InvalidState(
@@ -184,8 +180,7 @@ impl SessionController {
         Ok(configuration)
     }
 
-    /// Summary operations retain ordinary provider behavior, but any transition
-    /// to/from local inference uses the same serialized boundary as coding turns.
+    /// Any switch to or from local inference uses the same serialized boundary as coding turns.
     pub(super) async fn prepare_summary_execution(
         &self,
         token: &CancellationToken,
@@ -222,7 +217,7 @@ impl SessionController {
         self.publish_update(super::SessionUpdate::State);
     }
 
-    /// Publishes and admits the exact local identity while the caller serializes selection.
+    /// The caller must serialize selection.
     async fn prepare_local_execution(
         &self,
         configuration: &SessionConfiguration,
@@ -308,8 +303,7 @@ impl SessionController {
             self.publish_update(super::SessionUpdate::State);
             return Err(ConfigurationError::InvalidState(error.message));
         }
-        // Retain the exact preparation snapshot until native start commits
-        // running_configuration, including cancellation before that start.
+        // Keep the preparation snapshot until native start commits `running_configuration`.
         drop(lifecycle);
         self.publish_update(super::SessionUpdate::State);
         Ok(())
@@ -321,7 +315,6 @@ impl SessionController {
             .is_some_and(|studio| studio.protection(&self.session_id).is_some())
     }
 
-    /// The request driver and explicit retry/shutdown await this same owner.
     /// Failure retains protection and prevents native successors from starting.
     pub(super) async fn finish_local_protection(
         &self,
@@ -410,15 +403,14 @@ impl SessionController {
         result
     }
 
-    /// Pure commands still observe native settings/capability reloads. This is
-    /// configuration synchronization, never local-model preparation or start.
+    /// Never prepares or starts a local model.
     pub(super) async fn refresh_command_configuration(
         &self,
         token: &CancellationToken,
     ) -> Result<(), ConfigurationError> {
         let _admission = self.host_operation.lock().await;
         if self.configuration().unavailable.is_some() {
-            // Inspection/commands remain available without recovering a model.
+            // Commands remain available without recovering a model.
             return Ok(());
         }
         let settings_changed = {
@@ -441,8 +433,7 @@ impl SessionController {
         Ok(())
     }
 
-    // Caller owns host_operation. Only prepare_execution exposes a boundary
-    // through native start; refreshing pure commands cannot commit running state.
+    // Caller must hold `host_operation`.
     async fn resolve_execution_configuration(
         &self,
         token: &CancellationToken,
@@ -466,8 +457,7 @@ impl SessionController {
             selected.selected.mode = mode;
         }
         if pending.is_some() || refresh || mode_changed {
-            // Persist accepted next-turn intent on the branch where it executes:
-            // navigation may have moved since busy configure wrote its source branch.
+            // Save the intent on the branch that executes it: navigation may have moved since a busy configure wrote it.
             if let Err(error) = self
                 .update_host(
                     &selected,

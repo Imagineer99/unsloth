@@ -7,9 +7,7 @@ package mimir:services@2.0.0;
 interface plugin-services {
     use mimir:json/types@1.0.0.{json-value};
 
-    /// Explicit work owned by this activation. Retain the resource to keep the
-    /// service running after the initiating callback returns. Dropping it stops
-    /// the service. Services created during activation start after publication.
+    /// Dropping it stops the service; those created during activation start after publication.
     resource service {
         wait: async func() -> result<_, string>;
         stop: async func() -> result<_, string>;

@@ -149,8 +149,7 @@ pub(super) fn apply_cached_provider_discovery(
     }
 }
 
-/// Built-in offline models only stand in until the provider lists its own, so a
-/// listing drops the ones it no longer offers.
+/// Built-in offline models only stand in until the provider lists its own.
 fn drop_unlisted_offline_models(
     provider: &mut ProviderSpec,
     offline: Option<&ProviderSpec>,
@@ -166,8 +165,6 @@ fn drop_unlisted_offline_models(
     provider.models.len() != before
 }
 
-/// Ranked listings set the model order, and the provider's top-ranked model replaces
-/// the offline default. Models the listing does not rank follow in their prior order.
 fn order_by_rank(
     provider: &mut ProviderSpec,
     offline: Option<&ProviderSpec>,

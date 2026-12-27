@@ -20,8 +20,6 @@ const REVIEW_MAX_TOKENS: u32 = 512;
 const REVIEW_MAX_EVIDENCE_CHARS: usize = 64_000;
 const REVIEW_MAX_MESSAGE_CHARS: usize = 12_000;
 
-/// Asks an independent model whether the checklist completes the goal,
-/// judged against the observed results in the transcript.
 pub(crate) async fn review(
     agent: &Agent,
     execution: &ExecutionController,
@@ -47,8 +45,7 @@ pub(crate) async fn review(
         cache_policy,
     );
     let reasoning = *agent.model.reasoning.lock();
-    // A reasoning model spends its output allowance on thinking before the
-    // verdict, so the short verdict cap applies only when it does not think.
+    // A reasoning model spends its output allowance on thinking, so the short cap applies only without it.
     let thinks = model_selection.model.capabilities.thinking
         && reasoning.effort != Some(mimir_provider::registry::ReasoningEffort::Off);
     let max_tokens = if thinks {
@@ -222,7 +219,6 @@ async fn wait_for_deadline(grant: Option<crate::execution::RunnerGrant>) {
     }
 }
 
-/// Criteria add one paragraph; a goal without them keeps the plain prompt.
 fn review_prompt(done_when: &[GoalCriterion]) -> std::borrow::Cow<'static, str> {
     if done_when.is_empty() {
         REVIEW_PROMPT.into()
@@ -412,8 +408,7 @@ fn parse_verdict(text: &str, done_when: &[GoalCriterion]) -> Result<GoalVerdict,
             ));
         }
     };
-    // A criterion counts as met only with observed evidence; a missing or
-    // malformed judgment leaves it unmet.
+    // A missing or malformed judgment leaves the criterion unmet.
     let judged = value.get("criteria").and_then(serde_json::Value::as_array);
     let done_when = done_when
         .iter()

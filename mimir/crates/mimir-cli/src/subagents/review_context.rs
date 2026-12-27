@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Launch-time Git evidence for review subagents.
-
 use std::fmt::Write as _;
 
 use std::path::Path;
@@ -27,7 +25,7 @@ pub(crate) async fn capture(cwd: &Path) -> Result<String, String> {
     use mimir_tools::tool_primitives::git;
 
     if !git::is_git_worktree(cwd) {
-        // Reviews of plain directories still work from the brief and files.
+        // Plain directories can still be reviewed.
         return Ok(format!(
             "## Launch-time Git snapshot\n\nNo Git repository at {}. Inspect the files and evidence named in the brief directly.\n",
             cwd.display()

@@ -18,11 +18,7 @@ use super::{
     history,
 };
 
-// Large enough to preserve useful abandoned branch detail without sending an
-// unbounded transcript to the summary model.
 const BRANCH_SUMMARY_INPUT_CHAR_BUDGET: usize = 80_000;
-// Branch summaries are navigational context, so they should stay compact even
-// when the active model allows very large responses.
 const BRANCH_SUMMARY_MAX_TOKENS: u32 = 4_096;
 
 #[expect(
@@ -272,8 +268,7 @@ async fn navigate_with_summary(
         custom_prompt: custom_instructions,
         usage: result.usage.clone(),
     };
-    // Persistence is a short rollback-protected commit. Once it starts, let it finish so a
-    // cancellation cannot report failure after durable state has moved.
+    // Once the commit starts, let it finish: cancellation must not report failure after durable state moved.
     let outcome = memory
         .move_active_leaf(session_id, target, Some(branch_summary))
         .await?;

@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Discovery and precedence for Mimir subagent profiles.
-
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -16,7 +14,6 @@ use crate::{session::SessionConfig, trust::ProjectResource};
 
 use super::definition::{DefinitionValidation, NativeProfile, builtins, parse_definition};
 
-/// Filesystem roots consulted during subagent discovery.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CatalogRoots {
     pub(crate) user_agents_dir: PathBuf,
@@ -36,7 +33,6 @@ impl CatalogRoots {
     }
 }
 
-/// A non-fatal problem encountered while loading an agent catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CatalogWarning {
     pub(crate) path: PathBuf,
@@ -49,7 +45,6 @@ impl std::fmt::Display for CatalogWarning {
     }
 }
 
-/// The validated subagent types available to one Mimir session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NativeProfileDiscovery {
     profiles: Vec<NativeProfile>,

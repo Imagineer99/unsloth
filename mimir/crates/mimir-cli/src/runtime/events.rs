@@ -18,7 +18,6 @@ use crate::{
 
 const MAX_PENDING_PLAN_OUTCOMES: usize = 64;
 
-/// Durable frontend-neutral handling for runtime events that require product storage.
 #[derive(Debug, Default)]
 #[expect(
     clippy::struct_field_names,
@@ -80,8 +79,7 @@ impl SessionEventPersistence {
             return Ok(None);
         }
 
-        // A proposal revises the plan still under review; after a decision it
-        // starts a new artifact.
+        // A decided plan is never revised.
         let document = match Self::plan_under_review(session, session_store).await? {
             Some(current) => plan_store.save_revision(&current, proposal.markdown)?,
             None => plan_store.save_proposed(&session.id, proposal.markdown)?,

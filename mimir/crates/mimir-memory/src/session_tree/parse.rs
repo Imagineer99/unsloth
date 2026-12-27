@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Parse tree-shaped JSONL session transcripts.
-
 use mimir_types::{MimirError, Result};
 
 use super::schema::{SessionEntry, SessionHeader};
@@ -65,8 +63,7 @@ pub(crate) fn parse_tree(content: &str) -> Result<SessionTranscript> {
     Ok(transcript)
 }
 
-/// A crash mid-append leaves the last line cut short and without its newline;
-/// the entries before it are whole. A complete line that fails is not a tear.
+/// Only meaningful for a last line without its newline: a crash mid-append cuts it short.
 pub(crate) fn is_torn(line: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(line).is_err()
 }

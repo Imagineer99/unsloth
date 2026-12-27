@@ -170,8 +170,7 @@ impl AppState {
     }
 
     pub(crate) fn start_tool(&mut self, update: ToolStartedUpdate) {
-        // Tools may run independently through a plugin's session capability.
-        // Their transcript activity does not own the parent stream lifecycle.
+        // Plugins may run tools independently, so tool activity does not own the parent stream lifecycle.
         if !self.transcript.start_tool(update) {
             return;
         }
@@ -226,8 +225,7 @@ impl AppState {
         }
     }
 
-    /// Records a warning for the footer notice and viewer, never the transcript.
-    /// Paths that repeat a diagnostic add it once; the oldest entries drop first.
+    /// Warnings never enter the transcript.
     pub(crate) fn add_warning(&mut self, warning: impl Into<String>) {
         let warning = warning.into();
         let warnings = &mut self.view.warnings;

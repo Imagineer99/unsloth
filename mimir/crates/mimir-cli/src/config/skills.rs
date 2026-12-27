@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Scoped skill selection policy; disk discovery remains an unfiltered inventory.
 use std::{io, path::Path};
 
 use mimir_tools::prompt_context::SkillPolicy;
@@ -27,7 +26,7 @@ pub(crate) struct SkillPolicyDocument {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SkillPolicyCatalog {
     pub policy: SkillPolicy,
-    /// Global followed by trusted workspace, including invalid entry diagnostics.
+    /// Global first, then trusted workspace.
     pub documents: Vec<SkillPolicyDocument>,
     pub warnings: Vec<String>,
 }
@@ -60,8 +59,7 @@ impl ConfigStore {
                     .push(format!("{}: {error}", path.display())),
             }
         }
-        // Restrictive combination: a false in either scope wins, including when
-        // casing differs. Workspace true never re-enables a global denial.
+        // A false in either scope wins: workspace true never re-enables a global denial.
         catalog.policy = SkillPolicy::from_disabled_names(
             catalog
                 .documents
@@ -94,8 +92,6 @@ impl SkillPolicyDocument {
         Ok(Self { document, entries })
     }
 
-    /// Set a source-local override. Unknown fields survive; ambiguous case
-    /// aliases and malformed entries are rejected.
     pub(crate) fn set_enabled(&self, name: &str, enabled: bool) -> io::Result<DocumentSnapshot> {
         validate_name(name).map_err(invalid)?;
         let mut aliases = self

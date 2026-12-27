@@ -2,9 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Text boundary helpers shared across runtime crates.
-
-/// Returns at most `max_chars` Unicode scalar values.
 #[must_use]
 pub fn take_chars(value: &str, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
@@ -24,7 +21,6 @@ pub fn truncate_end_with_marker(text: &str, max_chars: usize, marker: &str) -> S
     truncated
 }
 
-/// Truncates the middle of text and inserts `marker` when needed.
 #[must_use]
 pub fn truncate_middle_with_marker(text: &str, max_chars: usize, marker: &str) -> String {
     let char_count = text.chars().count();
@@ -52,7 +48,6 @@ pub fn truncate_middle_with_marker(text: &str, max_chars: usize, marker: &str) -
     format!("{head}{marker}{tail}")
 }
 
-/// Returns a prefix bounded by bytes without splitting a character.
 #[must_use]
 pub fn prefix_bytes_on_char_boundary(value: &str, max_bytes: usize) -> &str {
     let mut end = max_bytes.min(value.len());
@@ -62,7 +57,6 @@ pub fn prefix_bytes_on_char_boundary(value: &str, max_bytes: usize) -> &str {
     &value[..end]
 }
 
-/// Returns a suffix bounded by bytes without splitting a character.
 #[must_use]
 pub fn suffix_bytes_on_char_boundary(value: &str, max_bytes: usize) -> &str {
     let mut start = value.len().saturating_sub(max_bytes);

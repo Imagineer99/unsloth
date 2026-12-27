@@ -25,8 +25,7 @@ pub(super) struct EffectiveToolPreExecution {
     pub(super) context: Vec<String>,
 }
 
-/// Plan mode cannot tell a read-only command from one that changes files, so
-/// every model command waits for the person, as `approveChanges` does.
+/// Plan mode cannot tell which commands are read-only, so every model command waits for the person's approval.
 fn required_approval(
     request: &ToolRunRequest,
     effective: &ToolPreExecution,
@@ -110,7 +109,7 @@ pub(super) async fn run_tool_pre_execution(
     };
     match outcome {
         ToolPreExecutionOutcome::Continue(effective) => {
-            // Asked after every interceptor, so the person approves the input that runs.
+            // After interceptors, so the person approves what runs.
             if let Some((reason, can_ask)) = required_approval(request, &effective) {
                 if can_ask {
                     return request_tool_approval(request, effective, reason).await;

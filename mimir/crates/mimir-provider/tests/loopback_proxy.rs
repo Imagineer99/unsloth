@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
-//! Sets process-wide proxy variables, so it stays a one-test binary.
-
 use std::sync::Arc;
 
 use mimir_provider::ProviderCacheHintPolicy;
@@ -14,7 +12,6 @@ use tokio::net::TcpListener;
 
 #[tokio::test]
 async fn a_loopback_provider_is_reached_with_a_proxy_set_and_no_proxy_unset() {
-    // Nothing listens on the proxy port, so any request sent through it fails.
     let dead_proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let proxy = format!("http://{}", dead_proxy.local_addr().unwrap());
     drop(dead_proxy);

@@ -2,12 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! File text split into lines that round-trip exactly.
-
-/// Line terminator of one file line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LineEnding {
-    /// The final line of a file without a trailing newline.
     None,
     Lf,
     Crlf,
@@ -23,20 +19,15 @@ impl LineEnding {
     }
 }
 
-/// File text split into lines.
-///
-/// A trailing newline terminates the last line; it does not create an extra
-/// empty line. An empty file is one empty line so it can still be addressed.
+/// A trailing newline adds no line; an empty file is one empty line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SplitText {
     pub(crate) lines: Vec<String>,
     pub(crate) endings: Vec<LineEnding>,
     pub(crate) bom: bool,
-    /// Terminator used for lines the tool creates.
     pub(crate) newline: LineEnding,
 }
 
-/// Splits file text into lines, preserving each terminator and a BOM.
 pub(crate) fn split_file_text(text: &str) -> SplitText {
     let (bom, body) = text
         .strip_prefix('\u{feff}')

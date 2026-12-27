@@ -21,12 +21,7 @@ impl fmt::Debug for InstanceFactory {
 }
 
 impl InstanceFactory {
-    /// Assign exclusive byte streams to one runtime frontend activation.
     /// The grant is consumed once; replacement activations cannot replay input.
-    ///
-    /// # Errors
-    /// Returns an error if the plugin does not have runtime lifetime or export
-    /// the frontend interface.
     pub fn with_frontend_stdio(mut self, stdio: crate::FrontendStdio) -> Result<Self, String> {
         if self.package.lifetime != crate::PluginLifetime::Runtime {
             return Err("a frontend must have runtime lifetime".into());
@@ -48,15 +43,13 @@ impl InstanceFactory {
         self.memory_limit = limit;
         self
     }
-    /// Select how long each activation may take before it fails.
     #[must_use]
     pub fn with_activation_timeout(mut self, timeout: Duration) -> Self {
         self.activation_timeout = Some(timeout);
         self
     }
 
-    /// Receive the carrier failures and supervised restarts of this factory's
-    /// mounts, e.g. to tell the user a plugin is down or back.
+    /// Receives the carrier failures and supervised restarts of this factory's mounts.
     #[must_use]
     pub fn with_status_sink(mut self, sink: PluginStatusSink) -> Self {
         self.status_sink = Some(sink);
@@ -93,17 +86,10 @@ impl InstanceFactory {
             .collect()
     }
 
-    /// # Errors
-    ///
-    /// Returns an attributed diagnostic if typed export validation or guest preparation fails.
     pub fn instantiate(&self) -> Result<GuestComponent, CarrierDiagnostic> {
         self.instantiate_with_configuration("{}".to_string())
     }
 
-    ///
-    /// # Errors
-    ///
-    /// Returns an attributed diagnostic if typed export validation or guest preparation fails.
     pub fn instantiate_with_configuration(
         &self,
         configuration: String,
@@ -275,10 +261,6 @@ impl InstanceFactory {
 }
 
 impl PluginRuntime {
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the Wasmtime engine cannot be configured or initialized.
     pub fn new(cache_dir: Option<&Path>) -> Result<Self, String> {
         let mut config = Config::new();
         config
@@ -313,11 +295,6 @@ impl PluginRuntime {
         self.cache_warning.as_deref()
     }
 
-    /// Validates and compiles exactly the bytes selected by the package plan.
-    ///
-    /// # Errors
-    ///
-    /// Returns an attributed diagnostic if artifact reading, compilation, import validation, or typed linking fails.
     pub fn compile(&self, package: &Package) -> Result<InstanceFactory, CarrierDiagnostic> {
         let bytes = fs::read(&package.artifact).map_err(|error| {
             CarrierDiagnostic::new(
@@ -378,7 +355,7 @@ impl PluginRuntime {
         Ok(factory)
     }
 
-    /// Observe explicitly owned service work. Idle plugin activations do not count.
+    /// Counts explicitly owned service work; idle plugin activations do not count.
     pub fn service_activity(&self) -> tokio::sync::watch::Receiver<usize> {
         self.counters.services.subscribe()
     }
@@ -399,7 +376,6 @@ impl PluginRuntime {
         self.counters.delivered_observations.load(Ordering::SeqCst)
     }
 
-    /// Wasm linear memory of each plugin instantiated by this runtime.
     pub fn wasm_memory(&self) -> Vec<crate::GuestMemoryUsage> {
         self.counters.wasm_memory.usage()
     }

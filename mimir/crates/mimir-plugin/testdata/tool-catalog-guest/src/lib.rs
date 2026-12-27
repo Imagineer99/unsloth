@@ -289,8 +289,7 @@ impl exports::mimir::agent::tool_execution_handler::Guest for ToolCatalogGuest {
                     .invoke("HostPause".into(), object(vec![], vec![]))
                     .await?;
             }
-            // Optional membership is an ordinary tool failure, not a callback
-            // contract failure. This is the same handling used by the web guest.
+            // Optional membership is an ordinary tool failure.
             return Ok(snapshot
                 .invoke("SourceSave".into(), input.input)
                 .await

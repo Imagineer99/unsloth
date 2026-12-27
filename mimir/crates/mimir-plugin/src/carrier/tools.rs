@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Resource-owned live Tool Catalog publications.
-
 use super::{
     Arc, AtomicBool, GuestAgentInterceptorCallback, GuestInterceptor, GuestRecoveryLedger,
     GuestStore, Mutex, Resource, ServiceKey, agent_types,

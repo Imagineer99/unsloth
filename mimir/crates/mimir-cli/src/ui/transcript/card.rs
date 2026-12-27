@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! The tinted surface shared by plan and goal cards: an accent rail down the
-//! left and a band that fills the width. Narrow terminals get plain rows.
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
@@ -14,10 +12,8 @@ pub(super) const RAIL: &str = "▌";
 /// Rail plus padding before the content.
 const LEFT_COLUMNS: usize = 3;
 const RIGHT_COLUMNS: usize = 2;
-/// Narrower than this, the card drops its band and renders plain rows.
 const MIN_BAND_WIDTH: usize = 24;
 
-/// Columns available to card content at `width`.
 pub(super) const fn inner_width(width: usize) -> usize {
     if width >= MIN_BAND_WIDTH {
         width - LEFT_COLUMNS - RIGHT_COLUMNS
@@ -32,8 +28,7 @@ pub(super) fn band_bg() -> Color {
     theme::blend_color(theme::app_bg(), theme::accent_color(), 22)
 }
 
-/// A header row: the card's label, a styled title cut to fit, and a muted
-/// status flush right. The status drops first when the row is too narrow.
+/// The status drops first when the row is too narrow.
 pub(super) fn header(
     label: Span<'static>,
     title: Line<'static>,
@@ -57,7 +52,6 @@ pub(super) fn header(
     LinkedLine::from(Line::from(spans)).truncate(inner)
 }
 
-/// `line` cut to `width` columns, ending in an ellipsis when it was cut.
 fn fit(line: Line<'static>, width: usize) -> Line<'static> {
     if line.width() <= width {
         return line;
@@ -77,7 +71,6 @@ pub(super) fn muted(text: &str) -> LinkedLine {
     )))
 }
 
-/// Frames content rows with blank padding rows and paints them onto the band.
 pub(super) fn paint(content: Vec<LinkedLine>, width: usize) -> Vec<LinkedLine> {
     let rows = std::iter::once(LinkedLine::default())
         .chain(content)
@@ -89,8 +82,6 @@ pub(super) fn paint(content: Vec<LinkedLine>, width: usize) -> Vec<LinkedLine> {
     rows.map(|row| band_row(row, width, band)).collect()
 }
 
-/// Paints the row onto the band: accent rail, padding, content, and fill to
-/// the full width. Spans keep their own background when they set one.
 fn band_row(mut row: LinkedLine, width: usize, band: Color) -> LinkedLine {
     let base = Style::default().bg(band);
     let used = LEFT_COLUMNS + row.line.width();

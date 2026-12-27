@@ -2,8 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Human management uses the same owners as execution. Saving never mutates a
-//! pinned turn; Apply explicitly closes admission at the configuration boundary.
+//! Saving never mutates a pinned turn; Apply explicitly closes admission at the configuration boundary.
+
 #[cfg(test)]
 #[path = "extensions_tests.rs"]
 mod tests;
@@ -15,8 +15,7 @@ use crate::extensions::{
     edit::{self, ExtensionEdit},
 };
 
-/// The one configuration boundary: prompts, tool calls, direct MCP requests and
-/// subagent runs are all refused (never cancelled) until this is dropped.
+/// Prompts, tool calls, direct MCP requests and subagent runs are refused, never cancelled, until this drops.
 pub(crate) struct ExtensionApplication<'a> {
     controller: &'a SessionController,
     _tools: tokio::sync::OwnedRwLockWriteGuard<()>,
@@ -24,9 +23,7 @@ pub(crate) struct ExtensionApplication<'a> {
     _children: crate::subagents::runs::SubagentConfigurationGuard,
 }
 impl ExtensionApplication<'_> {
-    /// Commit this idle reservation to permanent root and independent admission
-    /// closure. All execution gates remain reserved here; awaited shutdown drains
-    /// resources afterward, outside the registry lock.
+    /// Awaited shutdown must drain resources afterward, outside the registry lock.
     pub(crate) fn seal(&self) {
         self.controller.seal_runtime_admission();
     }
@@ -85,8 +82,7 @@ impl SessionController {
     }
 
     pub(crate) fn begin_extension_application(&self) -> Result<ExtensionApplication<'_>, String> {
-        // Exact cancellation and root settlement take subagents before lifecycle.
-        // Retain that same order when reserving independent child admission.
+        // Lock subagents before lifecycle, as cancellation and root settlement do.
         #[cfg(test)]
         tests::before_subagents_lock();
         let subagents = self
@@ -128,7 +124,6 @@ impl SessionController {
         })
     }
 
-    /// No execution lease or configuration lock: this also works during a turn.
     pub(crate) async fn extension_inventory(&self) -> ExtensionInventory {
         use crate::{extensions::SkillSnapshot, runtime::PluginSelectionPlan};
         use mimir_plugin::{CatalogScan, PluginLifetime};

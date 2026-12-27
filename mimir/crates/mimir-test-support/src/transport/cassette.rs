@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Reviewable cassette data and deterministic recording sanitization.
-
 use std::{
     collections::{HashMap, HashSet},
     io::{Read, Write},
@@ -17,23 +15,18 @@ use super::{Result, TransportError};
 
 pub(crate) const CASSETTE_VERSION: u32 = 1;
 
-// Manifests use canonical fixture locations. Only these exact named rules are
-// relocated to env::temp_dir(), preserving their fixture families and identity
-// or replacement policies without normalizing unrelated directories or content.
+// Only these exact named rules are relocated to env::temp_dir().
 const SANDBOX_ROOT_PATTERN: &str =
     r"/tmp/mimir-(?:repository|recording|replay)(?:-[A-Za-z0-9._-]+)?";
 const WORKFLOW_TEMP_PATTERN: &str = r"/tmp/mimir-vcr-(?:plan|delegation)-[A-Za-z0-9]+";
 
-/// Matching and sanitization policy shared by recording and replay.
 #[derive(Clone, Debug)]
 pub struct TransportOptions {
-    /// Headers compared exactly after sanitization. Names are case-insensitive.
     pub relevant_headers: Vec<String>,
-    /// Headers whose presence is matched but whose secret value is never recorded.
+    /// Presence is matched; the secret value is never recorded.
     pub secret_headers: Vec<String>,
     /// Removed before forwarding upstream.
     pub lane_header: String,
-    /// Ordered, explicitly documented normalization rules.
     pub normalization_rules: Vec<NormalizationRule>,
 }
 
@@ -74,24 +67,15 @@ impl Default for TransportOptions {
     }
 }
 
-/// One textual normalization rule.
-///
-/// Rules created by [`NormalizationRule::new`] map each distinct match to a
-/// stable per-lane token. Rules created by [`NormalizationRule::replace`]
-/// replace every match with one explicit value and do not allocate identity
-/// counters.
+/// `new` maps each distinct match to a stable per-lane token; `replace` uses one fixed value.
 #[derive(Clone, Debug)]
 pub struct NormalizationRule {
-    /// Human-readable name persisted with the cassette.
     pub name: String,
-    /// Regex matching the complete volatile value.
     pub pattern: String,
-    /// Explicit replacement template, or `None` for bijective tokenization.
     pub replacement: Option<String>,
 }
 
 impl NormalizationRule {
-    /// Construct an explicitly named normalization rule.
     #[must_use]
     pub fn new(name: impl Into<String>, pattern: impl Into<String>) -> Self {
         Self {
@@ -101,7 +85,6 @@ impl NormalizationRule {
         }
     }
 
-    /// Construct a regex rule replacing every match with one explicit value.
     #[must_use]
     pub fn replace(
         name: impl Into<String>,
@@ -176,7 +159,7 @@ pub(crate) struct RecordedHeader {
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct RecordedBody {
-    /// Decoded and sanitized bytes. UTF-8 remains readable; only binary chunks use base64.
+    /// Decoded and sanitized; only binary chunks use base64.
     pub chunks: Vec<RecordedChunk>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_content_encoding: Option<String>,
@@ -221,13 +204,10 @@ pub(crate) enum WsMessage {
     Disconnect(WsDisconnect),
 }
 
-/// Terminal transport boundary observed without a WebSocket close frame.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum WsDisconnect {
-    /// The underlying transport reached EOF without a WebSocket close frame.
     Eof,
-    /// The peer reset or broke the transport without a closing handshake.
     Reset,
 }
 
@@ -288,10 +268,7 @@ impl Normalizer {
                         rule.pattern.strip_prefix("/tmp/").unwrap(),
                     );
                     if let Some(replacement) = &rule.replacement {
-                        // Streaming replies can echo capture paths split across
-                        // chunks. Keep the original workflow recognizer too, but
-                        // require and preserve a text boundary so /tmp inside an
-                        // unrelated absolute path is not treated as the root.
+                        // Require a text boundary so /tmp inside an unrelated absolute path is not treated as the root.
                         (
                             format!(r#"(^|[\s"'`=:(]|\\+n)(?:{}|{relocated})"#, rule.pattern),
                             Some(format!("${{1}}{replacement}")),
@@ -304,8 +281,7 @@ impl Normalizer {
                 };
                 Ok(CompiledRule {
                     name: rule.name.clone(),
-                    // Match and retain the real path, rather than rewriting it
-                    // to /tmp: restored tool arguments must access the sandbox.
+                    // Keep the real path, not /tmp: restored tool arguments must access the sandbox.
                     regex: Regex::new(&pattern).map_err(|error| {
                         TransportError::Configuration(format!(
                             "invalid normalization rule {:?}: {error}",
@@ -359,9 +335,6 @@ impl Normalizer {
             .map_err(|error| TransportError::UnsafeRecording(error.to_string()))
     }
 
-    /// Learns wire identity fields from a JSON request body so per-run routing
-    /// values (e.g. the ChatGPT `prompt_cache_key`) tokenize per lane exactly like
-    /// identity headers do.
     fn learn_request_identities(&mut self, lane: &str, text: &str) {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
             return;
@@ -410,9 +383,7 @@ impl Normalizer {
                 continue;
             }
             let values = &mut lane_values.by_value[rule_index];
-            // Restored, previously unseen IDs are lane-qualified so two replay
-            // conversations never emit the same identity. Canonicalize them back
-            // to the cassette token before applying the original regex.
+            // Restored unseen IDs are lane-qualified; map them back to the cassette token before the regex.
             for (value, token) in values.iter().filter(|(value, _)| value.starts_with('<')) {
                 text = text.replace(value, token);
             }
@@ -747,8 +718,7 @@ pub(crate) fn lane_keys(
     {
         keys.push(format!("response:{previous}"));
     }
-    // Prompt content may identify an otherwise anonymous conversation, but must
-    // never join distinct strongly identified sessions into one lane.
+    // Prompt content must never join distinct strongly identified sessions into one lane.
     if keys.is_empty()
         && let Some(initial) = initial_user_content(&value)
     {
@@ -759,8 +729,7 @@ pub(crate) fn lane_keys(
     keys
 }
 
-/// Response IDs are lane aliases, not prompt-equality edges. Accept JSON response
-/// objects and SSE `data` events (including CRLF and multiline data fields).
+/// Response IDs are lane aliases, not prompt-equality edges.
 pub(crate) fn response_ids(body: &[u8]) -> Vec<String> {
     fn collect(text: &str, ids: &mut Vec<String>) {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
@@ -1114,12 +1083,10 @@ mod tests {
         assert!(scrubbed.contains("<wire-id:1>"), "{scrubbed}");
         assert!(!scrubbed.contains("mimir-run-abc123".trim_end_matches("abc123")));
 
-        // The same value in a different lane gets its own token namespace.
         let other = String::from_utf8(normalizer.scrub_request("lane-b", body.as_bytes()).unwrap())
             .unwrap();
         assert!(other.contains("<wire-id:1>"), "{other}");
 
-        // Nested occurrences must not be learned as identities.
         let nested = r#"{"messages":[{"content":"session_id inside text"}]}"#;
         let unchanged = String::from_utf8(
             normalizer
@@ -1247,10 +1214,6 @@ mod tests {
 
     #[test]
     fn runtime_artifact_recovery_hint_values_normalize_between_runs() {
-        // Recovery hints embed per-run values: the content-addressed digest
-        // and byte size of the stored artifact, the dash-encoded sandbox
-        // directory, and the stamped session directory. Recording and replay
-        // must scrub those to identical text without discarding the hint.
         let mut options = TransportOptions::default();
         options.normalization_rules.extend([
             NormalizationRule::new(

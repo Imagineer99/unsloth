@@ -14,7 +14,6 @@ pub(super) enum ToolInvocationOrigin {
     Plugin,
 }
 
-/// Refuses a call the active mode or the tool's availability forbids.
 pub(super) fn availability_denial(
     selection: SessionMode,
     tool: &dyn Tool,
@@ -28,8 +27,6 @@ pub(super) fn availability_denial(
         .map(|reason| ToolResult::error(reason).with_retry_policy(ToolRetryPolicy::PolicyDenied))
 }
 
-/// A down provider is a temporary outage; any other unavailability, such as
-/// an unsupported environment, is a policy denial.
 fn unavailable(tool: &dyn Tool, prefix: &str) -> ToolResult {
     let name = tool.name();
     match tool.outage() {

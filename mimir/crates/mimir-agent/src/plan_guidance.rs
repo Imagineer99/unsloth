@@ -23,8 +23,6 @@ const ACCEPTED_PLAN_EXECUTION_RULES: &str = "How to carry out the plan:
 - The stages are loaded into the update_status task list under the titles below; keep those titles. Mark a stage in_progress when you start it and completed once its verification passes; mark it failed or cancelled with a reason when it cannot finish. Avoid bookkeeping-only rounds.
 - Do not edit the plan file to track progress. Edit it only when the user explicitly asks to revise the plan.";
 
-/// The accepted plan's Delivery Plan stages as a pending task list, seeded
-/// when implementation starts so progress is tracked per stage.
 pub(crate) fn stage_status(
     intent: &TaskIntent,
     plan_markdown: Option<&str>,
@@ -58,8 +56,7 @@ pub(crate) fn render(
     let TaskIntent::PlanImplement { artifact, context } = intent else {
         return None;
     };
-    // The plan itself is already in the conversation: above the answer that
-    // proposed it, or in the checkpoint that started a fresh context.
+    // The plan itself is already in the conversation or in the fresh context's checkpoint.
     let mut guidance = match (plan_markdown, context) {
         (Some(_), AcceptedPlanContext::CurrentSession) => {
             CURRENT_SESSION_ACCEPTED_PLAN_PREFIX.to_string()

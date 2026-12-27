@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! OpenAI Responses API adapter.
-
 use crate::body_params::apply_body_params;
 use crate::registry::{HeaderSpec, ResolvedModel, ThinkingLevelMap};
 use crate::sse::{SseByteStream, drive_sse};
@@ -14,7 +12,6 @@ use tokio::sync::mpsc;
 
 // OpenAI Responses rejects smaller output budgets.
 const OPENAI_RESPONSES_MIN_OUTPUT_TOKENS: u32 = 16;
-/// OpenAI Responses API provider.
 pub struct OpenAiResponses {
     auth: Auth,
     base_url: String,

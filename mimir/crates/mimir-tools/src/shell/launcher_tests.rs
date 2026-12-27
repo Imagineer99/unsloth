@@ -2,14 +2,12 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Real processes started through a shell launcher program.
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use super::{ShellLaunch, ShellLaunchPolicy, ShellLauncher, ShellTool};
 use crate::{Tool, ToolContext, ToolResult, ToolRetryPolicy};
 
-/// Answers every launch the same way and keeps what it was offered.
 struct Policy {
     answer: Result<Option<ShellLauncher>, String>,
     offered: Mutex<Vec<(String, std::path::PathBuf)>>,

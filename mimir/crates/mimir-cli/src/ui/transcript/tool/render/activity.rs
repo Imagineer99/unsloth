@@ -25,7 +25,6 @@ use super::layout::{
 pub(in crate::ui::transcript::tool) struct ActivitySummary {
     pub(in crate::ui::transcript::tool) text: String,
     pub(in crate::ui::transcript::tool) status: ToolStatus,
-    /// A failed call's outcome, such as ` (exit 2)`, after its last summary.
     pub(in crate::ui::transcript::tool) outcome: Option<Span<'static>>,
 }
 

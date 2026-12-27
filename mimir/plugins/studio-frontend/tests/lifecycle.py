@@ -212,7 +212,6 @@ def main():
         report["checks"].append("shutdown cancels active MCP request and reaps server before acknowledgment plus exit")
         (mcp_dir / "mcp.json").unlink()
 
-        # Saved unavailable identity must not silently become the available replacement.
         saved = next((agent / "sessions").rglob(question + ".jsonl"))
         history = saved.read_bytes()
         replacement = {"providers":{"replacement":dict(models["providers"]["lifecycle-test"])}}
@@ -223,8 +222,6 @@ def main():
             (agent / "models.json").write_text(json.dumps(unavailable_models))
             owner = launch(label)
             before = len(provider.calls)
-            # Unavailable selection must remain readable/recoverable, not turn
-            # into a different default or prevent opening saved history.
             state = owner.call("open", {"conversation_id":question})
             assert state["configuration"]["provider"] == "lifecycle-test", state
             assert state["configuration"]["model"] == "offline", state
@@ -278,8 +275,7 @@ def main():
         owner = launch("shutdown-persistence-fault")
         conversation = create(owner)
         request, stream = start(owner, conversation, "cleanup-failure")
-        # Block native terminal persistence; acceptance/cancel or helper exit must
-        # never be reclassified as completed cleanup. This modifies only sandbox.
+        # Block native terminal persistence to make cleanup fail.
         sessions = agent / "sessions"
         journals = list(sessions.rglob(conversation + ".jsonl"))
         assert len(journals) == 1, journals
@@ -292,8 +288,6 @@ def main():
         assert owner.call("maintenance_status") == {"admitted":True,"cleanup_failed":True}
         owner.call("create", {"cwd":str(project)}, error="closed")
         report["ownership"].append({"conversation_id":conversation,"request_id":request,"shutdown_failure":failure})
-        # Restore our own injected obstruction so process cleanup can retry, but
-        # the original failure remains nonzero: a later retry cannot forge success.
         journal.rmdir()
         retained.rename(journal)
         stream.put(None)

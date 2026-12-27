@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Agent Skills discovery for bundled and `SKILL.md` directory skills.
-
 use super::{LoadedSkill, SkillMeta, bundled};
 use serde::Deserialize;
 use std::{
@@ -22,11 +20,9 @@ const PROJECT_SKILL_DIRS: &[&str] = &[PROJECT_MIMIR_SKILLS_DIR, PROJECT_AGENTS_S
 const GLOBAL_SKILL_DIRS: &[&str] = &[".mimir/skills", ".agents/skills"];
 const SKILL_FILE_NAME: &str = "SKILL.md";
 
-/// Optional additional native skill root for this process.
-/// Its children follow the same `<name>/SKILL.md` layout as other native roots.
+/// Optional extra skill root with the `<name>/SKILL.md` layout.
 pub const MIMIR_SKILLS_DIR_ENV: &str = "MIMIR_SKILLS_DIR";
 
-/// Reads `MIMIR_SKILLS_DIR`, if set to a non-empty value.
 #[must_use]
 pub fn extra_skill_root() -> Option<PathBuf> {
     parse_extra_skill_root(std::env::var_os(MIMIR_SKILLS_DIR_ENV))
@@ -36,7 +32,6 @@ fn parse_extra_skill_root(value: Option<OsString>) -> Option<PathBuf> {
     value.filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
-/// Complete discovered Agent Skills catalog.
 #[derive(Debug, Clone, Default)]
 pub struct SkillCatalog {
     skills: Vec<LoadedSkill>,
@@ -44,7 +39,6 @@ pub struct SkillCatalog {
     warnings: Vec<SkillWarning>,
 }
 
-/// Non-fatal skill catalog issue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillWarning {
     pub path: Option<PathBuf>,
@@ -83,19 +77,17 @@ impl SkillCatalog {
             .chain(self.shadowed.iter().map(|skill| (skill, false)))
     }
 
-    /// Returns loaded skills in deterministic precedence order.
+    /// In precedence order.
     #[must_use]
     pub fn skills(&self) -> &[LoadedSkill] {
         &self.skills
     }
 
-    /// Returns non-fatal discovery warnings.
     #[must_use]
     pub fn warnings(&self) -> &[SkillWarning] {
         &self.warnings
     }
 
-    /// Finds a skill by exact case-insensitive name.
     #[must_use]
     pub fn find(&self, name: &str) -> Option<&LoadedSkill> {
         self.skills
@@ -122,9 +114,6 @@ impl fmt::Display for SkillWarning {
     }
 }
 
-/// Discovers bundled skills, then project skills, then the extra skill root
-/// named by `MIMIR_SKILLS_DIR`, then global skills.
-///
 /// Pass `None` for `project_root` when project skills are not trusted.
 #[must_use]
 pub fn discover_catalog(project_root: Option<&Path>) -> SkillCatalog {
@@ -276,10 +265,7 @@ fn load_disk_skill(skill_file: &Path) -> Result<LoadedSkill, String> {
     parse_disk_skill(skill_file, &content)
 }
 
-/// Validate a document using exactly the discovery rules without writing it.
-///
-/// # Errors
-/// Returns a diagnostic for invalid frontmatter or a mismatched directory name.
+/// Applies exactly the discovery rules, without writing the document.
 pub fn parse_disk_skill(skill_file: &Path, content: &str) -> Result<LoadedSkill, String> {
     let (frontmatter, body) = parse_skill_doc(content)?;
     validate_skill_doc(&frontmatter, skill_file)?;

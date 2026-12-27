@@ -66,7 +66,7 @@ fn apply_settings_json(settings: &mut MimirSettings, value: &Value, warnings: &m
     if let Some(enabled) = value.pointer("/runtime/webTools").and_then(Value::as_bool) {
         settings.web_tools = enabled;
     }
-    // Project settings load after global ones and can turn approval on, never off.
+    // Project settings never turn this off.
     if value
         .pointer("/runtime/approveChanges")
         .and_then(Value::as_bool)

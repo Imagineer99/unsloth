@@ -2,9 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-/// Owner-scoped access to profiles and runs inside the host-owned Agent Runtime.
-/// Mimir assigns run identity, resolves effective capabilities, persists work,
-/// and normalizes every terminal outcome.
+/// Mimir assigns run identity, resolves capabilities, persists work, and normalizes terminal outcomes.
 interface agent-runtime {
     use mimir:plugin-core/plugin-runtime@3.0.0.{call-context};
     enum background-hint { either, prefer-foreground, prefer-background }
@@ -94,18 +92,14 @@ interface agent-runtime {
         id: func() -> string;
         observe: func() -> result<observation, string>;
         continue-run: func(context: borrow<call-context>, request: continuation) -> result<_, string>;
-        /// Bind guidance to the exact positive attempt returned by observe.
-        /// Reassess rather than blindly retrying if that attempt has changed.
+        /// `attempt` is the one `observe` returned; if it has changed, reassess rather than blindly retrying.
         steer: func(attempt: u32, message: string) -> result<_, string>;
         cancel: func() -> result<_, string>;
         /// Wait cancellation leaves the run alive; cancel or drop stops its work.
         wait: async func() -> result<outcome, string>;
     }
 
-    /// A coherent snapshot of the owning session's child-agent pool, including
-    /// native and plugin-owned runs. Running includes admitted work settling its
-    /// cleanup. Counts are observations, not admission reservations; another
-    /// caller or a host limit change may consume capacity before start.
+    /// Counts are observations, not reservations; capacity may be consumed before start.
     record capacity-snapshot {
         max-concurrent: u64,
         running: u64,

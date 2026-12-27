@@ -244,12 +244,10 @@ fn render_list(manager: &ExtensionsOverlay, area: Rect, buf: &mut Buffer) {
     );
 }
 
-/// Name, a dim description, and the status badge at the right edge.
 fn entry_line(entry: &ExtensionEntry, row_width: u16) -> Line<'static> {
     entry_line_with(entry, &one_line(&entry.description), row_width)
 }
 
-/// A plugin skill's row carries its plugin label beside the short name.
 fn skill_plugin(entry: &ExtensionEntry) -> Option<&str> {
     match &entry.target {
         crate::extensions::ExtensionTarget::Skill { name, .. } => {
@@ -321,8 +319,6 @@ fn render_details(manager: &ExtensionsOverlay, area: Rect, buf: &mut Buffer) {
         .render(area, buf);
 }
 
-/// Heading, description, a dim label column with values, then issues in the
-/// error colour.
 fn detail_lines(entry: &ExtensionEntry, width: u16) -> Vec<Line<'static>> {
     let mut heading = entry_line_with(entry, "", width);
     heading.spans[0].style = heading.spans[0].style.add_modifier(Modifier::BOLD);

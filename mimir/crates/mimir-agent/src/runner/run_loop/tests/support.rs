@@ -697,7 +697,6 @@ fn streaming_tool_call_response_with_id(
     CompletionStream::new(rx)
 }
 
-// Shared request/checkpoint/cancellation fixtures used across behavioral modules.
 fn empty_completion_request() -> CompletionRequest {
     CompletionRequest::new("capture")
 }

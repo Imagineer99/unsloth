@@ -84,8 +84,6 @@ pub(in crate::runner) fn write_context_visibility_for_result(
     write_context_visibility(details, visibility);
 }
 
-/// An edit result shows numbered rows of the updated file until history
-/// compaction replaces it with a summary.
 fn file_change_context_visibility(
     profile: &FileChangeProfile,
     visible_content: &str,

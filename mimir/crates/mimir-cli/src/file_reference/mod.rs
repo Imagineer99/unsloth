@@ -68,7 +68,6 @@ pub(crate) enum MentionSelection {
     Completion(mimir_plugin::CompletionCandidate),
 }
 
-/// A subagent row available to the prompt mention picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SubagentMention {
     pub(crate) name: String,
@@ -93,7 +92,6 @@ pub(crate) struct MentionMatch {
     pub(crate) selection: MentionSelection,
 }
 
-/// A skill or subagent that matched the query, by name or only by description.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct NamedMatch<T> {
     item: T,
@@ -101,8 +99,7 @@ struct NamedMatch<T> {
     by_name: bool,
 }
 
-/// With an empty query or a directory listing, the `All` mode shows at most
-/// this many skills and subagents each after the files.
+/// Cap on skills and on subagents after the files, in `All` mode with an empty query or directory listing.
 const BROWSE_NAMED_LIMIT: usize = 3;
 
 impl FileReferenceMatch {
@@ -495,9 +492,7 @@ fn path_kind(path: &Path) -> RunReferenceKind {
     }
 }
 
-/// Sort key for one ranking across skills, subagents and files: name hits
-/// before description-only hits, then score, then an exact name or basename,
-/// then a basename prefix, then the shorter path.
+/// Order: name hits, score, exact name or basename, basename prefix, shorter path.
 fn mention_rank(
     query: &str,
     score: u32,
@@ -546,8 +541,7 @@ fn filtered_subagent_matches(
     )
 }
 
-/// Fuzzy-matches names first; descriptions are searched only when no name
-/// matches, as in the `/` command palette.
+/// Descriptions are searched only when no name matches.
 fn filtered_named_matches<T>(
     candidates: Vec<T>,
     query: &str,

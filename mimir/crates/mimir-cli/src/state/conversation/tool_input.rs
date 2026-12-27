@@ -99,8 +99,7 @@ impl ToolInput {
     }
 }
 
-/// Only the native subagent tools carry subagent inputs; any other tool,
-/// including a plugin's, is described by its presentation instead.
+/// Only native subagent tools carry subagent inputs.
 fn subagent_argument(name: &str, arguments: &Value) -> Option<SubagentToolInput> {
     use crate::subagents::definition::{
         AGENT_TOOL_NAME, GET_SUBAGENT_RESULT_TOOL_NAME, SEND_SUBAGENT_MESSAGE_TOOL_NAME,

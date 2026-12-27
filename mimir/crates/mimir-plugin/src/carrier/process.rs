@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Owned processes with component streams and independently observable completion.
 use super::{GuestStore, Resource, host_process as wit};
 use std::{
     pin::Pin,
@@ -112,8 +111,7 @@ impl OwnedProcess {
         async move {
             loop {
                 if let Some(outcome) = completion.borrow_and_update().clone() {
-                    // Cancellation can race with natural exit. Even then, settle the
-                    // original group before an awaiting caller observes completion.
+                    // Cancellation can race natural exit; settle the group before the caller observes completion.
                     #[cfg(unix)]
                     if cancel.is_cancelled() {
                         stop_group(&group)?;
@@ -153,9 +151,7 @@ impl Drop for OwnedProcess {
 
 impl wit::Host for GuestStore {}
 
-/// Give a managed program time to reap children it placed in other sessions.
-/// The force-kill boundary remains the original process group, not arbitrary
-/// detached descendants: their cleanup requires cooperation from the program.
+/// Force-kill reaches only the original process group, not detached descendants.
 #[cfg(unix)]
 async fn terminate_group(
     child: &mut tokio::process::Child,
@@ -170,8 +166,7 @@ async fn terminate_group(
         None => Ok(()),
     };
     if graceful.is_ok() {
-        // Waiting for the leader allows its signal handler to settle detached
-        // work. A non-cooperating leader cannot postpone recovery indefinitely.
+        // Lets the leader's signal handler settle detached work, for a bounded time.
         let _ = tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await;
     }
     let forced = stop_group(group);
@@ -244,9 +239,7 @@ fn spawn_process(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    // A new session has no controlling terminal, so a child that prompts on
-    // /dev/tty fails at once instead of stopping in the TUI's background group
-    // or drawing over its screen. Its group id is its pid, as before.
+    // A new session has no controlling terminal, so a child prompting on /dev/tty fails at once.
     #[cfg(unix)]
     // SAFETY: `setsid` is async-signal-safe and touches no parent state.
     unsafe {

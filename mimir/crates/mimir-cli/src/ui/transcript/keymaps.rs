@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Small, native-only help card in the ordinary transcript flow.
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -10,8 +9,7 @@ use ratatui::{
 
 use crate::ui::{hyperlink::LinkedLine, text::wrap::WrapOptions, theme};
 
-// Keep this deliberately short. These are the composer/session bindings in
-// app/ui_action.rs, not a catalogue of editor, dialog or plugin shortcuts.
+// Deliberately short: composer and session bindings from app/ui_action.rs.
 const BINDINGS: [(&str, &str); 12] = [
     ("Shift+Tab", "Chat and Plan"),
     ("Ctrl+K", "Commands"),

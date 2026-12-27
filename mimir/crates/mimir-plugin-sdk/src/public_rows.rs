@@ -27,10 +27,6 @@ pub fn row(id: &str, kind: &str, text: &str, entry: Option<&str>, request: Optio
     json!({"id":id,"entry_id":entry,"request_id":request,"at":null,"kind":kind,"text":text,"clipped":false})
 }
 
-/// The plan revision key: its status and content fingerprint.
-///
-/// # Panics
-/// Never: every plan status serializes as a JSON string.
 #[must_use]
 pub fn revision(status: api::PlanStatus, fingerprint: &str) -> String {
     format!(
@@ -59,7 +55,7 @@ pub fn plan_row(id: &str, value: &api::PlanLifecycle) -> Value {
     row
 }
 
-/// Bound public child details without ever truncating an identity or inventing a cut.
+/// Bounds public child details without ever truncating an identity.
 #[must_use]
 pub fn run(value: &presentation::SubagentRunPresentation, historical: bool) -> Value {
     let mut result = json!(value);
@@ -127,7 +123,6 @@ pub fn argument(input: &Value) -> Option<String> {
     (!command.is_empty()).then(|| prefix(command, ARGUMENT_LIMIT).0.to_owned())
 }
 
-/// The same `command` input read from a saved call's owned JSON tree.
 #[must_use]
 pub fn saved_argument(input: &json::JsonValue) -> Option<String> {
     let json::JsonNode::Object(fields) = input.nodes.get(input.root as usize)? else {
@@ -140,7 +135,7 @@ pub fn saved_argument(input: &json::JsonValue) -> Option<String> {
     argument(&json!({ "command": command }))
 }
 
-/// How a finished call ended, as `{kind,reason}`; null where the journal predates outcomes.
+/// Null where the journal predates outcomes.
 #[must_use]
 pub fn outcome(value: Option<&agent::ToolOutcome>) -> Value {
     let Some(value) = value else {
@@ -336,8 +331,7 @@ pub fn message(
     }
 }
 
-/// A user-facing projection of the native receipt, not a second history entry.
-/// Its durable origin is the tool-result journal entry; live rows stay provisional.
+/// A projection of the native receipt, not a second history entry; its durable origin is the journal entry.
 #[must_use]
 pub fn answer_row(origin: &str, entry: Option<&str>, answer: &api::AcceptedAnswer) -> Value {
     let mut text = String::new();

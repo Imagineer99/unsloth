@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Build Mimir plugins as WebAssembly components with ordinary Cargo projects.
-
 #[allow(
     clippy::all,
     clippy::pedantic,
@@ -25,7 +23,6 @@ pub mod __exports {
 
 include!(concat!(env!("OUT_DIR"), "/export-macro.rs"));
 
-/// Capability interface aliases, independent of their generated package paths.
 pub mod raw {
     include!(concat!(env!("OUT_DIR"), "/import-aliases.rs"));
 }
@@ -34,7 +31,6 @@ pub use serde;
 pub use serde_json;
 pub use wit_bindgen;
 
-/// Generated callback traits for authors using the raw contract directly.
 pub mod exports {
     include!(concat!(env!("OUT_DIR"), "/export-aliases.rs"));
 }
@@ -42,8 +38,7 @@ pub mod exports {
 pub use bindings::{wit_future, wit_stream};
 pub use raw::plugin_runtime::{CallContext, Capability};
 
-/// Whether this activation has an optional host service. Without it, calls to
-/// that interface fail as unavailable; the plugin reactivates when it appears.
+/// Calls to a missing capability's interface fail as unavailable; the plugin reactivates when it appears.
 #[must_use]
 pub fn has(capability: Capability) -> bool {
     raw::plugin_runtime::capabilities().contains(&capability)
@@ -62,8 +57,7 @@ pub use tool::Tool;
 pub mod tool_updates;
 pub mod ui;
 
-/// Initialize Rust's per-instance working directory before plugin activation.
-/// wasi-libc defaults to `/` instead of reading the WASI initial directory.
+/// Call before plugin activation: wasi-libc defaults to `/`, not the WASI initial directory.
 #[cfg(target_os = "wasi")]
 #[doc(hidden)]
 pub fn __initialize_wasi() {
@@ -74,7 +68,6 @@ pub fn __initialize_wasi() {
     }
 }
 
-/// Drives a callback until it completes or its invocation is cancelled.
 #[doc(hidden)]
 pub async fn __cancellable<T>(
     context: &CallContext,
@@ -97,7 +90,6 @@ pub async fn __cancellable<T>(
     .await
 }
 
-/// The shared public transcript allowlist, compiled against each carrier's WIT types.
 pub mod public_rows {
     use crate::raw::{agent_types as agent, json, presentation, session_control as api};
     include!("public_rows.rs");

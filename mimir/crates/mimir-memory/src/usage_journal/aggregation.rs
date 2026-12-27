@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Shared aggregation over validated, narrow request facts; no storage or task ownership.
 use std::collections::{BTreeMap, HashSet};
 
 use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, TimeZone, Utc};
@@ -55,10 +54,7 @@ impl<'a> Fact<'a> {
     }
 }
 
-/// Produces deterministic overview and model snapshots as of `now`.
-///
-/// Calendar membership is evaluated in `timezone`; weeks start on Monday.
-/// `root_session_id` includes completed child requests attributed to that root.
+/// Weeks start on Monday in `timezone`; `root_session_id` includes completed child requests of that root.
 #[must_use]
 pub fn aggregate_usage<Tz: TimeZone>(
     records: &[UsageRecord],

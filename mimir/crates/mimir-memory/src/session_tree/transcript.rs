@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Session branch transcript operations.
-
 use mimir_types::{Message, Result};
 use std::path::PathBuf;
 
@@ -14,7 +12,6 @@ use super::projection::{
 };
 use super::schema::{SessionEntry, SessionHeader};
 
-/// A tree-shaped session transcript.
 #[derive(Debug, Clone, Default)]
 pub struct SessionTranscript {
     pub header: Option<SessionHeader>,
@@ -23,19 +20,16 @@ pub struct SessionTranscript {
 }
 
 impl SessionTranscript {
-    /// Returns the default active leaf for this transcript.
     #[must_use]
     pub fn default_leaf_id(&self) -> Option<String> {
         path::default_leaf_id(&self.entries)
     }
 
-    /// Returns the current active leaf, or the default branch leaf.
     #[must_use]
     pub fn active_leaf_target(&self) -> SessionLeafTarget {
         path::active_leaf_target(&self.entries)
     }
 
-    /// Resolves a leaf target to a concrete entry id.
     #[must_use]
     pub fn resolved_entry_id(&self, target: &SessionLeafTarget) -> Option<String> {
         match target {
@@ -48,31 +42,16 @@ impl SessionTranscript {
         }
     }
 
-    /// Normalizes a target to the resolved root or entry leaf.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the target branch is absent or cyclic.
     pub fn normalize_target(&self, target: &SessionLeafTarget) -> Result<SessionLeafTarget> {
         let index = SessionPathIndex::new(&self.entries)?;
         index.normalize_target(&self.entries, target)
     }
 
-    /// Returns entries on the root-to-leaf path.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the selected leaf or one of its ancestors is absent.
     pub fn active_path_entries(&self, target: &SessionLeafTarget) -> Result<Vec<&SessionEntry>> {
         let index = SessionPathIndex::new(&self.entries)?;
         index.active_path_entries(&self.entries, target)
     }
 
-    /// Returns active entries projected into model messages.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the active path is invalid.
     pub fn active_model_messages(&self, target: &SessionLeafTarget) -> Result<Vec<Message>> {
         Ok(self
             .active_projection(target)?
@@ -81,11 +60,6 @@ impl SessionTranscript {
             .collect())
     }
 
-    /// Returns active projected model messages with their source entry ids.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the active path is invalid.
     pub fn active_projection(&self, target: &SessionLeafTarget) -> Result<Vec<ProjectedMessage>> {
         Ok(self
             .active_projected_entries(target)?
@@ -97,11 +71,6 @@ impl SessionTranscript {
             .collect())
     }
 
-    /// Returns active projected entries with compactions preserved as entries.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the active path is invalid.
     pub fn active_projected_entries(
         &self,
         target: &SessionLeafTarget,
@@ -110,14 +79,7 @@ impl SessionTranscript {
         Ok(project_entries(&path))
     }
 
-    /// Returns model messages from the branch segment being abandoned.
-    ///
-    /// The segment starts after the common ancestor of `from_leaf_id` and
-    /// `to_leaf_id` and ends at `from_leaf_id`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if either leaf id is invalid.
+    /// The segment starts after the common ancestor of both leaves and ends at `from_leaf_id`.
     pub fn abandoned_branch_messages(
         &self,
         from_leaf_id: &str,

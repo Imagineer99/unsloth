@@ -27,8 +27,6 @@ const CACHE_TTL: Duration = Duration::from_mins(5);
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(10);
 const LOCK_RETRY_INTERVAL: Duration = Duration::from_millis(25);
 
-/// Parsed models.dev catalog. Clones share the parsed document and the provider specs
-/// converted from it, so each document is converted once however often settings load.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ModelsDevCatalog {
     document: Arc<CatalogDocument>,
@@ -69,8 +67,7 @@ impl ModelsDevCatalog {
             .expect("validated catalog models must remain an object")
     }
 
-    /// Adds the catalog's providers to settings that have no providers yet; models.json and
-    /// discovery layer over them afterwards.
+    /// Call before models.json and discovery, which layer over these providers.
     pub(super) fn apply(
         &self,
         settings: &mut MimirSettings,
@@ -250,8 +247,6 @@ fn cache_is_fresh(path: &Path, ttl: Duration) -> bool {
         .is_ok_and(|age| age < ttl)
 }
 
-/// File identity a parsed cache entry is valid for. The refresh path replaces
-/// the file atomically, which changes its modification time.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct CacheStamp {
     modified: SystemTime,
@@ -259,11 +254,7 @@ struct CacheStamp {
 }
 
 impl CacheStamp {
-    /// Whether a later write is guaranteed to change this stamp. File times
-    /// are coarse (a kernel tick, or seconds on some filesystems), so a file
-    /// rewritten in place with the same length moments after it was read can
-    /// keep its stamp. Only files that have been quiet for longer than that
-    /// granularity are remembered, as racy-git does for its index.
+    /// File times are coarse, so a same-length rewrite just after a read can keep its stamp.
     fn is_settled(self) -> bool {
         self.modified
             .elapsed()
@@ -274,13 +265,10 @@ impl CacheStamp {
 /// Longer than the modification-time granularity of common filesystems.
 const STAMP_SETTLE_TIME: Duration = Duration::from_secs(3);
 
-/// Paths remembered at once. A process normally reads one cache file; tests
-/// and `MIMIR_MODELS_PATH` overrides may read more, and must not grow this
-/// without bound.
+/// Bounds the paths remembered when `MIMIR_MODELS_PATH` overrides or tests read more files.
 const PARSED_CAPACITY: usize = 4;
 
-/// Parsed caches by path, so an unchanged multi-megabyte file is parsed once
-/// per process rather than on every settings load.
+/// Avoids reparsing an unchanged multi-megabyte file on every settings load.
 static PARSED: Mutex<Vec<(PathBuf, CacheStamp, ModelsDevCatalog)>> = Mutex::new(Vec::new());
 
 fn read_cached_catalog(path: &Path, warnings: &mut Vec<String>) -> Option<ModelsDevCatalog> {

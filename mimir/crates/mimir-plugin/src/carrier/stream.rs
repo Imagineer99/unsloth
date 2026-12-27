@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Transfer a host operation's bounded event channel into a component stream.
 use futures::future::BoxFuture;
 use mimir_types::metrics::Counter;
 use std::{
@@ -18,7 +17,6 @@ use wasmtime::{
 use super::bindings::mimir::sessions::session_control::ViewEvent;
 use crate::session_control::SessionView;
 
-/// Events from a host channel, each counted as the guest takes it.
 pub(super) struct Events<T>(pub(super) mpsc::Receiver<T>, pub(super) &'static Counter);
 
 impl<T: Send + Sync + Unpin + 'static, D> StreamProducer<D> for Events<T> {
@@ -50,9 +48,7 @@ impl<T: Send + Sync + Unpin + 'static, D> StreamProducer<D> for Events<T> {
 
 type ViewNext = BoxFuture<'static, (Box<dyn SessionView>, Option<ViewEvent>)>;
 
-/// A session view read only as the guest takes items, so the host's bounded
-/// suffix is the only buffer. A read interrupted by `finish` keeps its pending
-/// item for the next read.
+/// Reads only as the guest takes items; a read interrupted by `finish` keeps its pending item.
 pub(super) struct Views {
     view: Option<Box<dyn SessionView>>,
     pending: Option<ViewNext>,

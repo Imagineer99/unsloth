@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! `/agents` dialog rendering.
-
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -189,7 +187,6 @@ fn render_runs(agents: &AgentsOverlay, area: Rect, cursor_visible: bool, buffer:
     }
 }
 
-/// The selected run's model, latest activity, usage, and identity below the list.
 fn render_run_detail(
     run: &crate::subagents::runs::SubagentSnapshot,
     area: Rect,

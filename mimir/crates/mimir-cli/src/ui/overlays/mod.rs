@@ -19,8 +19,7 @@ mod tree;
 
 use ratatui::{buffer::Buffer, layout::Rect, style::Color};
 
-// Ratatui has no alpha channel. Composite translucent black over the
-// rendered cells before painting the dialog.
+// Ratatui has no alpha channel, so the backdrop is blended over rendered cells.
 const DIALOG_BACKDROP_ALPHA: u16 = 150;
 const OPAQUE_ALPHA: u16 = 255;
 
@@ -46,7 +45,7 @@ pub(super) fn render_dialog(
     buf: &mut Buffer,
 ) {
     match overlay {
-        // The warnings view draws in place of the composer, not as a dialog.
+        // Warnings draw in place of the composer.
         Overlay::None | Overlay::Warnings(_) => {}
         Overlay::CommandMenu(commands) => {
             commands::render_command_menu(commands, inline_menu, buf);
@@ -70,7 +69,6 @@ pub(super) fn render_dialog(
     }
 }
 
-/// Visible list rows of the open dialog, from the geometry its renderer draws. Other overlays have none.
 pub(crate) fn dialog_page_rows(overlay: &Overlay, area: Rect) -> usize {
     match overlay {
         Overlay::Commands(commands) => commands::page_rows(commands, area),

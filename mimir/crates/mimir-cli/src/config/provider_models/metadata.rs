@@ -2,7 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! One metadata boundary for configured and discovered model identities.
 //! Catalog identity never rewrites the upstream model ID or selects a transport.
 use std::collections::HashMap;
 
@@ -17,8 +16,7 @@ use super::{
     model::{ModelParseContext, api_format_from_models_dev_npm, parse_model_spec},
 };
 
-/// Local overlays may retain an inherited row only while its request owner is
-/// unchanged. Catalog selection replaces metadata, not the alias's wire request.
+/// A local overlay may keep an inherited row only while its request owner is unchanged.
 pub(super) fn local_model_base(
     provider: &ProviderSpec,
     previous: Option<(&ProviderSpec, &ModelSpec)>,
@@ -63,8 +61,7 @@ pub(super) fn local_model_base(
     Ok(resolved)
 }
 
-/// Exact gateway metadata outranks inherited metadata. Sparse local patches
-/// must be parsed after this overlay, never inferred from resolved values.
+/// Parse sparse local patches after this overlay, never infer them from resolved values.
 pub(in crate::config) fn apply_discovered_metadata(
     spec: &mut ModelSpec,
     metadata: &DiscoveredModelMetadata,
@@ -114,8 +111,7 @@ pub(in crate::config) fn apply_local_model_patch(
 type CatalogRow<'a> = (&'a str, &'a Value);
 type UniqueRows<'a> = HashMap<String, Option<CatalogRow<'a>>>;
 
-/// An immutable per-load index; ambiguity is represented explicitly, not resolved
-/// by catalog iteration order. No second persistent model store is introduced.
+/// Ambiguity is represented explicitly, never resolved by catalog iteration order.
 pub(in crate::config) struct CanonicalModels<'a> {
     rows: &'a Map<String, Value>,
     qualified: UniqueRows<'a>,
@@ -336,8 +332,7 @@ impl<'a> MetadataCatalog<'a> {
 
 fn normalized_url(value: &str) -> Option<String> {
     let mut url = url::Url::parse(value.trim()).ok()?;
-    // Queries can select distinct deployments; don't erase them or credentials
-    // when establishing equivalence for copying endpoint-specific controls.
+    // Queries can select distinct deployments, so keep them when comparing URLs.
     let path = url.path().trim_end_matches('/').to_string();
     url.set_path(&path);
     Some(url.to_string())

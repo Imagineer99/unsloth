@@ -16,8 +16,7 @@ impl App {
             .view
             .host_input_state(&self.state.plan, &self.state.transcript);
         host.goal = self.goal_view().is_some() && !self.state.view.is_streaming;
-        // The inline command menu belongs to the suspended native composer;
-        // real host overlays and questions still retain their input priority.
+        // The inline command menu belongs to the suspended native composer; real host overlays keep input priority.
         if matches!(
             self.state.view.overlay,
             crate::state::Overlay::CommandMenu(_)
@@ -75,7 +74,7 @@ impl App {
             }
             Ok(InputOutcome::Native(target)) => Some(target),
             Ok(InputOutcome::Reserved) => {
-                // Safety bindings are addressed to the host, never a guest capture chain.
+                // Safety bindings never go to a guest.
                 Some(self.tui_broker().host_focus())
             }
             Err(_) => None,

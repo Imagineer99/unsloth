@@ -2,8 +2,6 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Rebuild editable composer atoms from the host's accepted input payload.
-
 use mimir_agent::RunInput;
 
 use super::{
@@ -14,13 +12,9 @@ use super::{
 use std::ops::Range;
 
 impl PromptComposer {
-    /// Prepend a recovered input without overwriting a newer rich draft.
-    /// `RunInput` contains expanded submitted text, not the original paste labels.
-    /// Missing/ambiguous occurrence metadata is restored as an explicit extra
-    /// mention, never by guessing which literal occurrence was selected.
+    /// Keeps a newer draft; references with missing or ambiguous positions become extra mentions, never a guess.
     pub(crate) fn prepend_run_input(&mut self, input: &RunInput) {
-        // History is a preview over a saved draft. Recover into that draft,
-        // not the preview, so leaving history cannot discard unsent payloads.
+        // Recover into the saved draft, not the history preview, so leaving history keeps unsent payloads.
         let current = self
             .draft_before_history
             .clone()
@@ -102,8 +96,7 @@ pub(super) fn restore_draft(input: &RunInput, current_text: &str) -> PromptDraft
     }
     for reference in input.references() {
         let (visible, restored) = PromptReference::from_run_reference(reference);
-        // RunReference has no occurrence range. Only a unique complete token
-        // can be rebound; repeated or missing tokens get a separate mention.
+        // `RunReference` has no occurrence range, so only a unique token can be rebound.
         let range = (visible == reference.visible_text())
             .then(|| unique_range(input.visible_text(), &visible, true))
             .flatten();

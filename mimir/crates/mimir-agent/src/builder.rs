@@ -113,12 +113,7 @@ impl Default for AgentBuilder {
 }
 
 impl AgentBuilder {
-    /// Supplies a bounded batch of inputs at each safe boundary of an active run.
-    ///
-    /// The callback must be nonblocking and claim returned inputs exactly once.
-    /// The host retains claimed requests until `SteeringApplied` or run failure.
-    /// Inputs retain their intent; this does not start or restart a run, interrupt
-    /// model/tool execution, or preempt goal verification.
+    /// `source` must not block and must claim inputs once; the host keeps them until `SteeringApplied` or failure.
     #[must_use]
     pub fn boundary_input_source(
         mut self,
@@ -134,21 +129,18 @@ impl AgentBuilder {
         self
     }
 
-    /// Uses an already shared provider.
     #[must_use]
     pub fn shared_provider(mut self, provider: Arc<dyn Provider>) -> Self {
         self.provider = Some(provider);
         self
     }
 
-    /// Uses the session-scoped Model Provider Catalog as the execution boundary.
     #[must_use]
     pub fn model_catalog(mut self, catalog: mimir_provider::catalog::ModelProviderCatalog) -> Self {
         self.model_catalog = Some(catalog);
         self
     }
 
-    /// Uses a resolved provider, model, and options for all generated summaries.
     #[must_use]
     pub fn shared_summary_provider(
         mut self,
@@ -178,14 +170,12 @@ impl AgentBuilder {
         self
     }
 
-    /// Sets the stable provider identity for main model execution.
     #[must_use]
     pub fn execution_provider_id(mut self, provider_id: impl Into<String>) -> Self {
         self.execution_provider_id = Some(provider_id.into());
         self
     }
 
-    /// Uses the session's sole live Tool Catalog view.
     #[must_use]
     pub fn tool_catalog(mut self, tools: mimir_tools::ToolCatalogView) -> Self {
         self.tools = tools;
@@ -205,7 +195,6 @@ impl AgentBuilder {
         self
     }
 
-    /// Uses the live prompt/context registry for all prompt sections and skills.
     #[must_use]
     pub fn prompt_context_registry(
         mut self,
@@ -294,7 +283,6 @@ impl AgentBuilder {
         self
     }
 
-    /// Set the session directory used for tool-output artifacts.
     #[must_use]
     pub fn tool_output_artifact_dir(mut self, p: impl Into<PathBuf>) -> Self {
         self.runtime.tool_output_artifact_dir = Some(p.into());
@@ -308,21 +296,18 @@ impl AgentBuilder {
         self
     }
 
-    /// Uses an existing shared session store.
     #[must_use]
     pub fn shared_memory(mut self, memory: Arc<JsonlSessionStore>) -> Self {
         self.integrations.memory = Some(memory);
         self
     }
 
-    /// Uses the global usage journal shared by parent and child agents.
     #[must_use]
     pub fn shared_usage_journal(mut self, journal: Arc<UsageJournal>) -> Self {
         self.integrations.usage_journal = Some(journal);
         self
     }
 
-    /// Sets the root user-session lineage for usage facts.
     #[must_use]
     pub fn root_session_id(mut self, id: impl Into<String>) -> Self {
         self.conversation.root_session_id = Some(id.into());
@@ -341,14 +326,12 @@ impl AgentBuilder {
         self
     }
 
-    /// Uses the logical session's sole Agent Interception service.
     #[must_use]
     pub fn agent_interception(mut self, interception: crate::AgentInterception) -> Self {
         self.interception = interception;
         self
     }
 
-    /// Publishes this agent through an existing logical-session broker.
     #[must_use]
     pub fn observation_broker(
         mut self,
@@ -368,7 +351,6 @@ impl AgentBuilder {
         self
     }
 
-    /// Pre-populate conversation history (for provider switching mid-session).
     #[must_use]
     pub fn with_messages(mut self, msgs: Vec<Message>) -> Self {
         self.conversation.initial_messages = Some(msgs);
@@ -381,9 +363,7 @@ impl AgentBuilder {
         self
     }
 
-    /// Gives the new tool runtime this state, such as one sharing its parent's
-    /// file access and user requests. A runtime shared through
-    /// [`Self::tool_runtime`] keeps its own state.
+    /// A runtime shared through [`Self::tool_runtime`] keeps its own state and ignores this.
     #[must_use]
     pub fn tool_runtime_state(mut self, state: mimir_tools::ToolRuntimeState) -> Self {
         self.runtime.tool_runtime_state = Some(state);
@@ -397,10 +377,6 @@ impl AgentBuilder {
         self
     }
 
-    /// Builds an agent from this configuration.
-    ///
-    /// # Errors
-    ///
     /// Returns an error when no provider is configured.
     #[expect(
         clippy::too_many_lines,

@@ -32,23 +32,15 @@ use super::{
 const PRIMARY_CACHE_LANE: &str = "primary";
 
 pub(super) const ASSISTANT_RETRY_MAX_RETRIES: u32 = 3;
-/// Same-request retries for a transient provider stream failure. A failed
-/// stream attempt commits nothing, so replaying the identical request from
-/// the committed boundary repeats no tool side effects; exhaustion surfaces
-/// the provider error to the request instead.
+/// A failed stream attempt commits nothing, so replaying it repeats no tool side effects.
 pub(super) const STREAM_ATTEMPT_MAX_RETRIES: u32 = 3;
 const ASSISTANT_RETRY_BASE_DELAY: Duration = Duration::from_secs(2);
-/// Stream retries resume quickly: transient decode and transport breaks
-/// usually clear at once, so the first retry waits one second before doubling.
+/// Transient stream breaks usually clear at once, so the first retry waits less.
 const STREAM_RETRY_BASE_DELAY: Duration = Duration::from_secs(1);
 const ASSISTANT_RETRY_MAX_DELAY: Duration = Duration::from_mins(1);
 const PLAN_CONTEXT_NAME_CHARS: usize = 500;
 
-/// Maximum silence allowed while opening or consuming one model response.
-///
-/// This exceeds the built-in providers' five-minute transport idle timeout so
-/// their retryable failure wins first. It remains a last-resort bound for
-/// custom providers and transports that never terminate.
+/// Must exceed the built-in providers' five-minute idle timeout so their retryable failure wins first.
 pub(super) const MODEL_PROGRESS_TIMEOUT: Duration = Duration::from_mins(10);
 
 pub(super) struct CompletionRequestBundle {
@@ -106,10 +98,7 @@ pub(super) fn build_completion_request_with_prompt_context(
 ) -> Result<CompletionRequestBundle> {
     let model = super::resolved_model(agent);
 
-    // Every mode sees the same definitions; the active mode is enforced when a
-    // call is made, so switching never changes the prefix. The goal tools are
-    // offered only to a goal run, where they can act; a run with no goal never
-    // sees them.
+    // Mode is enforced at call time, not here, so switching modes never changes the prompt prefix.
     let goal_run = agent
         .runtime
         .tool_extensions

@@ -34,16 +34,12 @@ pub use tool_catalog::PermissionLevel;
 
 pub trait Tool: serde::de::DeserializeOwned + schemars::JsonSchema + 'static {
     type Plugin: Plugin;
-    /// Model-facing tool name.
     const NAME: &'static str;
     /// What the tool does and when to use it, shown to the model.
     const DESCRIPTION: &'static str;
     const PERMISSION: PermissionLevel = PermissionLevel::ReadOnly;
 
-    /// How calls read in the transcript; never shown to the model. The default
-    /// is a generic row titled with [`Tool::NAME`]. A tool that runs an external
-    /// worker returns [`ToolDisplayKind::Agent`] and reports its run with
-    /// [`crate::tool_updates::run`], so the call renders as a subagent row.
+    /// Transcript look, never shown to the model; external workers return `Agent` and report via `tool_updates::run`.
     #[must_use]
     fn presentation() -> agent_types::ToolPresentation {
         presentation(Self::NAME, ToolDisplayKind::Generic)
@@ -82,7 +78,6 @@ pub fn __contribution<T: Tool>() -> tool_catalog::Contribution {
     }
 }
 
-/// Decode the call input and run `T`.
 #[doc(hidden)]
 pub async fn __run<T: Tool>(
     plugin: &T::Plugin,
@@ -104,7 +99,6 @@ pub async fn __run<T: Tool>(
     }
 }
 
-/// A row titled `title` of display `kind`, showing its full output.
 #[must_use]
 pub fn presentation(
     title: impl Into<String>,
@@ -125,8 +119,7 @@ pub fn presentation(
     }
 }
 
-/// A plain-text result with generic presentation and retryable failure policy.
-/// Change the returned fields when the tool needs richer output or error semantics.
+/// Plain-text result with generic presentation and retryable failure policy; change fields for richer output.
 #[must_use]
 pub fn text(content: impl Into<String>) -> agent_types::ToolResult {
     agent_types::ToolResult {

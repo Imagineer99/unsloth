@@ -2,13 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-//! Plugins follow their sources live: a change under `agent_dir/plugins`
-//! (`mimir plugin install`, `mimir plugin dev`) or to a global or project
-//! `settings.json` (plugin config and policy) reconciles this session at its
-//! next idle boundary, as `/plugins reload` would. Unchanged plugins keep
-//! running, and a reload that changes nothing stays quiet: settings.json is
-//! also written for model and theme changes. A project `.mimir` created after
-//! the session opens is picked up by `/plugins reload`.
+//! Plugin source or `settings.json` changes reconcile at the next idle boundary; unchanged plugins keep running.
 
 use std::{
     sync::{
@@ -29,8 +23,7 @@ const BUSY_RETRY: Duration = Duration::from_secs(1);
 const RELOAD_DEFERRED: &str = "Plugins will reload when the current work finishes.";
 
 impl SessionController {
-    /// Human routing. The reply is not the reload's owner: dropping it leaves
-    /// the reconciliation and its idle retry alive in this controller.
+    /// Dropping the reply leaves the reconciliation and its idle retry alive in this controller.
     pub(crate) async fn reload_plugins(self: &Arc<Self>) -> Result<String, String> {
         if self.is_retiring() {
             return Err(SessionError::Closed.message());
@@ -38,7 +31,6 @@ impl SessionController {
         if self.plugin_reload_pending.swap(true, AcqRel) {
             return Err("a plugin reload is already pending for this session".into());
         }
-        // Pin native admission while the reload is pending, through deferred retry.
         let Ok(activity) = self.begin_command_activity() else {
             self.plugin_reload_pending.store(false, Release);
             return Err(SessionError::Closed.message());
@@ -116,7 +108,6 @@ impl SessionController {
             .expect("plugin watch mutex poisoned") = Some(watcher);
         let controller = Arc::downgrade(self);
         tokio::spawn(async move {
-            // Startup already reported the current diagnostics.
             let mut shown = match controller.upgrade() {
                 Some(session) => session
                     .reconcile_plugins()
@@ -131,7 +122,6 @@ impl SessionController {
                 let Some(outcome) = reconcile_when_idle(&controller).await else {
                     return;
                 };
-                // Events caused by the reload itself are already applied.
                 while changes.try_recv().is_ok() {}
                 match outcome {
                     Ok(outcome) if outcome.changed > 0 || outcome.diagnostics != shown => {
@@ -152,7 +142,6 @@ impl SessionController {
     }
 }
 
-/// `None` once the session is gone.
 async fn reconcile_when_idle(
     controller: &Weak<SessionController>,
 ) -> Option<Result<super::super::host::ReconcileOutcome, String>> {
@@ -170,7 +159,6 @@ async fn reconcile_when_idle(
     }
 }
 
-/// Admission guards refuse, rather than wait, while work is in flight.
 fn is_busy(error: &str) -> bool {
     ["idle", "must finish", "active", "admission is closed"]
         .iter()

@@ -5,9 +5,7 @@
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use tokio::sync::{Mutex, MutexGuard};
 
-/// The existing serialized boundary also owns waiting operations. A waiter is
-/// busy before it acquires the mutex, and even an entirely inter-poll operation
-/// advances the token. Inspection uses the raw mutex and does not count itself.
+/// A waiter counts as busy before it acquires the mutex.
 #[derive(Default)]
 pub(crate) struct OperationBoundary {
     mutex: Mutex<()>,

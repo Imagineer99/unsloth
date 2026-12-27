@@ -70,7 +70,6 @@ impl LinkedLine {
             }));
     }
 
-    /// Clip a row that cannot fit even one of its wide glyphs after wrapping.
     pub(crate) fn truncate(mut self, width: usize) -> Self {
         if self.line.width() <= width {
             return self;
@@ -137,7 +136,6 @@ pub(crate) struct LineLinks {
     pub(crate) annotations: Vec<Link>,
 }
 
-/// The screen cells of one link on one row: drawn with OSC 8 and clicked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LinkArea {
     pub(crate) area: Rect,
@@ -146,7 +144,6 @@ pub(crate) struct LinkArea {
     pub(crate) in_surface: bool,
 }
 
-/// Where each annotated link in `lines`, drawn from the top of `area`, lands.
 pub(crate) fn link_areas(
     area: Rect,
     lines: &[Line<'static>],
@@ -188,7 +185,6 @@ pub(crate) fn link_areas(
     areas
 }
 
-/// Wrap each linked cell in OSC 8 when the terminal takes hyperlinks.
 pub(crate) fn mark_links(buf: &mut Buffer, links: &[LinkArea]) {
     if enabled() {
         mark_cells(buf, links);
@@ -216,7 +212,7 @@ fn mark_cells(buf: &mut Buffer, links: &[LinkArea]) {
     }
 }
 
-/// The link under `(column, row)`; later areas are drawn above earlier ones.
+/// Later areas are drawn above earlier ones.
 pub(crate) fn link_at(links: &[LinkArea], column: u16, row: u16) -> Option<&LinkArea> {
     links
         .iter()
@@ -247,9 +243,7 @@ fn forced(setting: Option<&str>) -> Option<bool> {
     }
 }
 
-/// Whether a Markdown link may show only its label. Unknown terminals and
-/// multiplexers keep the destination visible, so a label never hides the only
-/// copyable URL where OSC 8 may be stripped.
+/// Where OSC 8 may be stripped, a hidden destination would lose the only copyable URL.
 pub(crate) fn hides_destination() -> bool {
     static HIDES: LazyLock<bool> =
         LazyLock::new(|| enabled() && hides_destination_for(|name| env::var(name).ok()));

@@ -6,12 +6,10 @@ use mimir_types::PlanProposal;
 
 use super::document::PlanSection;
 
-/// Collapses a section or stage title onto one line for its review tab.
 fn display_title(title: &str) -> String {
     title.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Review tabs: the plan's sections in order, then its Delivery Plan.
 pub(crate) fn sections_from_proposal(plan: &PlanProposal) -> Vec<PlanSection> {
     let mut sections = plan
         .tabs
