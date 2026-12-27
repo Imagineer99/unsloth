@@ -302,6 +302,7 @@ async fn prepare_checkpoint<'a>(
     let started = Instant::now();
     let (mut facts, usage, mut timing) =
         CheckpointFacts::from_snapshot(&snapshot, summary, cancellation).await?;
+    facts.views_whole_or_none = !crate::context_analyzer::is_small_window(context_window);
     facts.quote_originals(
         &snapshot,
         &terminal_run.observation_messages,
@@ -383,6 +384,7 @@ async fn prepare_active_checkpoint<'a>(
     let summary = summary.into();
     let (mut facts, raw_entries) = recover_checkpoint(&snapshot.projected_entries);
     facts.budget_divisor = checkpoint_budget_divisor(context_window);
+    facts.views_whole_or_none = !crate::context_analyzer::is_small_window(context_window);
     let raw_start = snapshot
         .projected_entries
         .len()
@@ -1807,6 +1809,10 @@ struct CheckpointFacts {
     narrative_carried_forward: bool,
     /// Durable knowledge-transfer items extracted with the rolling summary.
     discoveries: Vec<String>,
+    /// A large window shows the code of all viewed files or, when they are too
+    /// many, of none: code that fills a checkpoint leaves no room for the next
+    /// files. A small one shows the newest that fit.
+    views_whole_or_none: bool,
     /// Divides section and outcome budgets so a checkpoint fits a small
     /// window; 0 and 1 keep the full budgets.
     budget_divisor: usize,
@@ -2714,6 +2720,13 @@ impl CheckpointFacts {
             .collect::<Vec<_>>();
         let bare = viewed.iter().map(encoded).sum::<usize>();
         let mut chars = self.shrunk(VIEWED_CHARS).saturating_sub(bare);
+        let content = |content: &String| content.chars().count();
+        if self.views_whole_or_none
+            && (viewed.iter().map(|read| read.lines).sum::<u64>() > lines
+                || contents.iter().map(content).sum::<usize>() > self.shrunk(VIEWED_CHARS))
+        {
+            chars = 0;
+        }
         for (read, content) in viewed.iter_mut().zip(contents).rev() {
             let bare = encoded(read);
             read.content = content;
@@ -7172,6 +7185,19 @@ mod tests {
         for (index, (view, expected)) in kept.into_iter().zip(expected).enumerate() {
             assert_eq!(view, (format!("src/part_{index}.rs"), expected));
         }
+
+        // A large window shows all of them or none.
+        facts.views_whole_or_none = true;
+        let shown = |facts: &CheckpointFacts| {
+            CheckpointFacts::recover(&facts.render(SessionCompactionTrigger::Automatic))
+                .viewed_code
+                .iter()
+                .filter(|read| !read.content.is_empty())
+                .count()
+        };
+        assert_eq!(shown(&facts), 0);
+        facts.viewed_code.truncate(2);
+        assert_eq!(shown(&facts), 2);
     }
 
     fn viewed(facts: &CheckpointFacts) -> Vec<(String, Option<u64>, String, bool)> {
