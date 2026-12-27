@@ -41,6 +41,7 @@ import { forgetChatPermissions, shareLevelWithSideChat, useChatRuntimeStore } fr
 import { trackThreadScroll } from "../thread-scroll-flag";
 import { onChatThreadsDeleted } from "../utils/chat-thread-tombstones";
 import { CHAT_FILE_ICON_BUTTON } from "./chat-file-icon";
+import { SideChatComposerModelPickerProvider } from "./side-chat-composer-model-picker";
 import {
   type SideChatSession,
   adoptSideChats,
@@ -517,7 +518,13 @@ function SideChatView({ active, tabId, chat }: { active: boolean; tabId: string;
   );
 }
 
-function SideChatInstance({ tabId, chat, projectId, active }: { tabId: string; chat: string; projectId?: string | null; active: boolean }) {
+type SideChatHostProps = {
+  active: boolean;
+  projectId?: string | null;
+  onPickerOpen: () => void;
+};
+
+function SideChatInstance({ tabId, chat, projectId, active, onPickerOpen }: SideChatHostProps & { tabId: string; chat: string }) {
   const slot = useSideChatSlots((state) => state.slots[tabId]);
   const chatRef = useRef(chat);
   chatRef.current = chat;
@@ -550,7 +557,12 @@ function SideChatInstance({ tabId, chat, projectId, active }: { tabId: string; c
       <SideChatInboxReader tabId={tabId} />
       <SideChatMemory tabId={tabId} chat={chat} />
       <SideChatOriginContext.Provider value={origin}>
-        {slot ? createPortal(<SideChatView active={active} tabId={tabId} chat={chat} />, slot) : null}
+        {slot ? createPortal(
+          <SideChatComposerModelPickerProvider active={active} onOpen={onPickerOpen}>
+            <SideChatView active={active} tabId={tabId} chat={chat} />
+          </SideChatComposerModelPickerProvider>,
+          slot,
+        ) : null}
       </SideChatOriginContext.Provider>
     </ChatRuntimeProvider>
   );
@@ -566,7 +578,7 @@ const sideChatTabs = (state: ReturnType<typeof useBrowserStore.getState>) =>
     })
     .join("\u0000");
 
-export function SideChatHost({ active, projectId }: { active: boolean; projectId?: string | null }) {
+export function SideChatHost(props: SideChatHostProps) {
   const tabs = useBrowserStore(sideChatTabs);
   const ready = useSideChatHistory((state) => state.ready);
   return (
@@ -574,7 +586,7 @@ export function SideChatHost({ active, projectId }: { active: boolean; projectId
       {tabs && ready
         ? tabs.split("\u0000").map((pair) => {
             const [tabId, chat = ""] = pair.split("\u0001");
-            return <SideChatInstance key={tabId} tabId={tabId} chat={chat} projectId={projectId} active={active} />;
+            return <SideChatInstance key={tabId} tabId={tabId} chat={chat} {...props} />;
           })
         : null}
     </>
