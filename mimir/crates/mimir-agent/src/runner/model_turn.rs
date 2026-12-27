@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     Agent, ExecutionController, SessionMode,
-    context_analyzer::{ContextAnalysis, ContextWindow, context_safety_tokens},
+    context_analyzer::{ContextAnalysis, ContextWindow, PromptTokenUsage, context_safety_tokens},
     contract::RequestGuidance,
     events::{AgentControl, SessionEvent},
     history_compression::ActiveCut,
@@ -36,6 +36,13 @@ pub(super) fn request_input_tokens(
     request_bundle: &request::CompletionRequestBundle,
     analysis: &ContextAnalysis,
 ) -> u64 {
+    request_token_usage(request_bundle, analysis).used_prompt_tokens
+}
+
+fn request_token_usage(
+    request_bundle: &request::CompletionRequestBundle,
+    analysis: &ContextAnalysis,
+) -> PromptTokenUsage {
     crate::context_analyzer::reconcile_prompt_tokens(
         &request_bundle.request.messages,
         analysis.total_tokens,
@@ -43,7 +50,16 @@ pub(super) fn request_input_tokens(
         &request_bundle.model_selection.model.id,
         ContextWindow::of(&request_bundle.model_selection.model),
     )
-    .used_prompt_tokens
+}
+
+/// The size of a request if what is new in it is as dense as what the provider
+/// counted. A large window goes by the plain estimate, which can be a third low.
+fn dense_input_tokens(usage: PromptTokenUsage, local_tokens: u64) -> u64 {
+    let new = u64::try_from(usage.estimated_tail_tokens).unwrap_or(0);
+    let counted = usage.confirmed_prompt_tokens;
+    let estimated = local_tokens.saturating_sub(new).max(1);
+    let new = new.saturating_mul(counted.max(estimated)) / estimated;
+    usage.used_prompt_tokens.max(counted.saturating_add(new))
 }
 
 fn window_of(
@@ -618,10 +634,18 @@ async fn fit_assembled_request(
 /// A request with little room for the reply accepts any reduction, as provider
 /// overflow recovery does; otherwise the reply is cut short, the turn fails
 /// before it is sent, or old output is shortened anew in each request.
-fn checkpoint_cut(input_tokens: u64, window: impl Into<ContextWindow>) -> ActiveCut {
+fn checkpoint_cut(
+    input_tokens: u64,
+    dense_tokens: u64,
+    window: impl Into<ContextWindow>,
+) -> ActiveCut {
     let window = window.into();
+    // A window counted by the plain estimate may refuse a request that fits it.
+    let may_be_refused = !window.counts_closely()
+        && dense_tokens.saturating_add(context_safety_tokens(window)) > window.tokens;
     if missing_reply_tokens(input_tokens, window) == 0
         && crate::history_compression::keeps_half_output_room(input_tokens, window)
+        && !may_be_refused
     {
         ActiveCut::Proactive
     } else {
@@ -711,6 +735,10 @@ async fn prepare_model_turn(
     if request_needs_checkpoint(&state.request_bundle, &state.analysis, state.context_window) {
         let cut = checkpoint_cut(
             before_checkpoint_tokens,
+            dense_input_tokens(
+                request_token_usage(&state.request_bundle, &state.analysis),
+                state.analysis.total_tokens,
+            ),
             window_of(&state.request_bundle, state.context_window),
         );
         let Some(outcome) = process_active_checkpoint(
@@ -1368,6 +1396,22 @@ mod tests {
     }
 
     #[test]
+    fn new_text_counts_as_dense_as_what_the_provider_counted() {
+        let usage = |counted: u64, new: i64| PromptTokenUsage {
+            used_prompt_tokens: counted + new.unsigned_abs(),
+            confirmed_prompt_tokens: counted,
+            estimated_tail_tokens: new,
+            provider_confirmed: counted > 0,
+        };
+        // 57,500 estimated, 82,800 counted, then files of 36,000 estimated:
+        // 118,800 by the plain count, but the server counts more than 131,072.
+        assert_eq!(dense_input_tokens(usage(82_800, 36_000), 93_500), 134_640);
+        // Text with fewer tokens than estimated is not scaled down.
+        assert_eq!(dense_input_tokens(usage(40_000, 10_000), 60_000), 50_000);
+        assert_eq!(dense_input_tokens(usage(0, 10_000), 10_000), 10_000);
+    }
+
+    #[test]
     fn a_request_keeps_room_for_a_useful_reply() {
         assert_eq!(missing_reply_tokens(1_000_000, 0), 0);
         // 8,192 less a reply of 512.
@@ -1377,12 +1421,33 @@ mod tests {
         assert_eq!(missing_reply_tokens(32_500, 32_768), 244);
         assert_eq!(missing_reply_tokens(125_952, 131_072), 0);
         // A small window has no room left when its checkpoint starts.
-        assert!(matches!(checkpoint_cut(32_300, 32_768), ActiveCut::Pressed));
+        assert!(matches!(
+            checkpoint_cut(32_300, 32_300, 32_768),
+            ActiveCut::Pressed
+        ));
         // A large one waits for the savings floor until nothing fits.
         assert_eq!(missing_reply_tokens(126_975, 131_072), 0);
         for (input, proactive) in [(115_000, true), (126_975, true), (126_976, false)] {
-            let cut = checkpoint_cut(input, 131_072);
+            let cut = checkpoint_cut(input, input, 131_072);
             assert_eq!(cut == ActiveCut::Proactive, proactive);
         }
+        // Nor when its text is denser than the plain estimate.
+        for (dense, proactive) in [(126_976, true), (126_977, false)] {
+            let cut = checkpoint_cut(115_000, dense, 131_072);
+            assert_eq!(cut == ActiveCut::Proactive, proactive);
+        }
+        // A window read from the server and a small one count closely already.
+        let measured = ContextWindow {
+            tokens: 131_072,
+            measured: true,
+        };
+        let cut = checkpoint_cut(115_000, 140_000, measured);
+        assert_eq!(cut, ActiveCut::Proactive);
+        let cut = checkpoint_cut(20_000, 40_000, 32_768);
+        assert_eq!(cut, ActiveCut::Proactive);
+        // A window nobody told starts no checkpoint before a refusal.
+        assert!(!crate::history_compression::checkpoint_input_pressure(
+            1_000_000, 0
+        ));
     }
 }

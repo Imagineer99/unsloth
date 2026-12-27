@@ -40,7 +40,7 @@ impl ContextWindow {
 
     /// Whether every digit and the density the provider reported count: where a
     /// wrong estimate has no room, and where a window is filled to its end.
-    const fn counts_closely(self) -> bool {
+    pub(crate) const fn counts_closely(self) -> bool {
         self.is_small() || (self.measured && self.tokens > 0)
     }
 }
