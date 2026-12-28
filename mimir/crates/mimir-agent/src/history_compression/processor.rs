@@ -57,6 +57,8 @@ const TOOL_SUMMARY_MAX_CHARS: usize = 2_000;
 const TASK_SECTION_CHARS: usize = 40_000;
 /// What is left of an older request that does not fit any more.
 const SHORT_REQUEST_CHARS: usize = 200;
+/// The start of an older answer that does not fit any more; a value it gave may stand nowhere else.
+const SHORT_ANSWER_CHARS: usize = 100;
 
 // Keeps one verbose task record from crowding out more recent actionable tasks.
 const TASK_RECORD_CHARS: usize = 4_000;
@@ -2805,7 +2807,14 @@ fn parse_push<T: for<'de> Deserialize<'de>>(line: &str, output: &mut Vec<T>) {
     }
 }
 
-/// The newest task's record is never evicted. Records past the budget lose their answers; requests go on up to `request_room`.
+fn answers(task: &mut TaskFact) -> impl Iterator<Item = &mut Option<String>> {
+    task.follow_ups
+        .iter_mut()
+        .map(|follow_up| &mut follow_up.response)
+        .chain(std::iter::once(&mut task.outcome))
+}
+
+/// The newest task's record is never evicted. Records past the budget keep the start of their answers, then only their requests, up to `request_room`.
 fn push_task_section(
     output: &mut String,
     older: &[TaskFact],
@@ -2816,16 +2825,37 @@ fn push_task_section(
     let line_chars = |line: &String| line.chars().count().saturating_add(1);
     let mut used = newest.as_ref().map_or(0, line_chars);
     let mut lines = Vec::new();
+    let line = |task: &TaskFact| serde_json::to_string(task).unwrap_or_default();
+    let without_answers = |mut task: TaskFact| {
+        answers(&mut task).for_each(|answer| *answer = None);
+        task
+    };
+    let mut older_requests = older
+        .iter()
+        .map(|task| line_chars(&line(&without_answers(bounded_task_record(task, false)))))
+        .sum::<usize>();
     for task in older.iter().rev() {
         let mut task = bounded_task_record(task, false);
-        let line = |task: &TaskFact| serde_json::to_string(task).unwrap_or_default();
         let mut record = line(&task);
+        let bare = without_answers(task.clone());
+        let bare_record = line(&bare);
+        older_requests = older_requests.saturating_sub(line_chars(&bare_record));
         if used.saturating_add(line_chars(&record)) > max_chars {
-            task.outcome = None;
-            for follow_up in &mut task.follow_ups {
-                follow_up.response = None;
+            for answer in answers(&mut task) {
+                *answer = answer.take().map(|text| {
+                    let marker = TRUNCATION_MARKER.chars().count();
+                    bounded(&text, SHORT_ANSWER_CHARS + marker)
+                });
             }
             record = line(&task);
+            // An answer never takes the room of an older request.
+            if used
+                .saturating_add(line_chars(&record))
+                .saturating_add(older_requests)
+                > request_room
+            {
+                (task, record) = (bare, bare_record);
+            }
         }
         if used.saturating_add(line_chars(&record)) > request_room {
             task.follow_ups.clear();
@@ -5904,6 +5934,17 @@ mod tests {
             assert_eq!(facts.tasks.len(), 20, "{window}");
             assert_eq!(facts.tasks[0].request, "The deadline is 10 May.");
             assert!(facts.tasks[18].outcome.is_some(), "{window}");
+            // The start of every answer where there is room, never in place of a request.
+            let answered = (0..20).filter(|index| {
+                facts.tasks[*index]
+                    .outcome
+                    .as_ref()
+                    .is_some_and(|text| text.starts_with(&format!("Answer {index}:")))
+            });
+            assert!(
+                answered.count() >= if window == 8_192 { 12 } else { 20 },
+                "{window}"
+            );
         }
     }
 
