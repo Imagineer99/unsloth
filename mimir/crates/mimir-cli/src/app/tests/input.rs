@@ -80,6 +80,50 @@ async fn answered_user_request_becomes_tool_transcript_and_resumes_agent() {
 }
 
 #[tokio::test]
+async fn a_question_answered_before_its_start_event_keeps_its_row() {
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut app = App::new_with_events(EventHandler::new_for_test());
+    attach_ask_user_agent(&mut app, calls.clone());
+    let runtime = app.session.runtime_state.clone().unwrap();
+    app.submit_prompt(prompt_submission("ask me")).await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while runtime.user_requests().pending().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    // The list of open questions is read while the events of the tool still wait.
+    app.reconcile_live_session();
+    assert!(app.state.transcript.active_user_request().is_some());
+
+    app.handle_key_events(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+        .await
+        .unwrap();
+    assert!(runtime.user_requests().pending().is_empty());
+
+    let answered = |app: &App| {
+        app.state
+            .transcript
+            .progressing_parts()
+            .iter()
+            .filter(|part| matches!(part, TurnPart::Tool(tool) if tool.ask_user_response.is_some()))
+            .count()
+    };
+    for _ in 0..32 {
+        if answered(&app) > 0 {
+            break;
+        }
+        handle_next_session_event(&mut app, "the answered question should get its row").await;
+    }
+    assert_eq!(answered(&app), 1);
+    assert!(app.state.transcript.active_user_request().is_none());
+
+    app.handle_app_event(AppEvent::Cancel).await.unwrap();
+    drain_until_stream_cancelled(&mut app).await;
+}
+
+#[tokio::test]
 async fn an_approval_answered_elsewhere_leaves_each_shown_request_with_its_own_prompt() {
     use mimir_tools::ask_user::{
         AskUserAnswer, AskUserOption, AskUserQuestion, AskUserResponse, ToolApprovalDetails,

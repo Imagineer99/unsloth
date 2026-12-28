@@ -275,6 +275,9 @@ impl TranscriptState {
             .filter(|request| request.transient)
         {
             let id = request.id().to_string();
+            if request.is_restored_question() {
+                self.active_requests.keep_answer(id.clone(), response);
+            }
             return self.settle_tool_approval(&id);
         }
         let Some(tool) = self.active_requests.complete_current(response) else {
@@ -752,6 +755,14 @@ impl TranscriptState {
     }
 
     pub(crate) fn user_request_ready(&mut self, tool_call_id: &str, request_id: &str) {
+        if let Some(tool) = self
+            .active_requests
+            .complete_answered(tool_call_id, request_id)
+        {
+            self.progressing.push_answered_user_request(tool);
+            self.mark_progressing_changed();
+            return;
+        }
         if self.active_requests.ready(tool_call_id, request_id) {
             self.mark_progressing_changed();
         }

@@ -10,6 +10,8 @@ use mimir_tools::ask_user::AskUserResponse;
 pub(super) struct ActiveRequests {
     requests: Vec<ActiveRequest>,
     ids: ToolIdTracker,
+    /// Questions answered from the request list, by request ID, until their tool is known.
+    answered: Vec<(String, AskUserResponse)>,
 }
 
 impl ActiveRequests {
@@ -58,6 +60,26 @@ impl ActiveRequests {
         let id = request.id().to_string();
         self.ids.complete(&id);
         Some(request.into_completed_tool(response))
+    }
+
+    pub(super) fn keep_answer(&mut self, request_id: String, response: AskUserResponse) {
+        self.answered.push((request_id, response));
+    }
+
+    /// The tool of a question that was answered before its start event arrived.
+    pub(super) fn complete_answered(
+        &mut self,
+        tool_call_id: &str,
+        request_id: &str,
+    ) -> Option<ToolCall> {
+        let request = self
+            .requests
+            .iter()
+            .position(|request| request.id() == tool_call_id)?;
+        let answer = self.answered.iter().position(|(id, _)| id == request_id)?;
+        let (_, response) = self.answered.remove(answer);
+        self.ids.complete(tool_call_id);
+        Some(self.requests.remove(request).into_completed_tool(response))
     }
 
     pub(super) fn commit_current_answer(&mut self) -> bool {
@@ -213,6 +235,7 @@ impl ActiveRequests {
     pub(super) fn clear(&mut self) {
         self.requests.clear();
         self.ids.clear();
+        self.answered.clear();
     }
 
     pub(super) fn has_seen_tool_id(&self, id: &str) -> bool {
