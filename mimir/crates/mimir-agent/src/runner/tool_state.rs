@@ -16,6 +16,8 @@ pub(super) struct ToolExecutionState {
 
     pending_prompt_context: Option<mimir_tools::prompt_context::PromptContextSnapshot>,
     pub(super) tool_error_counts: HashMap<String, u32>,
+    /// The end of the window cut the last reply short. A call cut short leaves no trace, so the next one would be cut there too.
+    pub(super) window_cut_reply: bool,
 }
 
 impl ToolExecutionState {
@@ -43,6 +45,7 @@ impl ToolExecutionState {
 
             pending_prompt_context: None,
             tool_error_counts: HashMap::new(),
+            window_cut_reply: false,
         }
     }
 

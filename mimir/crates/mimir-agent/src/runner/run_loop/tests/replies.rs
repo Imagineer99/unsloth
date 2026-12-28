@@ -442,3 +442,57 @@ async fn one_call_repeated_without_end_is_named_once_and_then_ends_the_run() {
         );
     }
 }
+
+#[tokio::test]
+async fn after_a_call_the_window_cut_short_the_history_is_compressed() {
+    let long = || reply(vec![call(0, "long", "{}")], StopReason::ToolUse);
+    let cut = || {
+        reply(
+            vec![call(
+                0,
+                "write_file",
+                "{\"path\": \"a.txt\", \"content\": \"one two",
+            )],
+            StopReason::MaxTokens,
+        )
+    };
+    let mut provider = ReplyScriptProvider::new([
+        long(),
+        long(),
+        cut(),
+        cut(),
+        reply(vec![answer("Done.")], StopReason::EndTurn),
+    ]);
+    provider.window = 16_384;
+    let captured = provider.clone();
+    let agent = Agent::builder()
+        .provider(provider)
+        .memory(mimir_memory::JsonlSessionStore::temporary())
+        .max_tokens(12_000)
+        .tool(LongTool)
+        .tool(mimir_tools::file_write::WriteFileTool)
+        .build()
+        .unwrap();
+
+    run_agent(&agent, RunInput::new("Write it down"))
+        .await
+        .unwrap();
+
+    let requests = captured.requests();
+    let rooms = requests
+        .iter()
+        .map(|request| request.max_tokens)
+        .collect::<Vec<_>>();
+    assert!(
+        rooms[2] < 12_000,
+        "the window leaves less than asked for: {rooms:?}"
+    );
+    assert_eq!(rooms[3], 12_000, "{rooms:?}");
+    let folded = |index: usize| {
+        requests[index]
+            .messages
+            .iter()
+            .any(|message| message.model_text().starts_with("History processor:"))
+    };
+    assert!(folded(3) && !folded(2));
+}

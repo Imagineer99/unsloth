@@ -450,6 +450,8 @@ struct ModelTurnState {
     analysis: ContextAnalysis,
 
     context_window: u64,
+    /// Output tokens asked for before the window took its share.
+    wanted_output: u32,
     retry_count: u32,
     stream_retry_count: u32,
     loading_since: Option<tokio::time::Instant>,
@@ -695,6 +697,13 @@ async fn prepare_model_turn(
     let mut state = ModelTurnState {
         request_guidance,
         guidance_names,
+        wanted_output: request_bundle
+            .model_selection
+            .model
+            .max_output_tokens
+            .map_or(request_bundle.request.max_tokens, |limit| {
+                limit.min(request_bundle.request.max_tokens)
+            }),
         request_bundle,
         analysis,
         context_window,
@@ -706,15 +715,22 @@ async fn prepare_model_turn(
     };
 
     let before_checkpoint_tokens = request_input_tokens(&state.request_bundle, &state.analysis);
-    if request_needs_checkpoint(&state.request_bundle, &state.analysis, state.context_window) {
-        let cut = checkpoint_cut(
-            before_checkpoint_tokens,
-            dense_input_tokens(
-                request_token_usage(&state.request_bundle, &state.analysis),
-                state.analysis.total_tokens,
-            ),
-            window_of(&state.request_bundle, state.context_window),
-        );
+    let window_cut_reply = std::mem::take(&mut tool_state.window_cut_reply);
+    if window_cut_reply
+        || request_needs_checkpoint(&state.request_bundle, &state.analysis, state.context_window)
+    {
+        let cut = if window_cut_reply {
+            ActiveCut::Pressed
+        } else {
+            checkpoint_cut(
+                before_checkpoint_tokens,
+                dense_input_tokens(
+                    request_token_usage(&state.request_bundle, &state.analysis),
+                    state.analysis.total_tokens,
+                ),
+                window_of(&state.request_bundle, state.context_window),
+            )
+        };
         let Some(outcome) = process_active_checkpoint(
             agent,
             event_tx,
@@ -841,6 +857,9 @@ pub(super) async fn stream_model_turn(
                 &mut response,
                 &state.request_bundle.model_selection.model.id,
             );
+            tool_state.window_cut_reply = response.stop_reason
+                == mimir_types::StopReason::MaxTokens
+                && state.request_bundle.request.max_tokens < state.wanted_output;
             return Ok(response);
         }
     }
