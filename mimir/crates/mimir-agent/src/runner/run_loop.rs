@@ -316,6 +316,9 @@ async fn run_streaming_turns(
     .await
 }
 
+const SAME_CALL_REASON: &str =
+    "The same tool call kept returning the same result, so the run ends with this answer";
+
 #[expect(
     clippy::too_many_arguments,
     reason = "turn progression needs the active control channels and execution boundary"
@@ -343,6 +346,8 @@ async fn run_turn_loop(
         .await?
         {
             state.goal_idle_rounds = 0;
+            state.first_repeatable_call = state.tool_calls.len();
+            state.told_of_repeats = false;
         }
         let Some(turn) = prepare_next_turn(
             agent,
@@ -357,6 +362,18 @@ async fn run_turn_loop(
         else {
             break;
         };
+        if super::stop::repeats_one_call(&state.tool_calls[state.first_repeatable_call..])
+            && !agent.runtime.tools.tool_runtime.has_unsettled_shell()
+        {
+            if state.told_of_repeats {
+                state.last_request = true;
+                state.guidance.push_last_answer();
+                emit_status(agent, event_tx, SAME_CALL_REASON).await;
+            } else {
+                state.told_of_repeats = true;
+                state.guidance.push_repeated_call();
+            }
+        }
 
         let response = stream_model_turn(
             agent,
@@ -656,6 +673,11 @@ struct StreamingRunState {
     goal_idle_rounds: u32,
     /// `tool_calls` length when the current goal round began.
     goal_round_first_tool_call: usize,
+    /// `tool_calls` length when the user last wrote during the run.
+    first_repeatable_call: usize,
+    /// The model was told once that its calls repeat; the next time ends the run.
+    told_of_repeats: bool,
+    last_request: bool,
     turn: u32,
     mode: SessionMode,
     plan_answer: super::plan_proposal::PlanAnswer,
@@ -695,6 +717,9 @@ impl StreamingRunState {
             goal_round_start_pending: false,
             goal_idle_rounds: 0,
             goal_round_first_tool_call: 0,
+            first_repeatable_call: 0,
+            told_of_repeats: false,
+            last_request: false,
             turn: 0,
             mode,
             plan_answer: super::plan_proposal::PlanAnswer::default(),
@@ -1104,6 +1129,18 @@ async fn handle_stop_reason_base(
     execution: &ExecutionController,
 ) -> Result<TurnAction> {
     state.last_stop_reason = response.stop_reason.clone();
+    if state.last_request {
+        if state.last_stop_reason == StopReason::ToolUse {
+            state.last_stop_reason = StopReason::EndTurn;
+        }
+        pause_running_goal(
+            agent,
+            mimir_types::GoalCause::NoProgress,
+            Some(SAME_CALL_REASON.to_string()),
+        )
+        .await?;
+        return Ok(TurnAction::Break);
+    }
     match response.stop_reason {
         StopReason::EndTurn => {
             if state.stop_policy.nudge_text_tool_call(

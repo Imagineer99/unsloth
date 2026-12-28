@@ -2,7 +2,7 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-use std::fmt::Write as _;
+use std::{fmt::Write as _, time::Duration};
 
 use sha2::{Digest, Sha256};
 
@@ -16,6 +16,10 @@ const MAX_TOKENS_RETRY_LIMIT: u32 = 3;
 const BARE_THOUGHT_LIMIT: u32 = 2;
 const DOOM_LOOP_WINDOW: usize = 6;
 const DOOM_LOOP_IDENTICAL_FAILURES: usize = 3;
+/// Far above any run seen to end with a right answer.
+pub(super) const SAME_CALL_LIMIT: usize = 100;
+/// A call that takes this long may be waiting for something, as a poll does.
+const WAITING_CALL: Duration = Duration::from_secs(1);
 // Bounded so loop detection stays cheap on long commands or generated JSON.
 const MAX_SIGNATURE_STRING_CHARS: usize = 256;
 const MAX_SIGNATURE_ARRAY_ITEMS: usize = 16;
@@ -117,6 +121,20 @@ impl StopPolicy {
 
         false
     }
+}
+
+/// True if the last calls are one call with one result, over and over, and none of them waited.
+pub(super) fn repeats_one_call(tool_calls: &[FinishedTool]) -> bool {
+    let Some(first) = tool_calls.len().checked_sub(SAME_CALL_LIMIT) else {
+        return false;
+    };
+    let last = &tool_calls[tool_calls.len() - 1];
+    // From the end, so a run that does not repeat itself costs one comparison.
+    tool_calls[first..].iter().rev().skip(1).all(|call| {
+        call.name == last.name && call.input == last.input && call.result == last.result
+    }) && tool_calls[first..]
+        .iter()
+        .all(|call| call.duration < WAITING_CALL)
 }
 
 /// True if the answer is only a tool-call envelope; text may precede a tagged one that names a known tool.
@@ -271,5 +289,37 @@ mod tests {
         assert!(!policy.nudge_text_tool_call(call, &tools));
         policy.tools_called();
         assert!(policy.nudge_text_tool_call(call, &tools));
+    }
+
+    #[test]
+    fn only_quick_calls_with_one_result_repeat() {
+        let call = |result: &str, duration: Duration| FinishedTool {
+            name: "shell".into(),
+            id: String::new(),
+            invocation_id: String::new(),
+            display_content: Vec::new(),
+            input: serde_json::json!({"command": "cat log"}),
+            result: result.into(),
+            model_result: result.into(),
+            is_error: false,
+            outcome: mimir_types::ToolOutcome::Completed,
+            details: serde_json::Value::Null,
+            output_profile: mimir_tools::ToolOutputProfile::default(),
+            presentation: mimir_tools::ToolPresentation::new(
+                mimir_tools::ToolDisplayKind::Generic,
+                "",
+            ),
+            duration,
+        };
+        let quick = Duration::from_millis(20);
+        let mut calls = vec![call("empty", quick); SAME_CALL_LIMIT];
+        assert!(repeats_one_call(&calls));
+        assert!(!repeats_one_call(&calls[1..]));
+        calls[40] = call("done", quick);
+        assert!(!repeats_one_call(&calls));
+        calls[40] = call("empty", Duration::from_secs(5));
+        assert!(!repeats_one_call(&calls), "a poll");
+        calls.extend(vec![call("empty", quick); 41]);
+        assert!(repeats_one_call(&calls));
     }
 }

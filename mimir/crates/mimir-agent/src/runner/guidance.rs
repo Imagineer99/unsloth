@@ -21,6 +21,14 @@ impl GuidanceQueue {
         self.push(RequestGuidance::RepeatedToolErrors);
     }
 
+    pub(super) fn push_repeated_call(&mut self) {
+        self.push(RequestGuidance::RepeatedCall);
+    }
+
+    pub(super) fn push_last_answer(&mut self) {
+        self.push(RequestGuidance::LastAnswer);
+    }
+
     pub(super) fn push_max_tokens_continuation(&mut self) {
         self.push(RequestGuidance::MaxTokenContinuation);
     }

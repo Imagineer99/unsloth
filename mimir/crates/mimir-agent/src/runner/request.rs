@@ -97,6 +97,7 @@ pub(super) fn build_completion_request_with_prompt_context(
     prompt_context: mimir_tools::prompt_context::PromptContextSnapshot,
 ) -> Result<CompletionRequestBundle> {
     let model = super::resolved_model(agent);
+    let last_answer = request_guidance.contains(&RequestGuidance::LastAnswer);
 
     // Mode is enforced at call time, not here, so switching modes never changes the prompt prefix.
     let goal_run = agent
@@ -167,7 +168,11 @@ pub(super) fn build_completion_request_with_prompt_context(
                 cache_affinity,
                 prompt_cache_breakpoint: cache_policy.prompt_cache_breakpoint,
                 local_cache_prompt: cache_policy.local_cache_prompt,
-                tool_choice: mimir_provider::ToolChoice::Auto,
+                tool_choice: if last_answer {
+                    mimir_provider::ToolChoice::None
+                } else {
+                    mimir_provider::ToolChoice::Auto
+                },
                 openai: agent.model.openai.clone(),
             },
         },

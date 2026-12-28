@@ -39,6 +39,9 @@ pub(crate) const REQUEST_LOCAL_GUIDANCE: &str = "request_local_guidance";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RequestGuidance {
     RepeatedToolErrors,
+    /// The last request of a run that repeats one call; it offers no tool use.
+    RepeatedCall,
+    LastAnswer,
     MaxTokenContinuation,
     TextToolCall,
     BareThought,
@@ -59,6 +62,8 @@ impl RequestGuidance {
     pub fn trace_name(&self) -> &'static str {
         match self {
             Self::RepeatedToolErrors => "repeated_tool_errors",
+            Self::RepeatedCall => "repeated_call",
+            Self::LastAnswer => "last_answer",
             Self::MaxTokenContinuation => "max_token_continuation",
             Self::TextToolCall => "text_tool_call",
             Self::BareThought => "bare_thought",
@@ -78,6 +83,8 @@ impl RequestGuidance {
             Self::AcceptancePacks { .. } => "acceptance_guidance",
             Self::FileContextChanged(_) => "file_state_alert",
             Self::RepeatedToolErrors
+            | Self::RepeatedCall
+            | Self::LastAnswer
             | Self::MaxTokenContinuation
             | Self::TextToolCall
             | Self::BareThought
@@ -94,6 +101,8 @@ impl RequestGuidance {
                 "Recent tool calls repeated a failing pattern. Use the error evidence to choose a different approach, different arguments, or a different tool."
                     .to_string()
             }
+            Self::RepeatedCall => "The same tool call has returned the same result many times in a row, and calling it again returns it again. Write your answer to the user now, from what you already know, and say what is missing or not checked. Only if something you need is still missing, make a different call.".to_string(),
+            Self::LastAnswer => "The same tool call has returned the same result many times in a row, so no more tools run in this run. Write your final answer to the user now, from what you already know, and say what is missing or not checked.".to_string(),
             Self::MaxTokenContinuation => "Continue from exactly where you stopped.".to_string(),
             Self::TextToolCall => "Your last message wrote a tool call as text, so nothing ran. Call tools through the tool-calling interface; text is shown to the user as your answer.".to_string(),
             Self::BareThought => "Your last reply held only reasoning: nothing ran and the user saw nothing. Continue the task and reason further if needed.".to_string(),
