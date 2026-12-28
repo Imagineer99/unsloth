@@ -242,6 +242,29 @@ async fn a_reply_cut_inside_a_call_runs_the_complete_calls_before_it() {
     assert!(results[1].contains("cut off before it was complete"), "{results:?}");
 }
 
+#[tokio::test]
+async fn oversized_request_has_a_typed_context_diagnostic() {
+    let prompt = " t x".repeat(10_000);
+    for window in [8_192, 32_768] {
+        let mut provider =
+            ReplyScriptProvider::new([reply(vec![answer("Done.")], StopReason::EndTurn)]);
+        provider.window = window;
+        let captured = provider.clone();
+        let agent = Agent::builder().provider(provider).build().unwrap();
+        let result = run_agent(&agent, RunInput::new(prompt.clone())).await;
+        if window == 8_192 {
+            assert_eq!(
+                mimir_types::FailureDiagnostic::from(&result.unwrap_err()),
+                mimir_types::FailureDiagnostic::ContextOverflow
+            );
+            assert!(captured.requests().is_empty());
+        } else {
+            assert_eq!(result.unwrap().text(), "Done.");
+            assert_eq!(captured.requests().len(), 1);
+        }
+    }
+}
+
 struct LongTool;
 
 #[async_trait]

@@ -600,11 +600,7 @@ async fn fit_assembled_request(
             if fit_request_output_budget(request_bundle, input_tokens, context_window) {
                 return Ok(());
             }
-            return Err(assembled_overflow_error(
-                input_tokens,
-                window,
-                "nothing is left to shorten",
-            ));
+            return Err(local_context_overflow_error(input_tokens, window));
         };
         emit_agent_event(
             agent,
@@ -637,14 +633,6 @@ fn checkpoint_cut(
     } else {
         ActiveCut::Pressed
     }
-}
-
-fn assembled_overflow_error(input_tokens: u64, window: ContextWindow, reason: &str) -> MimirError {
-    let reserve = context_safety_tokens(window);
-    let context_window = window.tokens;
-    MimirError::Provider(format!(
-        "Assembled request needs an estimated {input_tokens} input tokens plus {reserve} safety tokens, exceeding the {context_window}-token context window; recovery stopped because {reason}"
-    ))
 }
 
 async fn apply_assembled_checkpoint_outcome(

@@ -175,7 +175,9 @@ impl Diagnostics {
                     } else {
                         match completion.stop_reason.as_str() {
                             "cancelled" => "cancelled",
-                            "error" | "deadline" => "failed",
+                            "error" | "deadline" | "context_overflow" | "quota_exceeded" => {
+                                "failed"
+                            }
                             _ => "completed",
                         }
                     });

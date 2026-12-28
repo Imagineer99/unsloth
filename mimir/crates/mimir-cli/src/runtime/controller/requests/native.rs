@@ -37,6 +37,9 @@ impl PromptLease {
                     .persist_request(&input, mimir_memory::PromptCommandStatus::Started)
                     .await
                     .map_err(mimir_types::MimirError::Config)?;
+                // The summary provider can block before the first checkpoint event.
+                // Publish the persisted request to views already following this session.
+                self.actor.publish_update(SessionUpdate::State);
                 let compression = self.actor.compress_history(&self.token);
                 tokio::pin!(compression);
                 tokio::select! {

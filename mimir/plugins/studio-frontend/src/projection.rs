@@ -2,10 +2,8 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
-#[cfg(test)]
-use mimir_plugin_sdk::raw::presentation;
 use mimir_plugin_sdk::raw::{
-    agent_types as agent, session_control as api, session_observation as observed,
+    agent_types as agent, presentation, session_control as api, session_observation as observed,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -51,6 +49,9 @@ fn goal_text(value: &mut Value, remaining: &mut usize, clipped: &mut bool) {
 
 fn goal(goal: &api::GoalInfo) -> Value {
     let mut value = serde_json::to_value(goal).expect("native goal serializes");
+    if matches!(goal.cause, api::GoalCause::RuntimeFailure) {
+        value["reason"] = Value::Null;
+    }
     let mut remaining = MAX_GOAL_TEXT;
     let mut clipped = false;
     for field in ["objective", "reason", "review_gap", "alternative"] {
@@ -175,31 +176,29 @@ pub fn child(value: &api::ViewChild) -> Value {
             let (profile, pc) = prefix(&info.profile, 512);
             let (description, dc) = prefix(&info.description, 512);
             let model = info.model.as_deref().map(|model| prefix(model, 512));
-            let activity = info
-                .activity
-                .as_deref()
-                .map(|activity| prefix(activity, 512));
-            let (ended_by, ec) = info.ended_by.as_ref().map_or((Value::Null, false), |end| {
-                let (kind, message) = match end {
-                    api::ChildEnd::User => ("user", None),
-                    api::ChildEnd::Parent => ("parent", None),
-                    api::ChildEnd::Conversation => ("conversation", None),
-                    api::ChildEnd::Goal => ("goal", None),
-                    api::ChildEnd::Failure(error) => ("failure", Some(prefix(error, 512))),
-                    api::ChildEnd::Deadline => ("deadline", None),
-                    api::ChildEnd::Restart => ("restart", None),
+            // On failure the runtime copies a truncated diagnostic into activity.
+            let activity = match info.status {
+                presentation::SubagentRunStatus::Failed => None,
+                _ => info.activity.as_deref().map(|text| prefix(text, 512)),
+            };
+            let ended_by = info.ended_by.as_ref().map(|end| {
+                let kind = match end {
+                    api::ChildEnd::User => "user",
+                    api::ChildEnd::Parent => "parent",
+                    api::ChildEnd::Conversation => "conversation",
+                    api::ChildEnd::Goal => "goal",
+                    api::ChildEnd::Failure(_) => "failure",
+                    api::ChildEnd::Deadline => "deadline",
+                    api::ChildEnd::Restart => "restart",
                 };
-                (
-                    json!({"kind":kind,"message":message.map(|m|m.0)}),
-                    message.is_some_and(|m| m.1),
-                )
+                json!({"kind":kind,"message":null})
             });
             json!({"handle":info.handle,"attempt":info.attempt,"status":info.status,
                 "completion_pending":info.completion_pending,"cut":info.cut,
                 "profile":profile,"description":description,"model":model.map(|m|m.0),
                 "activity":activity.map(|a|a.0),"background":info.background,
                 "can_modify_workspace":info.can_modify_workspace,"ended_by":ended_by,
-                "clipped":pc || dc || ec || model.is_some_and(|m|m.1) || activity.is_some_and(|a|a.1) || presentation["clipped"] == true,
+                "clipped":pc || dc || model.is_some_and(|m|m.1) || activity.is_some_and(|a|a.1) || presentation["clipped"] == true,
                 "presentation":presentation})
         }
         api::ViewChild::Oversized(header) => json!({
@@ -232,10 +231,13 @@ pub fn child_detail(
         .filter(|o| o.handle == handle && o.attempt == attempt)
         .map(|o| {
             let result = o.result.as_deref().map(|text| prefix(text, MAX_TEXT));
-            let error = o.error.as_deref().map(|text| prefix(text, MAX_TEXT));
+            let error = o
+                .error
+                .as_ref()
+                .map(|_| "The subagent failed. Studio’s runtime diagnostics have the details.");
             json!({"handle":o.handle,"attempt":o.attempt,"status":o.status,
-            "result":result.map(|p|p.0),"error":error.map(|p|p.0),
-            "result_clipped":result.is_some_and(|p|p.1),"error_clipped":error.is_some_and(|p|p.1)})
+            "result":result.map(|p|p.0),"error":error,
+            "result_clipped":result.is_some_and(|p|p.1),"error_clipped":false})
         });
     json!({"child":info,"outcome":outcome})
 }
@@ -333,13 +335,15 @@ impl Projection {
         let failed = value.error.is_some()
             || matches!(
                 value.stop_reason.as_str(),
-                "error" | "deadline" | "content_filter"
+                "error" | "deadline" | "content_filter" | "context_overflow" | "quota_exceeded"
             );
         // Static text only: native error strings can carry private cleanup detail.
         let error = failed.then(|| match value.stop_reason.as_str() {
             "cancelled" => "Stopping didn't finish cleanly. Check that no work is still running.",
             "deadline" => "The request ran out of time.",
             "content_filter" => "The model provider blocked the reply.",
+            "quota_exceeded" => "Your usage limit has been reached. Try again after it resets.",
+            "context_overflow" => "This request exceeds the model’s context window. Shorten your message or choose a model with a larger window.",
             _ => "The request failed. Studio's runtime diagnostics have the details.",
         });
         json!({"type":"completed","request_id":value.request_id,"stop_reason":value.stop_reason,"failed":failed,"error":error})

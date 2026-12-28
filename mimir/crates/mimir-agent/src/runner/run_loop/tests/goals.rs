@@ -9,6 +9,7 @@ struct GoalScriptProvider {
 }
 
 enum GoalProviderStep {
+    TruncatedReview,
     Text {
         text: &'static str,
         usage: Usage,
@@ -66,6 +67,11 @@ impl Provider for GoalScriptProvider {
             .pop_front()
             .expect("goal provider script exhausted");
         match step {
+            GoalProviderStep::TruncatedReview => Ok(goal_text_response(
+                r#"{"verdict":"accept"}"#,
+                StopReason::MaxTokens,
+                Usage::default(),
+            )),
             GoalProviderStep::Text { text, usage } => {
                 Ok(goal_text_response(text, StopReason::EndTurn, usage))
             }
@@ -297,6 +303,7 @@ async fn goal_accept_requests_the_closing_report_then_ends_the_run() {
         .tool(mimir_tools::goal::FinishGoalTool::new(|_| Vec::new()))
         .memory(memory.clone())
         .session_id("goal-accept")
+        .max_tokens(4096)
         .build()
         .unwrap();
     agent.set_mode(SessionMode::Plan);
@@ -308,6 +315,9 @@ async fn goal_accept_requests_the_closing_report_then_ends_the_run() {
 
     let requests = captured.requests();
     assert_eq!(requests.len(), 3, "work, review, closing report");
+    // A gateway can hide a model's thinking capability while still counting
+    // its reasoning against the same output budget as the verdict.
+    assert_eq!(requests[1].max_tokens, 4096);
     assert_eq!(agent.recorded_mode(), Some(SessionMode::Build));
     assert!(
         crate::runner::retained_context::text(&requests[0])
@@ -509,7 +519,10 @@ async fn the_round_limit_pauses_the_goal_after_its_last_round() {
     let requests = captured.requests();
     assert_eq!(requests.len(), 2, "no third round starts");
     let retained = crate::runner::retained_context::text(&requests[1]);
-    assert!(retained.contains(r#""round":2,"reviewGap":null,"maxRounds":2"#), "{retained}");
+    assert!(
+        retained.contains(r#""round":2,"reviewGap":null,"maxRounds":2"#),
+        "{retained}"
+    );
     assert!(retained.contains("goal_state.maxRounds caps the work rounds"));
     let record = controller.snapshot().unwrap();
     assert_eq!(record.phase, mimir_types::GoalPhase::Paused);
@@ -552,6 +565,27 @@ async fn goal_review_failure_pauses_and_keeps_the_review_usage() {
                 .result
                 .contains("the goal is paused until the user resumes it")
     }));
+}
+
+#[tokio::test]
+async fn a_truncated_review_cannot_close_a_goal() {
+    let provider = GoalScriptProvider::new([finish_step(), GoalProviderStep::TruncatedReview]);
+    let agent = goal_agent(provider.clone());
+    let (input, controller) = goal_input();
+    let output = run_agent(&agent, input)
+        .await
+        .expect("review should settle");
+
+    let record = controller.snapshot().unwrap();
+    assert_eq!(record.phase, mimir_types::GoalPhase::Paused);
+    assert_eq!(record.cause, mimir_types::GoalCause::ReviewUnavailable);
+    assert_eq!(provider.requests().len(), 2);
+    assert!(
+        output
+            .tool_calls
+            .iter()
+            .any(|call| { call.is_error && call.result.contains("output limit") })
+    );
 }
 
 #[tokio::test]

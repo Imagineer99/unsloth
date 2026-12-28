@@ -25,6 +25,12 @@ fn cause(error: &str) -> Option<Cause> {
         Some(Cause::NoAnswer)
     } else if has(&["http 401", "http 403", "error 401", "error 403"]) {
         Some(Cause::Key)
+    } else if let Some((_, count)) = error.split_once("context overflow: ") {
+        let window = count
+            .split_once('/')
+            .and_then(|(_, rest)| rest.split_once(" tokens"))
+            .and_then(|(window, _)| window.parse().ok());
+        Some(Cause::Window(window))
     } else if has(&[
         "context window",
         "context size",
@@ -103,6 +109,11 @@ mod tests {
     fn a_failed_turn_names_the_next_step() {
         let url = Some("http://127.0.0.1:8080/v1");
         for (error, expected) in [
+            ("Context overflow: 14428/8192 tokens (estimate)", "-c 16384"),
+            (
+                "Context overflow: 34000/32768 tokens (estimate)",
+                "/compress",
+            ),
             (
                 r#"Provider stream error: HTTP 503: {"error":{"message":"Loading model","code":503}}"#,
                 "still loading",

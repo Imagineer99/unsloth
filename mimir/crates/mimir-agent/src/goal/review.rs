@@ -16,7 +16,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{Agent, ExecutionController};
 
-const REVIEW_MAX_TOKENS: u32 = 512;
 const REVIEW_MAX_EVIDENCE_CHARS: usize = 64_000;
 const REVIEW_MAX_MESSAGE_CHARS: usize = 12_000;
 
@@ -45,14 +44,6 @@ pub(crate) async fn review(
         cache_policy,
     );
     let reasoning = *agent.model.reasoning.lock();
-    // A reasoning model spends its output allowance on thinking, so the short cap applies only without it.
-    let thinks = model_selection.model.capabilities.thinking
-        && reasoning.effort != Some(mimir_provider::registry::ReasoningEffort::Off);
-    let max_tokens = if thinks {
-        agent.model.max_tokens
-    } else {
-        REVIEW_MAX_TOKENS.min(agent.model.max_tokens)
-    };
     let completion = CompletionRequest {
         model: model.clone(),
         messages: vec![Message::user(review_request_text(request, &evidence))],
@@ -61,7 +52,9 @@ pub(crate) async fn review(
             request_local: None,
         },
         tools: Vec::new(),
-        max_tokens,
+        // A gateway may count reasoning against output without advertising
+        // thinking controls. Use the same budget as the turn being reviewed.
+        max_tokens: agent.model.max_tokens,
         temperature: Some(0.0),
         stop_sequences: Vec::new(),
         options: mimir_provider::ProviderOptions {
@@ -108,6 +101,12 @@ pub(crate) async fn review(
             }
         }
     };
+    if response.stop_reason == mimir_types::StopReason::MaxTokens {
+        return Err(MimirError::Provider(
+            "The goal review reached the model's output limit. Increase the limit or shorten the checks, then resume."
+                .to_string(),
+        ));
+    }
     parse_verdict(&response.message.display_text(), &request.goal.done_when)
 }
 
@@ -386,10 +385,10 @@ fn review_message_text(message: &Message) -> String {
 
 fn parse_verdict(text: &str, done_when: &[GoalCriterion]) -> Result<GoalVerdict, MimirError> {
     let trimmed = text.trim();
-    let value: serde_json::Value = serde_json::from_str(trimmed).map_err(|error| {
-        MimirError::Provider(format!(
-            "The completion review returned invalid JSON: {error}"
-        ))
+    let value: serde_json::Value = serde_json::from_str(trimmed).map_err(|_| {
+        MimirError::Provider(
+            "The reviewer did not return a readable verdict. Resume the goal to retry.".to_string(),
+        )
     })?;
     let verdict = value.get("verdict").and_then(serde_json::Value::as_str);
     let reason = value

@@ -577,8 +577,11 @@ impl PluginSession for SessionAccess {
     }
 
     fn subagents(&self) -> Result<Vec<api::SubagentDescription>, SessionError> {
-        Ok(self
-            .controller()?
+        let controller = self.controller()?;
+        if !controller.configuration().settings.subagents.enabled {
+            return Ok(Vec::new());
+        }
+        Ok(controller
             .subagents()
             .types()
             .into_iter()

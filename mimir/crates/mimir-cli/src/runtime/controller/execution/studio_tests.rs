@@ -332,15 +332,30 @@ async fn studio_local_compress_prompt_admits_and_releases_summary_inference() {
 async fn studio_local_compression_api_admits_and_releases_summary_inference() {
     tokio::time::timeout(std::time::Duration::from_secs(20), async {
         let server = Server::new().await;
-        server.inference.add_permits(100);
         let temp = tempfile::tempdir().unwrap();
         let (runtime, attachment) = server.controller(temp.path()).await;
-        seed_summary_history(&attachment.controller).await;
-        attachment
-            .controller
-            .acquire_prompt()
-            .unwrap()
-            .spawn_compression(CancellationToken::new());
+        let controller = &attachment.controller;
+        seed_summary_history(controller).await;
+        // Local model preparation emits its own State updates, unlike a remote
+        // provider. Block it until the admission update has arrived on its own.
+        let preparation = controller.host_operation.lock().await;
+        let mut updates = controller.subscribe();
+        let lease = controller.acquire_prompt().unwrap();
+        let request_id = lease.id().to_owned();
+        lease.spawn_compression(CancellationToken::new());
+        // Existing viewers must learn the persisted request ID even while the
+        // summary model is blocked. No inference has permission to finish yet.
+        let (id, update) = updates.recv().await.unwrap();
+        assert_eq!(id.as_deref(), Some(request_id.as_str()));
+        assert!(matches!(update, super::super::SessionUpdate::State));
+        let state = controller.view_state().await.unwrap();
+        assert_eq!(state.active_request.as_deref(), Some(request_id.as_str()));
+        assert!(state.requests.iter().any(|request| {
+            request.id == request_id
+                && request.status == mimir_plugin::session_control::RequestStatus::Running
+        }));
+        drop(preparation);
+        server.inference.add_permits(100);
         while attachment.controller.is_busy() {
             tokio::task::yield_now().await;
         }
@@ -1151,4 +1166,78 @@ async fn studio_local_image_submission_uses_protected_vision_after_loading() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn plugin_subagent_mentions_follow_session_settings_without_dropping_profiles() {
+    use crate::runtime::config::SessionConfigChange;
+    use mimir_plugin::session_control::{self as api, SessionControl};
+
+    let server = Server::new().await;
+    let directory = tempfile::tempdir().unwrap();
+    let (runtime, attachment) = server.controller(directory.path()).await;
+    let controller = &attachment.controller;
+    let session = runtime.current("local-boundary").unwrap();
+    let mention = |name: &str| api::Input {
+        text: format!("@{name}"),
+        references: vec![],
+        skills: vec![],
+        images: vec![],
+        subagent_mentions: vec![api::SubagentSelection {
+            name: name.into(),
+            text_range: api::TextRange {
+                start: 0,
+                end: 1 + name.len() as u64,
+            },
+        }],
+    };
+    let mut settings = controller.configuration().settings;
+    settings.subagents.enabled = false;
+    controller
+        .configure(SessionConfigChange {
+            settings: Some(settings.clone()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(session.subagents().unwrap().is_empty());
+    assert!(
+        controller
+            .subagents()
+            .types()
+            .iter()
+            .any(|profile| profile.name == "explore")
+    );
+    assert!(matches!(
+        session.prompt(mention("explore"), api::Delivery::Start, None).await,
+        Err(api::SessionError::Invalid(message)) if message.contains("unavailable subagent")
+    ));
+
+    settings.subagents.enabled = true;
+    controller
+        .configure(SessionConfigChange {
+            settings: Some(settings),
+            mode: Some(SessionMode::Plan),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let profiles = session.subagents().unwrap();
+    assert!(
+        profiles
+            .iter()
+            .any(|p| p.name == "explore" && p.plan_eligible)
+    );
+    assert!(
+        profiles
+            .iter()
+            .any(|p| p.name == "general-purpose" && !p.plan_eligible)
+    );
+    assert!(matches!(
+        session.prompt(mention("general-purpose"), api::Delivery::Start, None).await,
+        Err(api::SessionError::Invalid(message)) if message.contains("not Plan-eligible")
+    ));
+    assert!(server.evidence.lock().unwrap().inference.is_empty());
+    attachment.release().await.unwrap();
+    runtime.shutdown().await.unwrap();
 }

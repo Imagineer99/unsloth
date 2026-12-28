@@ -583,7 +583,14 @@ impl SessionController {
                 crate::runtime::host::observation::guest_stop_reason(&output.stop_reason),
                 None,
             ),
-            Err(error) => ("error", Some(error.to_string())),
+            Err(error) => {
+                let reason = match error.failure_diagnostic() {
+                    mimir_types::FailureDiagnostic::ContextOverflow => "context_overflow",
+                    mimir_types::FailureDiagnostic::QuotaExceeded => "quota_exceeded",
+                    _ => "error",
+                };
+                (reason, Some(error.to_string()))
+            }
         };
         // Root completion holds lifecycle admission, so send directly rather than reacquire that lock.
         let _ = self.updates.send((None, SessionUpdate::State));

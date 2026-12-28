@@ -33,6 +33,31 @@ fn thinking(text: String) -> agent::ContentBlock {
 }
 
 #[test]
+fn saved_error_turns_never_replay_provider_diagnostics_as_replies() {
+    let diagnostic = "Provider stream error: HTTP 429: PRIVATE_PROVIDER_BODY";
+    for content in [
+        agent::MessageContent::Text(diagnostic.into()),
+        agent::MessageContent::Blocks(vec![agent::ContentBlock::DisplayText(diagnostic.into())]),
+    ] {
+        let mut record = saved("failed-turn", content);
+        assert_eq!(
+            entry(&record)[0]["text"],
+            diagnostic,
+            "ordinary text is not filtered"
+        );
+        let api::DisplayItem::Message(agent::Message::Assistant(reply)) = &mut record.item else {
+            unreachable!()
+        };
+        reply.stop_reason = Some(agent::StopReason::Error);
+        let rows = entry(&record);
+        assert_eq!(rows[0]["kind"], "notice");
+        assert_eq!(rows[0]["entry_id"], "failed-turn");
+        assert_eq!(rows[0]["at"], record.at);
+        assert!(!json!(rows).to_string().contains("PRIVATE_PROVIDER_BODY"));
+    }
+}
+
+#[test]
 fn fidelity_saved_answer_preserves_all_7171_bytes() {
     let answer = format!("{}TAIL", "x".repeat(7167));
     let rows = entry(&saved(

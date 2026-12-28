@@ -132,7 +132,7 @@ fn oversized_details_and_exact_historical_outcomes_are_bounded_not_retargeted() 
     assert_eq!(public["completion_pending"], true);
     assert_eq!(public["attempt"], 1);
     let outcome: api::ChildOutcome = serde_json::from_value(json!({
-        "handle":"agent-exact","attempt":1,"status":"failed","result":"🦀".repeat(MAX_TEXT),"error":"e".repeat(MAX_TEXT+1),
+        "handle":"agent-exact","attempt":1,"status":"failed","result":"🦀".repeat(MAX_TEXT),"error":"PRIVATE_PROVIDER_BODY",
         "changed_files":[],"usage":{"input_tokens":0,"output_tokens":0,"reasoning_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0,
             "total_tokens":0,"provider_usage":mimir_plugin_sdk::json::encode(Value::Null)}
     })).unwrap();
@@ -144,7 +144,9 @@ fn oversized_details_and_exact_historical_outcomes_are_bounded_not_retargeted() 
     );
     assert_eq!(detail["outcome"]["attempt"], 1);
     assert_eq!(detail["outcome"]["result_clipped"], true);
-    assert_eq!(detail["outcome"]["error_clipped"], true);
+    assert_eq!(detail["outcome"]["error_clipped"], false);
+    assert!(detail["outcome"]["error"].is_string());
+    assert!(!detail.to_string().contains("PRIVATE_PROVIDER_BODY"));
     assert!(detail["outcome"]["result"].as_str().unwrap().len() <= MAX_TEXT);
     assert_eq!(
         child_detail(&[], Some(&outcome), "agent-exact", 2)["outcome"],
@@ -257,6 +259,26 @@ fn child_items_carry_the_native_activity_line() {
 }
 
 #[test]
+fn failed_attempt_activity_never_publishes_the_runtime_diagnostic() {
+    let mut failed = info(2);
+    failed.status = presentation::SubagentRunStatus::Failed;
+    failed.presentation.status = failed.status;
+    failed.activity = Some("PRIVATE_PROVIDER_BODY".into());
+    let detail = child_detail(std::slice::from_ref(&failed), None, "agent-exact", 2);
+    let event = Projection::default()
+        .event(&api::ViewEvent {
+            position: 2,
+            item: api::ViewItem::Child(api::ViewChild::Child(failed)),
+        })
+        .unwrap();
+    for payload in [detail, event] {
+        assert_eq!(payload["child"]["status"], "failed");
+        assert_eq!(payload["child"]["activity"], Value::Null);
+        assert!(!payload.to_string().contains("PRIVATE_PROVIDER_BODY"));
+    }
+}
+
+#[test]
 fn a_child_item_says_who_or_what_ended_the_attempt() {
     let mut projection = Projection::default();
     let mut item = |status: &str, ended_by: Option<api::ChildEnd>| {
@@ -283,22 +305,10 @@ fn a_child_item_says_who_or_what_ended_the_attempt() {
     );
     let failed = item(
         "failed",
-        Some(api::ChildEnd::Failure("Provider returned 500".into())),
+        Some(api::ChildEnd::Failure("PRIVATE_PROVIDER_BODY".into())),
     );
-    assert_eq!(
-        failed["ended_by"],
-        json!({"kind":"failure","message":"Provider returned 500"})
-    );
-    assert_eq!(failed["clipped"], false);
-    let long = item("failed", Some(api::ChildEnd::Failure("é".repeat(400))));
-    assert_eq!(
-        long["ended_by"]["message"].as_str().unwrap(),
-        "é".repeat(256)
-    );
-    assert_eq!(
-        long["clipped"], true,
-        "a clipped failure message is disclosed"
-    );
+    assert_eq!(failed["ended_by"], json!({"kind":"failure","message":null}));
+    assert!(!failed.to_string().contains("PRIVATE_PROVIDER_BODY"));
 }
 
 #[test]

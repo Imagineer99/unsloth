@@ -144,6 +144,16 @@ mimir-memory = { path = "crates/mimir-memory", version = "0.2.8" }
 mimir-hooks = { path = "crates/mimir-hooks", version = "0.2.8" }
 mimir-test-support = { path = "crates/mimir-test-support" }
 
+# Cold plugin installs run this compiler in the CLI, the SDK checks and Studio.
+# Keep the host debuggable and build one copy of the compiler for all three.
+[profile.dev.package.cranelift-codegen]
+opt-level = 2
+debug-assertions = false
+
+[profile.dev.package.regalloc2]
+opt-level = 2
+debug-assertions = false
+
 [profile.release]
 strip = true
 lto = "thin"

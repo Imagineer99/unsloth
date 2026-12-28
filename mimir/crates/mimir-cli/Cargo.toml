@@ -107,4 +107,3 @@ tokio = { workspace = true, features = ["test-util"] }
 wat.workspace = true
 
 mimir-test-support = { workspace = true }
-

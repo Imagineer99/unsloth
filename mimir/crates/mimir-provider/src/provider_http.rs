@@ -3,8 +3,8 @@
 // Modified for Studio on 2026-12-23. The copyright above covers Unsloth's contributions only.
 
 use mimir_types::{
-    ProviderFailure, StreamEvent, classify_provider_http_failure, classify_provider_stream_failure,
-    retry_after_from_headers,
+    FailureDiagnostic, ProviderFailure, StreamEvent, classify_provider_http_failure,
+    classify_provider_stream_failure, retry_after_from_headers,
 };
 use tokio::sync::mpsc;
 
@@ -103,6 +103,11 @@ async fn send_http_error_with_timeout(
     idle_timeout: std::time::Duration,
 ) {
     let status = response.status().as_u16();
+    let no_retry = response
+        .headers()
+        .get("x-should-retry")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("false"));
     let retry_after = retry_after_from_headers(response.headers());
     let body = match tokio::time::timeout(idle_timeout, response.text()).await {
         Ok(body) => body.unwrap_or_default(),
@@ -111,7 +116,27 @@ async fn send_http_error_with_timeout(
             idle_timeout.as_secs_f64()
         ),
     };
-    send_stream_error(tx, classify(status, &body, retry_after)).await;
+    let mut failure = classify(status, &body, retry_after);
+    // Retry-After can describe a quota reset, even when replay is explicitly refused.
+    if no_retry && !failure.is_context_overflow() {
+        let diagnostic = if status == 429 && quota_exceeded(&body) {
+            FailureDiagnostic::QuotaExceeded
+        } else {
+            failure.diagnostic
+        };
+        failure = ProviderFailure::fatal(failure.message, None);
+        failure.diagnostic = diagnostic;
+    }
+    send_stream_error(tx, failure).await;
+}
+
+fn quota_exceeded(body: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(body).is_ok_and(|value| {
+        matches!(
+            value.pointer("/error/code").and_then(|code| code.as_str()),
+            Some("token_limit_reached" | "insufficient_quota")
+        )
+    })
 }
 
 pub(crate) fn provider_response_failure(
@@ -128,7 +153,74 @@ pub(crate) fn stream_failure(message: impl Into<String>, retryable_hint: bool) -
 
 #[cfg(test)]
 mod tests {
-    use super::is_loopback_url;
+    use super::*;
+    use std::time::Duration;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    async fn http_error(status: u16, directive: &str, body: &str) -> ProviderFailure {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let reply = format!(
+            "HTTP/1.1 {status} Error\r\n{directive}Retry-After: 3600\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let server = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = BufReader::new(&mut socket).lines();
+            while let Some(header) = request.next_line().await.unwrap() {
+                if header.is_empty() {
+                    break;
+                }
+            }
+            socket.write_all(reply.as_bytes()).await.unwrap();
+        };
+        let (_, response) = tokio::join!(server, client_for(&url).get(&url).send());
+        let (tx, mut rx) = mpsc::channel(1);
+        send_http_error(&tx, response.unwrap(), provider_response_failure).await;
+        let Some(StreamEvent::Error { failure }) = rx.recv().await else {
+            panic!("expected provider error");
+        };
+        failure
+    }
+
+    #[tokio::test]
+    async fn explicit_no_retry_overrides_delay_and_preserves_safe_diagnostics() {
+        let deny = "X-Should-Retry: False\r\n";
+        let quota = http_error(
+            429,
+            deny,
+            r#"{"error":{"code":"token_limit_reached","message":"secret"}}"#,
+        )
+        .await;
+        assert!(!quota.is_retryable());
+        assert_eq!(quota.retry_after(), None);
+        assert_eq!(quota.diagnostic, FailureDiagnostic::QuotaExceeded);
+
+        let other = http_error(429, deny, r#"{"error":{"message":"token_limit_reached"}}"#).await;
+        assert!(!other.is_retryable());
+        assert_eq!(
+            other.diagnostic,
+            FailureDiagnostic::ProviderHttp { status: 429 }
+        );
+        assert!(!http_error(502, deny, "bad gateway").await.is_retryable());
+        assert!(
+            http_error(400, deny, "context length exceeded")
+                .await
+                .is_context_overflow()
+        );
+    }
+
+    #[tokio::test]
+    async fn ordinary_limits_and_loading_still_wait() {
+        for directive in ["", "x-should-retry: true\r\n"] {
+            let limit = http_error(429, directive, "slow down").await;
+            assert!(limit.is_retryable());
+            assert_eq!(limit.retry_after(), Some(Duration::from_secs(3600)));
+            let loading = http_error(503, directive, "model is loading").await;
+            assert!(loading.is_retryable());
+            assert!(loading.is_model_loading());
+        }
+    }
 
     #[test]
     fn only_hosts_on_this_machine_skip_the_proxy() {

@@ -743,8 +743,10 @@ mod tests {
         assert!(observed.load(Ordering::SeqCst));
     }
 
+    // A real child process and its guardian need wall time to retire. A paused
+    // Tokio clock can advance past the cleanup deadline before the OS runs them.
     #[cfg(unix)]
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn runner_preserves_shell_deadline_metadata() {
         let agent = Agent::builder()
             .provider(mimir_test_support::NoopProvider::new())
@@ -770,7 +772,9 @@ mod tests {
         assert_eq!(shell["status"], "terminated");
         assert_eq!(shell["terminationReason"], "timeout");
         assert_eq!(shell["requestedTimeoutSeconds"], 30);
-        assert_eq!(shell["grantedTimeoutSeconds"], 2.0);
+        // The budget starts before dispatch, so the shell gets the time left.
+        let granted = shell["grantedTimeoutSeconds"].as_f64().unwrap();
+        assert!(granted > 0.0 && granted <= 2.0, "{granted}");
         assert_eq!(shell["deadlineLimited"], true);
     }
 

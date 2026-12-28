@@ -166,6 +166,25 @@ fn native_goal_lifecycle_and_reviewed_evidence_are_not_inferred_from_turns() {
     assert_eq!(reopened["goal"]["phase"], "paused");
     assert_eq!(reopened["goal"]["cause"], "restart");
     assert!(reopened["goal"]["completion"].is_null());
+    let paused = native.goal.as_mut().unwrap();
+    paused.cause = api::GoalCause::RuntimeFailure;
+    paused.reason = Some("PRIVATE_PROVIDER_BODY".into());
+    let saved = api::DisplayEntry {
+        at: "2026-10-13T05:04:00.000Z".into(),
+        answer: None,
+        id: "paused".into(),
+        item: api::DisplayItem::GoalEvent(api::GoalEvent {
+            kind: api::GoalEventKind::Paused,
+            newly_met: vec![],
+            goal: paused.clone(),
+        }),
+    };
+    assert!(!state(&native).to_string().contains("PRIVATE_PROVIDER_BODY"));
+    assert!(
+        !json!(entry(&saved))
+            .to_string()
+            .contains("PRIVATE_PROVIDER_BODY")
+    );
 }
 
 #[test]
@@ -534,6 +553,16 @@ fn terminal_failure_is_truthful_and_diagnostics_are_static() {
         ("cancelled", None, false),
         ("cancelled", Some("PRIVATE_CLEANUP"), true),
         ("error", None, true),
+        (
+            "error",
+            Some("PRIVATE_context overflow: 9999/8192 tokens"),
+            true,
+        ),
+        ("context_overflow", Some("PRIVATE_PROVIDER_ERROR"), true),
+        ("context_overflow", None, true),
+        ("quota_exceeded", Some("PRIVATE_PROVIDER_ERROR"), true),
+        ("quota_exceeded", None, true),
+        ("error", Some("PRIVATE_token_limit_reached"), true),
     ] {
         let event = api::ViewEvent {
             position: 1,
@@ -548,6 +577,18 @@ fn terminal_failure_is_truthful_and_diagnostics_are_static() {
         assert_eq!(public["failed"], failed);
         assert!(!public.to_string().contains("PRIVATE_"));
         assert_eq!(public["error"].is_null(), !failed);
+        assert_eq!(
+            public["error"]
+                .as_str()
+                .is_some_and(|message| message.contains("Shorten your message")),
+            reason == "context_overflow",
+        );
+        assert_eq!(
+            public["error"]
+                .as_str()
+                .is_some_and(|message| message.contains("usage limit")),
+            reason == "quota_exceeded",
+        );
     }
 }
 #[test]

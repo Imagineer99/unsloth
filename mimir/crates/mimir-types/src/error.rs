@@ -69,6 +69,7 @@ pub enum FailureDiagnostic {
     Cancelled,
     Authentication,
     RateLimit,
+    QuotaExceeded,
     ContextOverflow,
     ProviderHttp {
         status: u16,

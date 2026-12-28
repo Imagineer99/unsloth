@@ -33,3 +33,35 @@ fn presentation_helper_builds_a_full_row_of_the_given_kind() {
     assert!(matches!(row.preview, tool::ToolPreviewPolicy::Full));
     assert!(row.subagent.is_none() && row.running_title.is_none() && !row.quiet);
 }
+
+#[test]
+fn public_tool_rows_count_locations_without_publishing_the_paths() {
+    use mimir_plugin_sdk::public_rows::{ToolIdentity, tool_row};
+    use mimir_plugin_sdk::raw::presentation::ToolLocation;
+
+    let mut style = tool::presentation("Inspect", tool::ToolDisplayKind::FileRead);
+    for path in ["private_a", "private_b"] {
+        style.locations.push(ToolLocation {
+            path: path.into(),
+            line: None,
+        });
+    }
+    for (entry, status) in [(None, "running"), (Some("saved"), "completed")] {
+        let row = tool_row(
+            "row",
+            entry,
+            None,
+            ToolIdentity {
+                invocation: None,
+                call: "call",
+                name: "inspect",
+            },
+            Some(&style),
+            status,
+            "",
+            None,
+        );
+        assert_eq!(row["tool"]["location_count"], 2);
+        assert!(!row.to_string().contains("private_"));
+    }
+}

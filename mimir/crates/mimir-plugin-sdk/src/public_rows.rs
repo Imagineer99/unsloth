@@ -188,7 +188,7 @@ pub fn tool_row(
             "key":prefix(&g.key,128).0,"label":prefix(&g.label,256).0,"item":prefix(&g.item,256).0
         })
     });
-    json!({"id":id,"entry_id":entry,"request_id":request,"at":null,"kind":"tool","tool":{
+    let mut row = json!({"id":id,"entry_id":entry,"request_id":request,"at":null,"kind":"tool","tool":{
         "invocation_id":identity.invocation,"call_id":identity.call,"request_id":request,"name":identity.name,"title":title,
         "argument":argument,"target_path":null,"status":status,"output":output,"clipped":false,
         "historical":entry.is_some(),"output_profile":null,"outcome":null,
@@ -196,7 +196,12 @@ pub fn tool_row(
         "semantic_content":style.and_then(|p| p.semantic_content),
         "display_kind":style.map(|p| p.display_kind),
         "subagent":style.and_then(|p| p.subagent.as_ref()).map(|value| run(value, entry.is_some()))
-    }})
+    }});
+    // A single call may cover several locations. Keep the paths out of the public row.
+    if let Some(presentation) = style.filter(|p| !p.locations.is_empty()) {
+        row["tool"]["location_count"] = json!(presentation.locations.len());
+    }
+    row
 }
 
 fn public_blocks(blocks: &[agent::ContentBlock]) -> String {
@@ -242,6 +247,12 @@ pub fn message(
             };
             row["image_count"] = json!(image_count);
             vec![row]
+        }
+        // The runner journals failed attempts as assistant messages containing local diagnostics.
+        agent::Message::Assistant(value)
+            if matches!(value.stop_reason, Some(agent::StopReason::Error)) =>
+        {
+            vec![row(id, "notice", "The request failed.", entry, request)]
         }
         agent::Message::Assistant(value) => {
             let agent::MessageContent::Blocks(blocks) = &value.content else {
@@ -369,6 +380,9 @@ pub fn entry(entry: &api::DisplayEntry) -> Vec<Value> {
         api::DisplayItem::GoalEvent(value) => {
             let mut row = row(id, "goal", "", Some(id), None);
             row["goal_event"] = json!(value);
+            if matches!(value.goal.cause, api::GoalCause::RuntimeFailure) {
+                row["goal_event"]["goal"]["reason"] = Value::Null;
+            }
             vec![row]
         }
         api::DisplayItem::Compaction(_) => vec![row(
