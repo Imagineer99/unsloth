@@ -32,6 +32,42 @@ export function isRemoteServer(server: McpServerConfig): boolean {
   return /^https?:\/\//i.test(server.url.trim());
 }
 
+export function isLocalServer(server: McpServerConfig): boolean {
+  return !server.builtin_id && !isRemoteServer(server) && !normalizeMcpUrl(server.url).startsWith("studio:");
+}
+
+export function isAddedServer(server: McpServerConfig): boolean {
+  return isRemoteServer(server) || isLocalServer(server);
+}
+
+export function serverLabel(server: McpServerConfig): string {
+  return isLocalServer(server) ? server.program ?? "" : serverHost(server.url);
+}
+
+export function serverTab(
+  server: McpServerConfig,
+  catalog: readonly ConnectorEntry[],
+): "apps" | "servers" {
+  const isApp = catalog.length === 0 ? Boolean(server.connector_id) : Boolean(connectorForServer(server, catalog));
+  return isApp ? "apps" : "servers";
+}
+
+export function anotherAccountName(name: string, servers: readonly McpServerConfig[]): string {
+  const taken = new Set(servers.map((server) => server.display_name));
+  let count = 2;
+  while (taken.has(`${name} ${count}`)) count += 1;
+  return `${name} ${count}`;
+}
+
+export type ToolChoice = "allow" | "ask" | "off";
+
+export function toolChoice(server: McpServerConfig, tool: Pick<McpServerToolInfo, "name" | "changes">): ToolChoice {
+  if (server.disabled_tools?.includes(tool.name)) return "off";
+  const saved = server.tool_permissions ?? {};
+  const choice = saved[tool.name] ?? saved["*"] ?? "changes";
+  return choice === "changes" ? (tool.changes === false ? "allow" : "ask") : choice;
+}
+
 export function connectorForServer(
   server: McpServerConfig,
   catalog: readonly ConnectorEntry[],
@@ -40,7 +76,7 @@ export function connectorForServer(
   const address = (value: string) => parseUrl(value)?.href.replace(/\/+$/, "") ?? "";
   return catalog.find((entry) =>
     (!server.connector_id || server.connector_id === entry.id) &&
-    ((entry.category !== "google" && !["slack", "dropbox", "discord"].includes(entry.id)) || server.connector_id === entry.id) &&
+    ((entry.category !== "google" && !["slack", "dropbox", "discord", "telegram"].includes(entry.id)) || server.connector_id === entry.id) &&
     (entry.auth === "oauth") === server.use_oauth &&
     (entry.auth !== "token" || Object.keys(server.headers).some(
       (key) => key.toLowerCase() === entry.token_header?.toLowerCase(),
@@ -62,16 +98,39 @@ export function signInKeyFor(
 
 export type ConnectorView =
   | { kind: "list" }
-  | { kind: "connect"; entryId: string | null; editId?: string }
+  | { kind: "connect"; entryId: string | null; editId?: string; anotherOf?: string; local?: boolean; name?: string }
+  | { kind: "settings"; serverId: string }
   | { kind: "detail"; serverId: string; fromGoogle?: boolean }
   | { kind: "google" };
 
 export function sameConnectorView(a: ConnectorView, b: ConnectorView): boolean {
-  if (a.kind === "detail" && b.kind === "detail") return a.serverId === b.serverId;
+  if ((a.kind === "detail" || a.kind === "settings") && a.kind === b.kind) return a.serverId === b.serverId;
   if (a.kind === "connect" && b.kind === "connect") {
-    return a.entryId === b.entryId && (a.editId ?? null) === (b.editId ?? null);
+    return a.entryId === b.entryId && (a.editId ?? null) === (b.editId ?? null) && (a.anotherOf ?? null) === (b.anotherOf ?? null);
   }
   return a.kind === b.kind;
+}
+
+export function inPopup(view: ConnectorView): boolean {
+  return view.kind === "connect" && !view.entryId && !view.editId && !view.anotherOf;
+}
+
+// "mcp.example.com/mcp" is what people paste; only a bare host gets a scheme, never a command or another scheme.
+export function completeConnectorUrl(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed || /\s/.test(trimmed) || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return trimmed;
+  const host = trimmed.split(/[/?#]/, 1)[0].replace(/:\d+$/, "");
+  const local = host === "localhost" || host === "[::1]" || /^127(\.\d{1,3}){3}$/.test(host);
+  if (!local && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host)) return trimmed;
+  return `${local ? "http" : "https"}://${trimmed}`;
+}
+
+// Keeps enough to recognise the account in a screenshot or over a shoulder, not enough to read it.
+export function maskAccount(account: string): string {
+  const at = account.lastIndexOf("@");
+  const [name, domain] = at > 0 ? [account.slice(0, at), account.slice(at)] : [account, ""];
+  const lead = name.startsWith("@") ? 2 : 1;
+  return `${name.slice(0, lead)}${"•".repeat(Math.min(6, Math.max(2, name.length - lead)))}${domain}`;
 }
 
 export function canParseUrl(value: string): boolean {
@@ -102,11 +161,15 @@ export function matchesConnector(
 ): boolean {
   const haystack = [
     server.display_name,
-    serverHost(server.url),
+    serverLabel(server),
     entry && searchable(entry),
     entry?.category === "google" && "google workspace",
   ].filter(Boolean).join(" ").toLowerCase();
   return hasTerms(haystack, query);
+}
+
+export function connectorNeedsSignIn(server: McpServerConfig, state?: ConnectorAuthState): boolean {
+  return server.use_oauth && (state === "signed_out" || state === "expired");
 }
 
 export function menuConnectors(
@@ -117,8 +180,52 @@ export function menuConnectors(
   return servers.filter(isRemoteServer).flatMap((server) => {
     const entry = connectorForServer(server, catalog);
     const description = entry ? entry.description.split(". ")[0].replace(/\.$/, "") : serverHost(server.url);
-    return hasTerms(`${server.display_name} ${description}`.toLowerCase(), query) ? [{ server, entry, description }] : [];
+    return matchesConnector(server, entry, query) ? [{ server, entry, description }] : [];
   });
+}
+
+const MENU_SUGGEST_UNTIL = 2;
+export const MENU_CONNECTOR_ROWS = 5;
+
+export function rankMenuConnectors<T extends { server: McpServerConfig }>(
+  rows: readonly T[],
+  recent: readonly string[],
+  query = "",
+): T[] {
+  if (query) return [...rows];
+  const rank = (row: T) => {
+    const at = recent.indexOf(row.server.id);
+    return at >= 0 ? at : recent.length;
+  };
+  return rows
+    .map((row, index) => ({ row, index, rank: rank(row) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .slice(0, MENU_CONNECTOR_ROWS)
+    .map(({ row }) => row);
+}
+
+export function hiddenActiveConnectors<T extends { server: McpServerConfig }>(
+  rows: readonly T[],
+  shown: readonly T[],
+  isActive: (server: McpServerConfig) => boolean,
+  revealed: readonly string[] = [],
+): T[] {
+  return rows.filter((row) => !shown.includes(row) && (revealed.includes(row.server.id) || isActive(row.server)));
+}
+
+const MENU_DEFAULT_IDS = ["gmail", "google-drive", "telegram", "google-calendar", "google-docs", "slack", "discord"];
+
+export function menuSuggestedConnectors(
+  servers: readonly McpServerConfig[],
+  catalog: readonly ConnectorEntry[],
+  query = "",
+): ConnectorEntry[] {
+  if (!query && servers.filter(isRemoteServer).length >= MENU_SUGGEST_UNTIL) return [];
+  const added = new Set(servers.flatMap((server) => connectorForServer(server, catalog)?.id ?? []));
+  const candidates = query.trim() ? catalog : MENU_DEFAULT_IDS.flatMap((id) => catalog.filter((entry) => entry.id === id));
+  return candidates.filter(
+    (entry) => !added.has(entry.id) && hasTerms(`${entry.name} ${entry.description}`.toLowerCase(), query),
+  );
 }
 
 export function googleWorkspaceMatches(
@@ -151,6 +258,7 @@ export function buildConnectorGallery(
 }
 
 export interface ConnectorProbe {
+  telegramWebhook?: boolean;
   discordApp?: McpServerProbeResult["discord_app"];
   ok: boolean;
   toolCount: number;
@@ -183,18 +291,30 @@ export function connectorStatus(
   if (options.signingIn) return { tone: "muted", label: t("settings.connectors.signingIn") };
   if (options.checking) return { tone: "muted", label: t("settings.apiKeys.decisionApi.checking") };
   const probe = options.probe;
+  const refusal = server.probe_error
+    ? { detail: server.probe_error, full: server.probe_error }
+    : {};
   if (server.use_oauth) {
     if (options.authState === "expired") {
-      return { tone: "warn", label: t("settings.connectors.expired"), action: "reconnect" };
+      return { tone: "warn", label: t("settings.connectors.expired"), action: "reconnect", ...refusal };
     }
     if (options.authState === "signed_out" || (probe && probeRequiresSignIn(probe))) {
-      return { tone: "warn", label: t("settings.connectors.signedOut"), action: "sign-in" };
+      return { tone: "warn", label: t("settings.connectors.signedOut"), action: "sign-in", ...refusal };
     }
+  }
+  if (server.probe_error) {
+    return { tone: "error", label: t("settings.connectors.failed"), action: "check", ...refusal };
+  }
+  if (server.use_oauth && !options.authState && server.is_enabled) {
+    return { tone: "warn", label: t("settings.resources.environment.unknown"), action: "check" };
   }
   if (!server.is_enabled && !probe) return { tone: "muted", label: t("settings.mcp.status.off") };
   if (probe && !probe.ok) {
     const message = (probe.error ?? "").trim() || t("settings.connectors.failed");
     return { tone: "error", label: t("settings.connectors.failed"), detail: message, full: message, action: "check" };
+  }
+  if (probe?.telegramWebhook) {
+    return { tone: "warn", label: "Send only", detail: "Telegram webhook active", action: "check" };
   }
   if (probe) {
     return {
@@ -207,6 +327,14 @@ export function connectorStatus(
     tone: "muted",
     label: server.use_oauth ? t("settings.connectors.signedIn") : t("studio.preview.ready"),
   };
+}
+
+// Connectors that need the user (sign-in, a failed check) lead the list; the rest keep their order.
+export function attentionFirst<T>(rows: readonly T[], statusOf: (row: T) => ConnectorStatus): T[] {
+  const needs = (row: T) => (statusOf(row).action ? 0 : 1);
+  return rows.map((row, index) => ({ row, index })).sort(
+    (a, b) => needs(a.row) - needs(b.row) || a.index - b.index,
+  ).map(({ row }) => row);
 }
 
 function offToolCount(server: McpServerConfig, probe: ConnectorProbe): number {
@@ -252,6 +380,20 @@ export function tokenHeaders(
   return { [header]: value.startsWith(prefix) ? value : `${prefix}${value}` };
 }
 
+export function connectorClientReady(
+  values: { auth: ConnectorAuth; clientId: string; clientSecret: string },
+  needsClient: boolean,
+  entry: ConnectorEntry | null,
+  editing: McpServerConfig | null,
+): boolean {
+  if (values.auth !== "oauth") return true;
+  const id = values.clientId.trim();
+  if (!id) return !needsClient && !values.clientSecret;
+  const needsSecret = needsClient && entry?.id !== "dropbox" && (entry?.needs_client || entry?.slack_scopes);
+  return !needsSecret || Boolean(values.clientSecret ||
+    (editing?.has_oauth_client_secret && id === editing.oauth_client_id));
+}
+
 export function connectorEdits(
   server: McpServerConfig,
   input: {
@@ -280,8 +422,8 @@ export function connectorEdits(
   if (input.slackPermissions && slackPermissionsChanged(server, input.slackPermissions)) {
     patch.slackPermissions = input.slackPermissions;
   }
+  if (input.name && server.display_name !== input.name) patch.displayName = input.name;
   if (!input.catalog) {
-    if (server.display_name !== input.name) patch.displayName = input.name;
     if (server.url !== input.url) patch.url = input.url;
   }
   if (oauth !== server.use_oauth) {
@@ -319,7 +461,7 @@ export function slackAppSetup(
 ) {
   const user = [...groups.public, ...selected.flatMap((group) => groups[group])];
   const manifest = {
-    display_information: { name: "Unsloth Studio", description: "Search and read Slack channels in Unsloth Studio" },
+    display_information: { name: "Unsloth", description: "Search and read Slack channels in Unsloth" },
     oauth_config: { redirect_urls: [callback], scopes: { user } },
     settings: { is_mcp_enabled: true },
   };

@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import secrets
 import sys
+import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, Optional
@@ -29,6 +32,7 @@ _HUBSPOT_CLIENT_HINT = (
 )
 DROPBOX_URL = "https://api.dropboxapi.com/2"
 DISCORD_URL = "https://discord.com/api/v10"
+TELEGRAM_URL = "https://api.telegram.org"
 _SLACK_ENV = ("UNSLOTH_SLACK_MCP_CLIENT_ID", "UNSLOTH_SLACK_MCP_CLIENT_SECRET")
 _SLACK_OAUTH = {
     "issuer": "https://mcp.slack.com",
@@ -131,30 +135,6 @@ def _google(
 
 CONNECTORS: tuple[Connector, ...] = (
     _popular(
-        "slack",
-        "Slack",
-        "Search and read public channels.",
-        "https://mcp.slack.com/mcp",
-        "https://docs.slack.dev/ai/slack-mcp-server",
-        needs_client = True,
-        client_env = _SLACK_ENV,
-    ),
-    _popular(
-        "dropbox",
-        "Dropbox",
-        "Find, browse and read files in Dropbox.",
-        DROPBOX_URL,
-        "https://developers.dropbox.com/oauth-guide",
-        needs_client = True,
-        client_env = ("UNSLOTH_DROPBOX_MCP_CLIENT_ID", "UNSLOTH_DROPBOX_MCP_CLIENT_SECRET"),
-        client_hint = (
-            "Choose Scoped access, then Full Dropbox for existing files or App folder for a dedicated folder. "
-            "In Permissions, enable account_info.read, files.metadata.read and files.content.read. "
-            "Submit changes and copy the app key from Settings."
-        ),
-        scopes = ("account_info.read", "files.metadata.read", "files.content.read"),
-    ),
-    _popular(
         "discord",
         "Discord",
         "Read channel messages with a bot.",
@@ -168,6 +148,30 @@ CONNECTORS: tuple[Connector, ...] = (
             "the bot token. You can add the bot to a server after connecting."
         ),
         token_url = "https://discord.com/developers/applications",
+    ),
+    _popular(
+        "telegram",
+        "Telegram",
+        "Read recent messages sent to a Telegram bot and reply.",
+        TELEGRAM_URL,
+        "https://core.telegram.org/bots/features#botfather",
+        auth = "token",
+        token_header = "Authorization",
+        token_prefix = "Bot ",
+        token_hint = (
+            "Message @BotFather, send /newbot and copy the token it gives you. Then message "
+            "your bot or add it to a group: it only sees messages sent after that."
+        ),
+        token_url = "https://t.me/BotFather",
+    ),
+    _popular(
+        "slack",
+        "Slack",
+        "Search and read public channels.",
+        "https://mcp.slack.com/mcp",
+        "https://docs.slack.dev/ai/slack-mcp-server",
+        needs_client = True,
+        client_env = _SLACK_ENV,
     ),
     _popular(
         "notion",
@@ -224,6 +228,21 @@ CONNECTORS: tuple[Connector, ...] = (
         "Create and edit designs.",
         "https://mcp.canva.com/mcp",
         "https://www.canva.dev/docs/connect/canva-mcp-server-setup/",
+    ),
+    _popular(
+        "dropbox",
+        "Dropbox",
+        "Find, browse and read files in Dropbox.",
+        DROPBOX_URL,
+        "https://developers.dropbox.com/oauth-guide",
+        needs_client = True,
+        client_env = ("UNSLOTH_DROPBOX_MCP_CLIENT_ID", "UNSLOTH_DROPBOX_MCP_CLIENT_SECRET"),
+        client_hint = (
+            "Choose Scoped access, then Full Dropbox for existing files or App folder for a dedicated folder. "
+            "In Permissions, enable account_info.read, files.metadata.read and files.content.read. "
+            "Submit changes and copy the app key from Settings."
+        ),
+        scopes = ("account_info.read", "files.metadata.read", "files.content.read"),
     ),
     _google(
         "gmail",
@@ -287,6 +306,20 @@ CONNECTORS: tuple[Connector, ...] = (
         "https://docs.stripe.com/mcp",
     ),
     _work(
+        "sentry",
+        "Sentry",
+        "Look into errors, traces and releases.",
+        "https://mcp.sentry.dev/mcp",
+        "https://docs.sentry.io/product/sentry-mcp/",
+    ),
+    _work(
+        "cloudflare",
+        "Cloudflare",
+        "Manage Workers, storage and DNS.",
+        "https://mcp.cloudflare.com/mcp",
+        "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/",
+    ),
+    _work(
         "supabase",
         "Supabase",
         "Query and manage databases.",
@@ -324,10 +357,144 @@ CONNECTORS: tuple[Connector, ...] = (
 )
 
 _BY_ID = {connector.id: connector for connector in CONNECTORS}
-NATIVE_URLS = frozenset({DROPBOX_URL, DISCORD_URL})
+NATIVE_URLS = frozenset({DROPBOX_URL, DISCORD_URL, TELEGRAM_URL})
 _GOOGLE_BY_URL = {entry.url: entry for entry in CONNECTORS if entry.client_env == _GOOGLE_ENV}
 _DRAFT_WRITES = frozenset({"create_draft", "update_draft"})
 _DRAFT_TOOLS = _DRAFT_WRITES | {"list_drafts", "get_draft"}
+
+
+# Long Drive tokens get short in-memory refs, scoped to chat, user, grant and listing.
+_drive_pages = deque(maxlen = 128)
+_drive_pages_lock = threading.Lock()
+_DRIVE_PAGE_PREFIX = "studio-page-"
+
+
+def drive_page_scope(url, tool, args, scope, oauth):
+    if (
+        url == _BY_ID["google-drive"].url
+        and tool in ("search_files", "list_recent_files")
+        and scope
+        and oauth.get("oauth_session")
+        and oauth.get("oauth_scopes")
+    ):
+        return (
+            _account(),
+            scope,
+            oauth["oauth_session"],
+            tool,
+            args.get("query"),
+            args.get("orderBy"),
+        )
+    return None
+
+
+def _remember_drive_page(scope, token: str, file_ids: tuple) -> str:
+    ref = _DRIVE_PAGE_PREFIX + secrets.token_hex(5)
+    with _drive_pages_lock:
+        _drive_pages.append((scope, ref, token, file_ids, time.monotonic() + 900))
+    return ref
+
+
+def resolve_drive_page(scope, args: dict) -> tuple[Optional[dict], tuple]:
+    ref = args.get("pageToken")
+    if not isinstance(ref, str) or not ref.startswith(_DRIVE_PAGE_PREFIX):
+        return args, ()
+    with _drive_pages_lock:
+        for owner, key, token, file_ids, expiry in reversed(_drive_pages):
+            if key == ref and owner == scope and time.monotonic() < expiry:
+                return {**args, "pageToken": token}, file_ids
+    return None, ()
+
+
+def _drive_id(row) -> Optional[str]:
+    value = row.get("id") if isinstance(row, dict) else None
+    return value if isinstance(value, str) and value else None
+
+
+def drive_search_ids(result) -> tuple[tuple, bool]:
+    """File IDs and whether a next page exists, from structured or text-only JSON results."""
+    if result is None or getattr(result, "is_error", False):
+        return (), False
+    data = getattr(result, "structured_content", None)
+    if data is None:
+        texts = [
+            block.text
+            for block in getattr(result, "content", None) or ()
+            if getattr(block, "type", None) == "text" and isinstance(block.text, str)
+        ]
+        try:
+            data = json.loads(texts[0]) if len(texts) == 1 else None
+        except (ValueError, RecursionError):
+            data = None
+    rows = data.get("files") if isinstance(data, dict) and "error" not in data else None
+    if not isinstance(rows, list):
+        return (), False
+    ids = tuple(_drive_id(row) for row in rows)
+    token = data.get("nextPageToken")
+    return (ids if all(ids) else ()), isinstance(token, str) and bool(token)
+
+
+def describe_search_page(
+    url: str,
+    tool: str,
+    structured: Any,
+    body: str,
+    page_scope = None,
+    seen: tuple = (),
+) -> str:
+    """Keep page counts and Drive continuation tokens ahead of long file metadata."""
+    if url == _BY_ID["google-drive"].url and tool in ("search_files", "list_recent_files"):
+        provider, key, noun = "Google Drive", "files", "file"
+    elif url == _BY_ID["notion"].url and tool == "notion-search":
+        provider, key, noun = "Notion", "results", "result"
+    else:
+        return body
+
+    parsed = None
+    if structured is None or key == "files":
+        try:
+            parsed = json.loads(body)
+        except (ValueError, RecursionError):
+            pass
+        if structured is None:
+            structured = parsed
+    if not isinstance(structured, dict) or "error" in structured:
+        return body
+    items = structured.get(key)
+    # Drive omits the files field on an empty page; do not infer zero from any other body.
+    if key == "files" and not structured and body.strip() == "{}":
+        items = []
+    if not isinstance(items, list):
+        return body
+    # Drive puts the token after the files, where a clipped result loses it.
+    hint = ""
+    if key == "files" and isinstance(parsed, dict) and "error" not in parsed:
+        token = parsed.get("nextPageToken")
+        if seen and parsed.get("files") == items:
+            fresh = [row for row in items if _drive_id(row) not in seen]
+            if items and not fresh and token:
+                return "Error: Drive repeated this page. Retry the search with a larger pageSize."
+            if len(fresh) != len(items):
+                items = fresh
+                parsed = {**parsed, "files": fresh}
+                body = json.dumps(parsed, ensure_ascii = False, separators = (",", ":"))
+        if isinstance(token, str) and token:
+            page = {"nextPageToken": token, **parsed}
+            if page_scope and 32 < len(token) <= 8192:
+                ids = ()
+                if tool == "search_files":
+                    recent = tuple(filter(None, map(_drive_id, items[-128:])))
+                    ids = (seen + recent)[-128:]
+                page["nextPageToken"] = _remember_drive_page(page_scope, token, ids)
+            body = json.dumps(page, ensure_ascii = False, separators = (",", ":"))
+            hint = (
+                " More files are available. If this page is cut off, retry it with a smaller "
+                "pageSize before using nextPageToken as pageToken."
+            )
+    count = len(items)
+    return (
+        f"{provider} returned {count} {noun}{'' if count == 1 else 's'} on this page.{hint}\n{body}"
+    )
 
 
 def google_connector(url: str) -> Optional[Connector]:
@@ -461,6 +628,22 @@ def saved_google_secret(client_id: str, rows: list[dict]) -> Optional[str]:
     return next(filter(None, saved), None)
 
 
+def saved_client_secret(connector_id: str, client_id: str, rows: list[dict]) -> Optional[str]:
+    if is_google(connector_id):
+        return saved_google_secret(client_id, rows)
+    return next(
+        (
+            row["oauth_client_secret"]
+            for row in rows
+            if row.get("oauth_client_secret")
+            and row.get("connector_id") == connector_id
+            and row.get("oauth_client_id") == client_id
+            and connector_for_row(row)
+        ),
+        None,
+    )
+
+
 def _configured_client(entry: Connector) -> bool:
     key, secret = env_client(entry)
     return bool(key and (secret or entry.id == "dropbox"))
@@ -532,6 +715,9 @@ class SignInFlow:
     attempts: int = 0
     fresh: bool = False
     dropbox_code_required: bool = False
+    needs_client: bool = False
+    signed_in: bool = True
+    loading_tools: bool = False
 
     def public(self) -> dict:
         return {
@@ -541,6 +727,7 @@ class SignInFlow:
             "status": self.status,
             "authorization_url": self.authorization_url if self.status == "waiting" else None,
             "error": self.error,
+            "needs_client": self.needs_client,
             "tool_count": self.tool_count,
         }
 
@@ -717,11 +904,13 @@ async def start_sign_in(
 ) -> SignInFlow:
     from core.inference.mcp_client import (
         clear_oauth_tokens_async,
+        connection_error_detail,
         find_error,
         oauth_client_kwargs,
+        registration_refused,
+        server_unreachable,
         sign_in_required,
     )
-    from utils.utils import safe_curated_detail
 
     _prune()
     cancel_server_flows(server["id"])
@@ -745,7 +934,7 @@ async def start_sign_in(
             tools = await _list_signed_in(server, flow, oauth)
             if flow.status == "cancelled":
                 return
-            await on_connected(server, tools, oauth["oauth_session"])
+            await on_connected(server, tools, oauth["oauth_session"] if flow.signed_in else None)
             flow.tool_count = len(tools)
             flow.status = "connected"
         except asyncio.CancelledError:
@@ -763,7 +952,22 @@ async def start_sign_in(
                 logger.warning(
                     "mcp_connectors.sign_in_failed", server_id = server["id"], error = str(exc)
                 )
-                flow.error = safe_curated_detail(_innermost(exc), "Sign-in failed. Try again.")
+                flow.needs_client = registration_refused(exc)
+                if is_google(server.get("connector_id")) and server_unreachable(exc):
+                    if flow.loading_tools:
+                        reason = (
+                            f"Sign-in succeeded, but Studio could not reach {flow.server_name} "
+                            "to load its tools."
+                        )
+                    elif flow.authorization_url:
+                        reason = "Studio could not reach Google to finish signing in."
+                    else:
+                        reason = "Studio could not reach the Google sign-in page."
+                    flow.error = f"{reason} Check the network connection and try again."
+                else:
+                    flow.error = connection_error_detail(
+                        exc, server["url"], "Sign-in failed. Try again."
+                    )
             flow.status = "failed"
         finally:
             flow.finished_at = time.monotonic()
@@ -844,8 +1048,9 @@ async def _list_signed_in(server: dict, flow: SignInFlow, oauth: dict):
     from core.inference.mcp_client import (
         OAUTH_FLOW_WEB,
         list_tools_async,
+        oauth_client_kwargs,
         oauth_sign_in_state,
-        parse_server_headers,
+        connection_headers,
         probe_timeout,
     )
 
@@ -862,9 +1067,10 @@ async def _list_signed_in(server: dict, flow: SignInFlow, oauth: dict):
     elif (entry := connector_for_row(server)) and entry.needs_client:
         if not oauth.get("oauth_client_id") or not oauth.get("oauth_client_secret"):
             raise SignInError(f"Add your {entry.name} OAuth client before signing in.")
+    flow.loading_tools = True
     tools = await list_tools_async(
         url = url,
-        headers = parse_server_headers(server),
+        headers = connection_headers(server),
         # Consent already happened for scoped and native sign-ins: discovery is a plain probe.
         timeout = probe_timeout(url, True, OAUTH_FLOW_WEB)
         if scoped or native
@@ -874,20 +1080,14 @@ async def _list_signed_in(server: dict, flow: SignInFlow, oauth: dict):
         **oauth,
     )
     if await oauth_sign_in_state(url, **oauth) != "signed_in":
-        raise SignInError(f"{flow.server_name} answered without asking for a sign-in.")
+        # Custom servers without sign-in still connect; an existing sign-in is never traded for that.
+        if (
+            server.get("connector_id")
+            or await oauth_sign_in_state(url, **oauth_client_kwargs(server)) == "signed_in"
+        ):
+            raise SignInError(f"{flow.server_name} answered without asking for a sign-in.")
+        flow.signed_in = False
     return tools
-
-
-if sys.version_info >= (3, 11):
-    _ExceptionGroup = BaseExceptionGroup  # novermin
-else:
-    from exceptiongroup import BaseExceptionGroup as _ExceptionGroup  # novermin, the backport
-
-
-def _innermost(error: BaseException) -> BaseException:
-    while isinstance(error, _ExceptionGroup) and error.exceptions:
-        error = error.exceptions[0]
-    return error
 
 
 async def shutdown_flows() -> None:
