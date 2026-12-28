@@ -13,20 +13,43 @@ PACKAGE = "mimir:compatibility-worlds"
 
 CASES = [
     ("host provider additive minor", "host-provider-prev", "host-provider-additive", True),
-    ("host provider incompatible major/signature", "host-provider-prev", "host-provider-breaking", False),
+    (
+        "host provider incompatible major/signature",
+        "host-provider-prev",
+        "host-provider-breaking",
+        False,
+    ),
     ("guest callback compatible patch", "guest-callback-prev", "guest-callback-patch", True),
-    ("guest callback newly required function", "guest-callback-prev", "guest-callback-required", False),
-    ("guest callback incompatible major/signature", "guest-callback-prev", "guest-callback-breaking", False),
+    (
+        "guest callback newly required function",
+        "guest-callback-prev",
+        "guest-callback-required",
+        False,
+    ),
+    (
+        "guest callback incompatible major/signature",
+        "guest-callback-prev",
+        "guest-callback-breaking",
+        False,
+    ),
 ]
 
 
 def main() -> int:
     for label, previous, new, expected in CASES:
         command = [
-            "wasm-tools", "component", "semver-check", "--color", "never",
-            "--prev", f"{PACKAGE}/{previous}", "--new", f"{PACKAGE}/{new}", str(WIT),
+            "wasm-tools",
+            "component",
+            "semver-check",
+            "--color",
+            "never",
+            "--prev",
+            f"{PACKAGE}/{previous}",
+            "--new",
+            f"{PACKAGE}/{new}",
+            str(WIT),
         ]
-        result = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
+        result = subprocess.run(command, cwd = ROOT, text = True, capture_output = True)
         passed = result.returncode == 0
         print(f"{label}: {'compatible' if passed else 'incompatible'}")
         if passed != expected:
