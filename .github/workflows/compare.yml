@@ -1,0 +1,44 @@
+name: PR 27943 synthetic approval A-B
+on:
+  pull_request:
+    branches: [fix/pr-27943-4fdf6d5-ci-base]
+    types: [opened, synchronize]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'Imagineer99/unsloth' && github.head_ref == 'fix/pr-27943-4fdf6d5-ci'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: unslothai/unsloth
+          ref: 4a87b8db681b81af13c4710bd73a8b21c3b2ac88
+          path: base
+          persist-credentials: false
+          sparse-checkout: studio/backend
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: unslothai/unsloth
+          ref: 4fdf6d5e1d615aba54a2ca47e1eabd4e0e2542e8
+          path: head
+          persist-credentials: false
+          sparse-checkout: studio/backend
+      - run: python -m pip install "pytest<9.2" structlog filelock psutil huggingface_hub httpx pydantic fastapi pyjwt cryptography bcrypt python-multipart requests packaging platformdirs pillow markdown-it-py pyyaml
+      - name: Base behavior
+        run: python -B probe.py base
+      - name: Head behavior and grant diagnostics
+        if: success() || failure()
+        run: python -B probe.py head
+
