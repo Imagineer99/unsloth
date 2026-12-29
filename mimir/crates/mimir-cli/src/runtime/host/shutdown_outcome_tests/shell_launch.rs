@@ -67,6 +67,47 @@ async fn shell(agent: &mimir_agent::Agent, command: &str) -> mimir_agent::Finish
 }
 
 #[tokio::test]
+async fn required_session_plugin_must_be_enabled_and_activate_before_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut runtime = RuntimeHost::new(
+        ConfigStore::from_agent_dir(dir.path()),
+        SessionFrontend::Headless,
+    );
+    let id = "com.example.required";
+    runtime.required_session_plugins = Arc::from([id.to_owned()]);
+    let source =
+        include_str!("../../../../../mimir-plugin/src/carrier_tests/testdata/valid_component.wat");
+    let settings = dir.path().join(".mimir/settings.json");
+    std::fs::create_dir(settings.parent().unwrap()).unwrap();
+    for enabled in [false, true] {
+        let guest = if enabled {
+            plugin_component(
+                &source.replace("call $drop-context", "call $drop-context unreachable"),
+            )
+        } else {
+            plugin_component(source)
+        };
+        install_guest(dir.path(), id, &guest);
+        std::fs::write(
+            &settings,
+            serde_json::json!({"plugins": {(id): {"enabled": enabled}}}).to_string(),
+        )
+        .unwrap();
+        let config = SessionConfig::with_id(dir.path(), format!("required-{enabled}"));
+        let error = runtime
+            .open_session(required_mcp_open(&config, &[]), None)
+            .await
+            .unwrap_err();
+        let SessionOpenError::Composed { mut host, error } = error else {
+            panic!("expected a session composition error");
+        };
+        assert!(error.to_string().contains(id), "{error}");
+        assert_eq!(!host.plugin_mounts().is_empty(), enabled);
+        assert!(runtime.close_session(&mut host).await.completed());
+    }
+}
+
+#[tokio::test]
 async fn an_sdk_plugin_wraps_refuses_or_passes_parent_and_subagent_shell_launches() {
     let tempdir = tempfile::tempdir().unwrap();
     install_guest(
@@ -98,8 +139,21 @@ async fn an_sdk_plugin_wraps_refuses_or_passes_parent_and_subagent_shell_launche
         "Shell launch refused: the fixture refuses `echo refuse`"
     );
 
+    let child = child(&builder, &host);
+    let from_child = shell(&child, "printf child").await;
+    assert!(
+        from_child.result.contains("launched by guest: build user-"),
+        "{}",
+        from_child.result
+    );
+
+    drop((parent, child));
+    assert!(runtime.close_session(&mut host).await.completed());
+}
+
+fn child(builder: &crate::agent::MimirAgentBuilder, host: &SessionHost) -> mimir_agent::Agent {
     let connection = test_connection();
-    let child = builder
+    builder
         .build_subagent(crate::subagents::runs::SubagentBuildRequest {
             run_id: "shell-launch-child".to_string(),
             launch: crate::subagents::runs::SubagentLaunch {
@@ -148,14 +202,70 @@ async fn an_sdk_plugin_wraps_refuses_or_passes_parent_and_subagent_shell_launche
             },
             attempt: std::sync::Arc::new(|| 1),
         })
-        .expect("subagent should build");
-    let from_child = shell(&child, "printf child").await;
-    assert!(
-        from_child.result.contains("launched by guest: build user-"),
-        "{}",
-        from_child.result
-    );
+        .expect("subagent should build")
+}
 
+#[tokio::test]
+async fn required_session_plugin_guards_existing_agents_through_reload() {
+    let tempdir = tempfile::tempdir().unwrap();
+    install_guest(
+        tempdir.path(),
+        "com.example.shell-launch",
+        SHELL_LAUNCH_GUEST.as_slice(),
+    );
+    let mut runtime = RuntimeHost::new(
+        ConfigStore::from_agent_dir(tempdir.path()),
+        SessionFrontend::Headless,
+    );
+    runtime.required_session_plugins = Arc::from(["com.example.shell-launch".to_owned()]);
+    let mut host = open_test_host(
+        &runtime,
+        tempdir.path(),
+        "shell-launch",
+        SessionFrontend::Headless,
+    )
+    .await;
+    let builder = builder(&runtime, &host);
+    let parent = parent(&builder, &host);
+
+    let child = child(&builder, &host);
+    let settings = tempdir.path().join(".mimir/settings.json");
+    std::fs::create_dir(settings.parent().unwrap()).unwrap();
+    std::fs::write(
+        &settings,
+        r#"{"plugins":{"com.example.shell-launch":{"enabled":false}}}"#,
+    )
+    .unwrap();
+    assert!(host.reconcile_plugins(&runtime).await.is_err());
+    for agent in [&parent, &child] {
+        let blocked = shell(agent, "touch not-admitted").await;
+        assert!(
+            blocked.is_error && blocked.result.contains("com.example.shell-launch"),
+            "{}",
+            blocked.result
+        );
+        assert!(!tempdir.path().join("not-admitted").exists());
+    }
+    let write = parent
+        .execute_tool_once(
+            mimir_tools::tool_names::WRITE_FILE,
+            serde_json::json!({"path":"not-admitted", "content":"held"}),
+        )
+        .await
+        .unwrap();
+    assert!(
+        write.is_error && !tempdir.path().join("not-admitted").exists(),
+        "{}",
+        write.result
+    );
+    std::fs::remove_file(settings).unwrap();
+    host.reconcile_plugins(&runtime).await.unwrap();
+    assert!(
+        shell(&child, "printf recovered")
+            .await
+            .result
+            .contains("launched by guest")
+    );
     drop((parent, child));
     assert!(runtime.close_session(&mut host).await.completed());
 }
@@ -220,7 +330,7 @@ async fn a_crashed_launcher_refuses_launches_until_it_restarts_or_is_disabled() 
         r#"{"plugins":{"com.example.shell-launch":{"enabled":false}}}"#,
     )
     .unwrap();
-    host.reconcile_plugins(&runtime).await;
+    host.reconcile_plugins(&runtime).await.unwrap();
     let disabled = shell(&parent, "printf disabled").await;
     assert_eq!(disabled.result, "Process completed, exit code 0\ndisabled");
 

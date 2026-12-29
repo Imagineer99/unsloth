@@ -30,7 +30,22 @@ impl RuntimeHost {
         frontend: super::SessionFrontend,
         studio_local: Option<super::studio_local::StudioLocal>,
     ) -> Self {
+        // Host policy is captured once, independently of any project or shell environment.
+        let mut required = std::env::var_os("MIMIR_REQUIRED_SESSION_PLUGINS")
+            .map(|value| {
+                value
+                    .to_string_lossy()
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        required.sort();
+        required.dedup();
         Self {
+            required_session_plugins: required.into(),
             studio_local,
             ..Self::new(ConfigStore::from_env(), frontend)
         }
@@ -50,6 +65,7 @@ impl RuntimeHost {
             frontend,
             sessions: Arc::new(crate::runtime::session_registry::LiveSessions::default()),
 
+            required_session_plugins: Arc::default(),
             studio_local: None,
             model_catalog: mimir_provider::catalog::ModelProviderCatalog::new(),
             agent_profiles: mimir_agent::profiles::AgentProfileCatalog::new(),
@@ -257,7 +273,13 @@ impl RuntimeHost {
                 .push("runtime plugins are not started".into());
         }
         drop(process);
-        outcome.merge(host.reconcile_plugins(self).await);
+        match host.reconcile_plugins(self).await {
+            Ok(session) => outcome.merge(session),
+            Err(error) => {
+                outcome.failed = true;
+                outcome.diagnostics.push(error);
+            }
+        }
         outcome
     }
 

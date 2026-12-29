@@ -312,7 +312,6 @@ impl<I: Clone + PartialEq + Send + Sync> Reconciler<I> {
         self.entries.keys().cloned().collect()
     }
 
-    #[cfg(test)]
     pub(crate) fn mount(&self, id: &str) -> Option<Arc<MountHandle>> {
         self.entries.get(id).map(|entry| Arc::clone(&entry.mount))
     }

@@ -128,6 +128,7 @@ pub(super) struct PluginLoader {
     reconciler: Reconciler<SelectedPlugin>,
     status: Option<PluginStatusSink>,
     launch: Option<FrontendLaunch>,
+    required_guard: Option<std::sync::Mutex<mimir_agent::InterceptionRegistration>>,
 }
 
 impl std::fmt::Debug for PluginLoader {
@@ -135,6 +136,7 @@ impl std::fmt::Debug for PluginLoader {
         formatter
             .debug_struct("PluginLoader")
             .field("reconciler", &self.reconciler)
+            .field("guards_required_plugins", &self.required_guard.is_some())
             .field("reports_status", &self.status.is_some())
             .field("frontend", &self.launch.as_ref().map(|launch| &launch.id))
             .finish()
@@ -142,6 +144,66 @@ impl std::fmt::Debug for PluginLoader {
 }
 
 impl PluginLoader {
+    /// Session agents share this interceptor, including children built before an idle reload.
+    /// A missing requirement must leave a guard in place even when the reload itself fails.
+    pub(super) async fn guard_required(
+        &mut self,
+        required: &[String],
+        selection: &PluginSelectionPlan,
+        interception: &mimir_agent::AgentInterception,
+    ) -> Result<(), String> {
+        use mimir_agent::{InterceptionOwner, InterceptionPlacement};
+        use std::sync::Weak;
+
+        async fn check(mounts: &[(String, Weak<MountHandle>)]) -> Result<(), String> {
+            for (id, mount) in mounts {
+                if let Some(mount) = mount.upgrade()
+                    && mount.active_generation().await.is_some()
+                {
+                    continue;
+                }
+                return Err(format!(
+                    "Required session plugin '{id}' is inactive. Check its installation and project settings."
+                ));
+            }
+            Ok(())
+        }
+
+        if required.is_empty() {
+            return Ok(());
+        }
+        let mounts = required
+            .iter()
+            .map(|id| {
+                let mount = selection
+                    .selected()
+                    .iter()
+                    .find(|item| item.package.id == *id)
+                    .and_then(|_| self.reconciler.mount(id));
+                (
+                    id.clone(),
+                    mount.as_ref().map(Arc::downgrade).unwrap_or_default(),
+                )
+            })
+            .collect::<Arc<[_]>>();
+        let current = Arc::clone(&mounts);
+        let guard = interception.intercept_tool_execution(
+            InterceptionOwner::native("required-session-plugins"),
+            InterceptionPlacement::Prepend,
+            move |input, next| {
+                let mounts = Arc::clone(&mounts);
+                async move {
+                    check(&mounts)
+                        .await
+                        .map_err(mimir_agent::ToolExecutionError::Listener)?;
+                    next.run(input).await
+                }
+            },
+        );
+        self.required_guard = Some(std::sync::Mutex::new(guard));
+        check(&current).await
+    }
+
     pub(super) fn select_frontend(&mut self, launch: FrontendLaunch) {
         self.launch = Some(launch);
     }
@@ -158,6 +220,7 @@ impl PluginLoader {
             reconciler: Reconciler::default(),
             status: Some(status),
             launch: None,
+            required_guard: None,
         }
     }
 

@@ -143,7 +143,7 @@ async fn a_crashed_approval_plugin_sends_its_calls_to_the_person_until_it_restar
         format!(r#"{{"plugins":{{"{PLUGIN}":{{"enabled":false}}}}}}"#),
     )
     .unwrap();
-    host.reconcile_plugins(&runtime).await;
+    host.reconcile_plugins(&runtime).await.unwrap();
     let (disabled, asked) = call(&parent, SHELL, shell("printf disabled"), "Deny").await;
     assert_eq!(asked, None);
     assert_eq!(disabled.result, "Process completed, exit code 0\ndisabled");

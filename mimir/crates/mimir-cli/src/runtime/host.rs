@@ -81,6 +81,7 @@ pub(crate) struct RuntimeHost {
     model_catalog: mimir_provider::catalog::ModelProviderCatalog,
     agent_profiles: mimir_agent::profiles::AgentProfileCatalog,
 
+    required_session_plugins: Arc<[String]>,
     plugin_runtime: Result<Arc<PluginRuntime>, Arc<str>>,
     commands: crate::commands::HumanCommandRegistry,
     process_plugins: Arc<tokio::sync::Mutex<Option<process::RuntimePlugins>>>,
@@ -430,7 +431,7 @@ impl SessionHost {
     async fn reconcile_plugins(
         &mut self,
         runtime: &RuntimeHost,
-    ) -> plugin_reconcile::ReconcileOutcome {
+    ) -> Result<plugin_reconcile::ReconcileOutcome, String> {
         let selection = select_plugins(
             runtime.config_store(),
             &self.session_config.cwd,
@@ -438,7 +439,8 @@ impl SessionHost {
             self.frontend,
             mimir_plugin::PluginLifetime::Session,
         );
-        self.plugin_loader
+        let outcome = self
+            .plugin_loader
             .reconcile(
                 runtime,
                 &self.context,
@@ -446,7 +448,15 @@ impl SessionHost {
                 &selection,
                 self.frontend,
             )
-            .await
+            .await;
+        self.plugin_loader
+            .guard_required(
+                &runtime.required_session_plugins,
+                &selection,
+                &self.agent_interception,
+            )
+            .await?;
+        Ok(outcome)
     }
 
     #[cfg(test)]
@@ -967,7 +977,12 @@ impl SessionHost {
             self.attach_tui().await?;
         }
 
-        warnings.extend(self.reconcile_plugins(runtime).await.diagnostics);
+        warnings.extend(
+            self.reconcile_plugins(runtime)
+                .await
+                .map_err(color_eyre::eyre::Error::msg)?
+                .diagnostics,
+        );
         #[cfg(test)]
         if let Some(fault) = self.tool_extensions.get::<OpenFault>() {
             self.context
