@@ -443,9 +443,11 @@ function lastFocusOutsideMenus(): HTMLElement | null {
 }
 
 export function FullAccessConfirmContent({
+  terminal = false,
   onConfirm,
   onClose,
 }: {
+  terminal?: boolean;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -469,10 +471,12 @@ export function FullAccessConfirmContent({
           {t("permissionMenu.fullAccess.title")}
         </AlertDialogTitle>
         <AlertDialogDescription className="text-pretty leading-relaxed">
-          {t("permissionMenu.fullAccess.description")}
+          {terminal
+            ? "Terminal commands in this conversation will run without asking, outside the sandbox. They can read or change files outside this project and use the network."
+            : t("permissionMenu.fullAccess.description")}
         </AlertDialogDescription>
       </AlertDialogHeader>
-      <ul className="flex flex-col rounded-xl bg-muted/50 px-5 py-1.5">
+      {!terminal && <ul className="flex flex-col rounded-xl bg-muted/50 px-5 py-1.5">
         {FULL_ACCESS_SCOPES.map((scope) => (
           <li key={scope.titleKey} className="flex items-center gap-4 py-3">
             <HugeiconsIcon
@@ -488,7 +492,7 @@ export function FullAccessConfirmContent({
             </span>
           </li>
         ))}
-      </ul>
+      </ul>}
       <p className="text-pretty text-xs leading-relaxed text-muted-foreground">
         {t("permissionMenu.fullAccess.risks")}{" "}
         <button

@@ -265,7 +265,7 @@ def test_trace_windows_split_by_marks():
     assert row["elements"] == 7 and row["cpu_ms"] == 4.0 and row["longest_task_ms"] == 5.0
 
 
-def test_owner_token_shows_every_settings_tab():
+def test_owner_session_shows_every_settings_tab():
     import base64
     import json
 
@@ -277,6 +277,9 @@ def test_owner_token_shows_every_settings_tab():
         and claims["role"] == "owner"
         and claims["exp"] > 4_000_000_000
     )
+    account = am.Api(2).bodies["/api/auth/account"]
+    assert account["username"] == claims["sub"] and account["role"] == claims["role"]
+    assert account["coding_enabled"] is True and account["via_api_key"] is False
     dialog = (am.SRC / "features" / "settings" / "settings-dialog.tsx").read_text(encoding = "utf-8")
     block = re.search(r"SETTINGS_TABS[^=]*=\s*\[(.*?)^\]", dialog, re.S | re.M)
     declared = re.findall(r'\bid:\s*"([a-z0-9-]+)"', block.group(1) if block else dialog)

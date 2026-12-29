@@ -22,7 +22,7 @@ test("the new tab page's Browser use switch drives the composer's store", () => 
 test("the switch sits under the site sections, outside both show settings", () => {
   assert.match(
     PAGE,
-    /\{visited \? recentsSection : suggestedSection\}\s*\{visited \? suggestedSection : null\}\s*<div className="flex flex-col gap-2">\s*<BrowserUseToggle \/>/,
+    /\{visited \? recentsSection : suggestedSection\}\s*\{visited \? suggestedSection : null\}\s*\{!workspace && \(\s*<div className="flex flex-col gap-2">\s*<BrowserUseToggle \/>/,
   );
   assert.match(PAGE, /const visited = recentsSection !== null;/);
 });

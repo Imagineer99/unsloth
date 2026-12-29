@@ -16,7 +16,7 @@ import {
   resolveTrainingStartRequestOutcome,
   statusConfirmsActiveTrainingStart,
 } from "./training-start-reconciliation";
-import { createTrainingStartRequestId } from "./training-start-request-id";
+import { createRequestId as createTrainingStartRequestId } from "@/lib/request-id";
 import {
   isTrainingStatusRequestCurrent,
   trainingStatusRequestKey,

@@ -4,7 +4,7 @@
 import type { ShortcutId } from "@/features/settings/lib/keyboard-shortcuts";
 import type { TranslationKey } from "@/i18n";
 import type { IconSvgElement } from "@hugeicons/react";
-import type { ComponentType } from "react";
+import { createContext, type ReactNode, type ComponentType } from "react";
 import { create } from "zustand";
 
 export type SurfaceTarget =
@@ -14,6 +14,7 @@ export type SurfaceTarget =
   | { surface: "activity" }
   | { surface: "edits" }
   | { surface: "monitor" }
+  | { surface: "workspace"; key: string }
   | { surface: "research"; runId: string };
 
 export type SurfaceId = SurfaceTarget["surface"];
@@ -71,6 +72,7 @@ export function registerSurface(id: SurfaceId, view: SurfaceView): void {
 }
 
 export function surfaceOpenKey(target: SurfaceTarget): string {
+  if (target.surface === "workspace") return `surface:workspace:${target.key}`;
   return target.surface === "research"
     ? `surface:research:${target.runId}`
     : `surface:${target.surface}`;
@@ -84,3 +86,12 @@ export const usePanelRunning = create<{
 export const usePanelRunSettings = create<{ open: (() => void) | null }>(() => ({
   open: null,
 }));
+
+/** A route supplies its own views while the panel owns the tabs and their history. */
+export const WorkspacePanelContext = createContext<{
+  launch: (tabId: string) => ReactNode;
+  menu: (context: boolean) => ReactNode;
+  title: (key: string) => string;
+  icon: (key: string) => ReactNode;
+  render: (key: string, active: boolean) => ReactNode;
+} | null>(null);

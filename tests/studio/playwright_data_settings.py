@@ -12,7 +12,7 @@ from pathlib import Path
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect, sync_playwright
 
-from _playwright_robust import start_vite, stop_process, wait_for_smoke_page
+from _playwright_robust import OWNER_ACCOUNT, start_vite, stop_process, wait_for_smoke_page
 
 # The 1.6 s .settings-search-hit flash races polling, so record every element that gains the class.
 ARM_SEARCH_HITS = """() => {
@@ -64,7 +64,7 @@ def expect_search_hit(page, label):
     assert hits == [{"label": label, "connected": True}], f"search for {label!r} flashed {hits}"
 
 
-FIXTURE = """(() => {
+FIXTURE = """((owner) => {
     localStorage.setItem('unsloth_chat_legacy_imported_to_studio_db', 'true');
     const fixture = { rows: [], requests: [], hold: false, fail: false, listFail: false, media: {}, projects: [{ id: "research", name: "Research notes", createdAt: 1, updatedAt: 1 }, { id: "other", name: "Other project", createdAt: 2, updatedAt: 2 }, { id: "archived-project", name: "Old experiments", createdAt: 3, updatedAt: 3, archived: true }] };
     window.__dataFixture = fixture;
@@ -86,7 +86,8 @@ FIXTURE = """(() => {
         record.body = init.body ? JSON.parse(init.body) : null;
         fixture.requests.push(record);
         let body = {}, status = 200;
-        if (url.pathname === '/api/chat/threads' && method === 'DELETE') {
+        if (url.pathname === '/api/auth/account') body = owner;
+        else if (url.pathname === '/api/chat/threads' && method === 'DELETE') {
             if (fixture.holdMutation) await new Promise(resolve => { fixture.releaseMutation = resolve; });
             if (fixture.failMutation) { status = 503; body = { detail: 'Mutation unavailable' }; }
             else { fixture.rows = fixture.rows.filter(row => !record.body.ids.includes(row.id)); body = { sandboxes_kept: [] }; }
@@ -147,7 +148,7 @@ FIXTURE = """(() => {
             status, headers: { 'Content-Type': 'application/json' },
         });
     };
-})();"""
+})"""
 
 
 def run(page):
@@ -940,7 +941,7 @@ def main():
                 options["channel"] = os.environ["PW_CHANNEL"]
             browser = getattr(p, engine).launch(**options)
             page = browser.new_page(viewport = {"width": 1280, "height": 1000})
-            page.add_init_script(FIXTURE)
+            page.add_init_script(f"{FIXTURE}({json.dumps(OWNER_ACCOUNT)})")
             # A cold Vite optimizer run on Windows CI can exceed 30s.
             page.goto(url, wait_until = "domcontentloaded", timeout = 120_000)
             page.wait_for_function("!!window.__settingsSmoke", timeout = 120000)

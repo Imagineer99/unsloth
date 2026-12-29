@@ -25,7 +25,6 @@ import { SettingsSection } from "./settings-section";
 
 export function ComposerSettings({ embedded = false }: { embedded?: boolean }) {
   const t = useT();
-  const pillId = useId();
   const prefs = useChatPreferencesStore();
   const ref = useRef<HTMLDivElement>(null);
   const scrollTarget = useSettingsDialogStore((s) => s.scrollTarget);
@@ -97,46 +96,54 @@ export function ComposerSettings({ embedded = false }: { embedded?: boolean }) {
               </SelectContent>
             </Select>
           </SettingsRow>
-          <SettingsRow
-            label={t("composerSettings.followUp")}
-            description={t("composerSettings.followUpDescription", {
-              shortcut: oppositeShortcut,
-            })}
-            hint={t("composerSettings.steerDescription")}
-          >
-            <div
-              className="hub-tab-toggle inline-flex h-8 items-center rounded-full"
-              role="group"
-              aria-label={t("composerSettings.followUp")}
-            >
-              {(["queue", "steer"] as const).map((behavior) => (
-                <button
-                  key={behavior}
-                  type="button"
-                  aria-pressed={prefs.followUpBehavior === behavior}
-                  onClick={() => prefs.setFollowUpBehavior(behavior)}
-                  className={cn(
-                    "relative inline-flex h-8 cursor-pointer items-center rounded-full px-3.5 text-ui-12 font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                    prefs.followUpBehavior === behavior
-                      ? "text-foreground"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {prefs.followUpBehavior === behavior && (
-                    <SegmentedPill group={`${pillId}-follow-up`} />
-                  )}
-                  {t(
-                    behavior === "queue"
-                      ? "composerSettings.queue"
-                      : "composerSettings.steer",
-                  )}
-                </button>
-              ))}
-            </div>
-          </SettingsRow>
+          <FollowUpSettingsRow description={t("composerSettings.followUpDescription", { shortcut: oppositeShortcut })} hint={t("composerSettings.steerDescription")} />
         </div>
       </SettingsSection>
     </div>
+  );
+}
+
+export function FollowUpSettingsRow({ description, hint }: { description: string; hint?: string }) {
+  const t = useT();
+  const pillId = useId();
+  const behavior = useChatPreferencesStore((s) => s.followUpBehavior);
+  const choose = useChatPreferencesStore((s) => s.setFollowUpBehavior);
+  return (
+    <SettingsRow
+      label={t("composerSettings.followUp")}
+      description={description}
+      hint={hint}
+    >
+      <div
+        className="hub-tab-toggle inline-flex h-8 items-center rounded-full"
+        role="group"
+        aria-label={t("composerSettings.followUp")}
+      >
+        {(["queue", "steer"] as const).map((choice) => (
+          <button
+            key={choice}
+            type="button"
+            aria-pressed={behavior === choice}
+            onClick={() => choose(choice)}
+            className={cn(
+              "relative inline-flex h-8 cursor-pointer items-center rounded-full px-3.5 text-ui-12 font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              behavior === choice
+                ? "text-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {behavior === choice && (
+              <SegmentedPill group={`${pillId}-follow-up`} />
+            )}
+            {t(
+              choice === "queue"
+                ? "composerSettings.queue"
+                : "composerSettings.steer",
+            )}
+          </button>
+        ))}
+      </div>
+    </SettingsRow>
   );
 }
 

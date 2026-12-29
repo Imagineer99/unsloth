@@ -65,6 +65,9 @@ test("Composer keeps behavior and formatting; Appearance holds layout, then the 
   );
   assert.deepEqual(composerLabels(composerBody("ComposerSettings")), [
     "composerSettings.sendShortcut",
+  ]);
+  assert.match(composerBody("ComposerSettings"), /<FollowUpSettingsRow /);
+  assert.deepEqual(composerLabels(composerBody("FollowUpSettingsRow")), [
     "composerSettings.followUp",
   ]);
   assert.deepEqual(composerLabels(composerBody("ShareDraftRow")), [

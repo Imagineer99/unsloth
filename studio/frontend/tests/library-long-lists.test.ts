@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as zustand from "zustand";
 
+import { parseJsonOrThrow } from "../src/lib/inference-response.ts";
 import { keepUnchanged } from "../src/lib/keep-unchanged.ts";
 import { installLocalStorageFake, readSrc } from "./helpers/kit.ts";
 import { loadWithStubs, stubJsxRuntime } from "./helpers/module-stubs.ts";
@@ -180,6 +181,7 @@ test("callers that ask for the chat list at the same moment share one answer, la
             return { ok: true, status: 200, json: async () => ({ threads: [{ id: `answer ${asked.length}` }] }) };
           },
         },
+        "@/lib/inference-response": { parseJsonOrThrow },
         "../utils/openapi-support": { readAdvertisedPatchGuards: () => null },
       } as Record<string, unknown>,
       { has: () => true, get: (stubs, name: string) => stubs[name] ?? {} },

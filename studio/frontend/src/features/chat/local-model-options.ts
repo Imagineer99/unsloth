@@ -33,7 +33,9 @@ function baseModelLabel(source: LocalModelInfo["source"]): string {
 }
 
 export function chatLocalModelOptions(
-  rows: readonly LocalModelInfo[],
+  rows: readonly (Pick<LocalModelInfo,
+    "id" | "source" | "task" | "path" | "display_name" | "updated_at" | "audio_type" | "is_strata_ple"
+  > & { model_format?: string | null; partial?: LocalModelInfo["partial"] })[],
 ): LoraModelOption[] {
   const options: LoraModelOption[] = [];
   const seen = new Set<string>();

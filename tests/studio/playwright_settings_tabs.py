@@ -16,6 +16,7 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _en_catalog import en_string  # noqa: E402
 from _playwright_robust import (  # noqa: E402
+    OWNER_ACCOUNT,
     chromium_launch_args,
     start_vite,
     stop_process,
@@ -40,6 +41,9 @@ TABS = [
     "api-keys",
     "remote-lan",
     "agents",
+    "coding-models",
+    "coding-skills",
+    "coding-mcp",
     "keyboard-shortcuts",
     "browser",
     "computer-use",
@@ -171,7 +175,25 @@ def settle_panel(page, timeout_s: float = SETTLE_TIMEOUT_S) -> dict:
     return latest
 
 
+# Tabs listed under an expandable rail category, which hides them while it is collapsed.
+NESTED_TABS = {
+    "coding-models": "coding-agent",
+    "coding-skills": "coding-agent",
+    "coding-mcp": "coding-agent",
+}
+
+
+def reveal_tab(page, tab: str) -> None:
+    category = NESTED_TABS.get(tab)
+    if category is None:
+        return
+    toggle = page.locator(f'[data-testid="settings-category-{category}"]')
+    if toggle.get_attribute("aria-expanded", timeout = 15000) != "true":
+        click_forced(toggle, timeout = 15000)
+
+
 def click_tab_and_observe(page, tab: str) -> dict:
+    reveal_tab(page, tab)
     before = snapshot(page)
     click_forced(page.locator(f'[data-testid="settings-tab-{tab}"]'), timeout = 15000)
     started = time.time()
@@ -293,6 +315,7 @@ def run_chunk_fail(page) -> None:
     )
     if nav_before < 2:
         fail(f"the settings nav was already empty before blocking anything ({nav_before})")
+    reveal_tab(page, CHUNK_FAIL)
     click_forced(page.locator(f'[data-testid="settings-tab-{CHUNK_FAIL}"]'), timeout = 15000)
     # Fixed wait: the blocked panel's failure and the idle prefetch's must play out.
     page.wait_for_timeout(3000)
@@ -329,7 +352,7 @@ def run_chunk_fail(page) -> None:
             f"(nav was {nav_before} before, {state})"
         )
     else:
-        log("the dialog and its twelve nav entries survived")
+        log(f"the dialog and its {nav_before} nav entries survived")
     click_forced(page.locator('[data-testid="settings-tab-about"]'), timeout = 15000)
     after = settle_panel(page)
     report["chunk_fail_recovery"] = after
@@ -944,6 +967,7 @@ def main() -> int:
                 reduced_motion = "reduce",
             )
             page = ctx.new_page()
+            page.route("**/api/auth/account", lambda route: route.fulfill(json = OWNER_ACCOUNT))
             page.route(
                 "**/api/settings/lan-access*",
                 lambda route: route.fulfill(

@@ -93,6 +93,7 @@ test("usage past the window clamps to 100 percent", () => {
 test("the limit advice follows the backend and the unclamped ratio", () => {
   const at = { used: 40000, total: 32768 };
   assert.equal(deriveContextUsageBar(at, enText)?.advice, "stops-at-limit");
+  assert.equal(deriveContextUsageBar({ ...at, limitAdvice: "none" }, enText)?.advice, "none");
   assert.equal(
     deriveContextUsageBar({ ...at, isMlx: true, contextEnforced: true }, enText)?.advice,
     "mlx-past-limit",

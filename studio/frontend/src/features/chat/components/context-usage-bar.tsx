@@ -195,6 +195,8 @@ function ContextBreakdownPreview({ breakdown }: { breakdown: ContextView }) {
 export const ContextUsageBar: FC<
   ContextUsageBarInput & {
     className?: string;
+    estimateDescription?: ReactNode;
+    usageDescription?: ReactNode;
     compactUnknownAsIcon?: boolean;
     pinOnClick?: boolean;
     renderPanel?: RenderPanel;
@@ -221,6 +223,8 @@ export const ContextUsageBar: FC<
   breakdown = null,
   onOpen,
   onClose,
+  estimateDescription,
+  usageDescription,
   ...input
 }) => {
   const t = useT();
@@ -471,9 +475,10 @@ export const ContextUsageBar: FC<
       )}
       {input.estimated ? (
         <div className="mt-1 max-w-64 text-ui-11 leading-snug text-muted-foreground/90">
-          {t("chatExtras.contextUsage.estimatedNote")}
+          {estimateDescription ?? t("chatExtras.contextUsage.estimatedNote")}
         </div>
       ) : null}
+      {usageDescription ? <div className="mt-1 max-w-64 text-ui-11 leading-snug text-muted-foreground/90">{usageDescription}</div> : null}
       {advice !== "none" ? (
         <div className="mt-1 max-w-64 text-ui-11 leading-snug text-muted-foreground/90">
           {withSetting(

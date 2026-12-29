@@ -33,6 +33,15 @@ export interface LoraModelOption extends ModelOption {
 }
 
 export interface ExternalModelOption extends ModelOption {
+  identity?: "opaque";
+  /** A host catalog supplies facts independently of the opaque routing ID. */
+  runtimeInfo?: {
+    modelId: string;
+    contextLength?: number | null;
+    maxOutputTokens?: number | null;
+    reasoningLevels: readonly string[] | null;
+  };
+  searchText?: string;
   providerId: string;
   providerName: string;
   providerType: string;

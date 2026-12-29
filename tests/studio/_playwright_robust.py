@@ -20,6 +20,15 @@ from pathlib import Path
 from typing import Any, Callable
 
 FRONTEND = Path(__file__).resolve().parents[2] / "studio" / "frontend"
+# The shell checks this capability separately from the owner claim in the token.
+OWNER_ACCOUNT = {
+    "account_id": "owner",
+    "username": "unsloth",
+    "role": "owner",
+    "via_api_key": False,
+    "coding_enabled": True,
+}
+
 _LIVE_SERVERS: list[subprocess.Popen[str]] = []
 _PREV_HANDLERS: dict[int, Any] = {}
 

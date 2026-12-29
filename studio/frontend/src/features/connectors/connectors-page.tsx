@@ -323,6 +323,7 @@ export function ConnectorsPage() {
   const adding = useConnectorsDeepLink((state) => state.add);
   const [tab, setTab] = useState<AppsPageTab>(() => useConnectorsDeepLink.getState().tab ?? "apps");
   const askedTab = useConnectorsDeepLink((state) => state.tab);
+  const askedSkill = useConnectorsDeepLink((state) => state.skillKey);
   useEffect(() => {
     if (!adding) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the deep link is consumed once
@@ -336,8 +337,9 @@ export function ConnectorsPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the deep link is consumed once
     setTab(askedTab);
     if (!adding) setView({ kind: "list" });
-    useConnectorsDeepLink.setState({ tab: null });
-  }, [adding, askedTab]);
+    if (askedTab === "skills" && askedSkill) setSkillsView({ kind: "skill", key: askedSkill });
+    useConnectorsDeepLink.setState({ tab: null, skillKey: null });
+  }, [adding, askedTab, askedSkill]);
   const { skills } = useSkillsCatalog();
   useEffect(() => {
     void listSkills().catch(() => undefined);

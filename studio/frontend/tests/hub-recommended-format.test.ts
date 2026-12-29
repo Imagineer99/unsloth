@@ -373,7 +373,7 @@ test("the picker's MLX filter lists MLX where it cannot run, and picking one dow
   assert.match(picker, /\)\)\)\) \|\|\s*mlxAnyway\(r\)\) &&/);
   assert.match(
     picker,
-    /const pick = async \(row: Row\) => \{\s*if \(!source\) \{\s*return;\s*\}\s*if \(row\.format === "mlx" && !servesMlx\) \{\s*downloadUnloadableMlx\(row\);\s*return;\s*\}/,
+    /const pick = async \(row: Row\) => \{\s*if \(!source \|\| runtimeControls\?\.disabled\) \{\s*return;\s*\}\s*if \(row\.format === "mlx" && !servesMlx\) \{\s*downloadUnloadableMlx\(row\);\s*return;\s*\}/,
   );
   assert.match(
     picker,

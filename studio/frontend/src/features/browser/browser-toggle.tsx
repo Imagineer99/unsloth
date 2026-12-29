@@ -22,13 +22,13 @@ import {
   UndoIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { closeOrFloatBrowser } from "./close-browser";
 import { toggleEditorPreviewTab } from "./editor-preview-tab";
 import { reopenClosedTab } from "./native-support";
 import { useBrowserPrefsStore } from "./prefs-store";
 import { SurfaceMenuItems } from "./surface-tab";
-import { usePanelRunning } from "./surfaces";
+import { WorkspacePanelContext, usePanelRunning } from "./surfaces";
 import { isBlankTab, useBrowserStore } from "./store";
 
 // Long enough that passing over the button, or crossing the gap to the menu, doesn't toggle it.
@@ -58,11 +58,14 @@ export function BrowserToggleButton({
   active = true,
   besideChat = false,
   overlaid = false,
+  workspaceRunning = false,
 }: {
   active?: boolean;
   besideChat?: boolean;
   overlaid?: boolean;
+  workspaceRunning?: boolean;
 }) {
+  const workspace = useContext(WorkspacePanelContext);
   const t = useT();
   const panelOpen = useBrowserStore((state) => state.open);
   const open = useBrowserStore(docked);
@@ -85,6 +88,7 @@ export function BrowserToggleButton({
     restore.current = null;
     setMenuOpen(false);
     if (closes) closeOrFloatBrowser();
+    else if (workspace) useBrowserStore.getState().openPanel();
     else openPanelAtRunning();
   };
   const showBrowser = () => {
@@ -117,7 +121,7 @@ export function BrowserToggleButton({
       openTab("fullView");
     },
     // The floating window's own bar takes this shortcut while it is up.
-    { enabled: active && besideChat && !panelOpen },
+    { enabled: active && (besideChat || Boolean(workspace)) && !panelOpen },
   );
   useShortcut(
     "toggleEditorPreview",
@@ -127,7 +131,7 @@ export function BrowserToggleButton({
       setMenuOpen(false);
       toggleEditorPreviewTab();
     },
-    { enabled: active },
+    { enabled: active && !workspace },
   );
   const clearTimer = () => {
     if (timer.current !== null) window.clearTimeout(timer.current);
@@ -136,6 +140,7 @@ export function BrowserToggleButton({
   const hoverTo = (next: boolean) => {
     clearTimer();
     timer.current = window.setTimeout(() => {
+      timer.current = null;
       if (next && !menuOpen && document.activeElement instanceof HTMLElement) {
         restore.current = document.activeElement;
       }
@@ -154,7 +159,8 @@ export function BrowserToggleButton({
     timer.current = null;
     setMenuOpen(false);
   }, [open]);
-  const running = usePanelRunning((state) => state.running.length > 0 && !state.beside) && !closes;
+  const chatRunning = usePanelRunning((state) => state.running.length > 0 && !state.beside);
+  const running = (workspace ? workspaceRunning : chatRunning) && !closes;
   if (overlaid && open) return null;
   const action = t(closes ? "browser.surfaces.closePanel" : "browser.surfaces.openPanel");
   const panelLabel = running ? `${action} (${t("browser.surfaces.activityRunning")})` : action;
@@ -172,7 +178,11 @@ export function BrowserToggleButton({
           aria-label={panelLabel}
           title={closes ? panelLabel : undefined}
           {...(closes ? { "aria-haspopup": undefined, "aria-expanded": undefined } : null)}
-          onPointerEnter={onMouse(() => !closes && hoverTo(true))}
+          // A closing dialog can uncover the button under a stationary pointer.
+          onPointerEnter={onMouse(clearTimer)}
+          onPointerMove={onMouse(() => {
+            if (!closes && !menuOpen && timer.current === null) hoverTo(true);
+          })}
           onPointerLeave={onMouse(() => hoverTo(false))}
           // A press opens or shuts the panel; hovering, or the arrow keys, open the menu.
           onPointerDown={(event) => event.preventDefault()}
@@ -210,7 +220,7 @@ export function BrowserToggleButton({
           <HugeiconsIcon icon={InternetIcon} strokeWidth={1.75} className="size-icon" />
           {t("browser.title")}
         </DropdownMenuItem>
-        <SurfaceMenuItems />
+        {workspace ? workspace.menu(false) : <SurfaceMenuItems />}
         {canReopen ? (
           <DropdownMenuItem onSelect={reopenClosedTab}>
             <HugeiconsIcon icon={UndoIcon} strokeWidth={1.75} className="size-icon" />

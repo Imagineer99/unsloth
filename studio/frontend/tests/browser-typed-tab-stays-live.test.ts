@@ -37,6 +37,45 @@ function sourceCode(file: string, names: string[], globals: Record<string, unkno
   return new Function(...Object.keys(globals), code)(...Object.values(globals));
 }
 
+test("narrowing the dock reveals the selected tab without fighting manual scroll", () => {
+  let resize!: () => void;
+  let scroll!: () => void;
+  let reveals = 0;
+  const list = {
+    clientWidth: 500,
+    scrollWidth: 450,
+    scrollLeft: 0,
+    dataset: {} as Record<string, string>,
+    addEventListener(_type: string, handler: () => void) { scroll = handler; },
+    querySelector(selector: string) {
+      assert.equal(selector, '[role="tab"][aria-selected="true"]');
+      return { scrollIntoView: () => { reveals++; list.scrollLeft = list.scrollWidth - list.clientWidth; } };
+    },
+  };
+  const { useTabOverflow } = sourceCode(
+    "features/browser/browser-panel.tsx",
+    ["SHOWN_TAB", "useTabOverflow"],
+    {
+      exports: {},
+      useEffect: (run: () => void) => run(),
+      ResizeObserver: class {
+        constructor(callback: () => void) { resize = callback; }
+        observe() {}
+      },
+    },
+  ) as { useTabOverflow: (ref: { current: typeof list }, deps: unknown[]) => void };
+  useTabOverflow({ current: list }, [4, "plan"]);
+  assert.equal(reveals, 0);
+  list.clientWidth = 250;
+  resize();
+  assert.equal(reveals, 1);
+  assert.equal(list.dataset.overflow, "start");
+  list.scrollLeft = 0;
+  scroll();
+  assert.equal(reveals, 1);
+  assert.equal(list.dataset.overflow, "end");
+});
+
 const { liveTabIds, mountedTabIds, retainedTabs } = sourceCode(
   "features/browser/browser-panel.tsx",
   ["MAX_MOUNTED_TABS", "MAX_HIDDEN_WEB_PAGES", "MAX_TYPED_PAGES", "MAX_LOADING_PAGES", "runsPage", "typedTabIds", "loadingTabIds", "mountedTabIds", "liveTabIds", "retainedTabs"],
@@ -92,7 +131,7 @@ function browserPanel() {
     new URL("../src/features/browser/browser-panel.tsx", import.meta.url),
     {
       ...idleImports("features/browser/browser-panel.tsx"),
-      react: { ...(nothing as object), createContext: () => ({}), memo: (component: unknown) => component, useEffect() {}, useRef: () => ({}), useState },
+      react: { ...(nothing as object), createContext: () => ({}), useContext: () => null, memo: (component: unknown) => component, useEffect() {}, useRef: () => ({}), useState },
       "react/jsx-runtime": stubJsxRuntime(),
       "zustand/shallow": { useShallow: (selector: unknown) => selector },
       "@tanstack/react-router": { useNavigate: () => (to: unknown) => opened.push(to) },
@@ -195,7 +234,7 @@ test("a page that stops running no longer counts as having entered text", () => 
     react: {
       ...(nothing as object),
       createContext: () => ({}),
-      memo: (component: unknown) => component,
+      useContext: () => null, memo: (component: unknown) => component,
       useCallback: (callback: unknown) => callback,
       useEffect: (effect: () => unknown) => {
         const cleanup = effect();

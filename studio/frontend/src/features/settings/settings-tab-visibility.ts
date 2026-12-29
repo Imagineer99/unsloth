@@ -8,14 +8,27 @@ export const OWNER_ONLY_SETTINGS_TABS: ReadonlySet<SettingsTab> = new Set<Settin
   "resources",
   "remote-lan",
   "agents",
+  // Code is restricted to the installation owner.
+  "coding-models",
+  "coding-skills",
+  "coding-mcp",
   "computer-use",
   "debugging",
 ]);
 
-export function settingsTabVisible(tab: SettingsTab, isOwner: boolean): boolean {
+export function settingsTabVisible(
+  tab: SettingsTab,
+  isOwner: boolean,
+  codingEnabled = false,
+): boolean {
+  if (tab.startsWith("coding-")) return isOwner && codingEnabled;
   return isOwner || !OWNER_ONLY_SETTINGS_TABS.has(tab);
 }
 
-export function resolveSettingsTab(requested: SettingsTab, isOwner: boolean): SettingsTab {
-  return settingsTabVisible(requested, isOwner) ? requested : "general";
+export function resolveSettingsTab(
+  requested: SettingsTab,
+  isOwner: boolean,
+  codingEnabled = false,
+): SettingsTab {
+  return settingsTabVisible(requested, isOwner, codingEnabled) ? requested : "general";
 }

@@ -159,7 +159,7 @@ test("the panels are prefetched: the opening tab after startup, the rest after a
   assert.match(source, /scheduleIdleTask/);
   assert.match(
     source,
-    /prefetchTab\(resolveSettingsTab\(useSettingsDialogStore\.getState\(\)\.activeTab, isOwner\)\);\s*prefetchTab\("keyboard-shortcuts"\);/,
+    /prefetchTab\(resolveSettingsTab\(useSettingsDialogStore\.getState\(\)\.activeTab, isOwner, codingEnabled\)\);\s*prefetchTab\("keyboard-shortcuts"\);/,
   );
   assert.match(source, /if \(!open \|\| tabsLeftToPrefetch\.length === 0\)/);
   assert.match(source, /tabsLeftToPrefetch\.shift\(\)/);

@@ -29,6 +29,7 @@ import { usePlatformStore } from "@/config/env";
 import { audioPickSearch } from "@/features/audio/route-search";
 import { useIsAccountOwner } from "@/features/auth";
 import {
+  chatLocalModelOptions,
   type CachedGgufRepo,
   type CachedModelRepo,
   type ChatModelSummary,
@@ -111,6 +112,7 @@ import {
   ConnectedModelInfoDialog,
   ConnectedModelSettingsDialog,
   ggufQuantChipLabel,
+  type ExternalModelOption,
   type LoraModelOption,
   type ModelConfigFocus,
   ModelConfigPage,
@@ -288,6 +290,7 @@ import {
   SECTION_LABEL,
   canUpdateGgufVariant,
   chooseQuant,
+  effortLabel,
   dedupeRows,
   discoverListsCheckpoints,
   discoverUsesFallback,
@@ -318,6 +321,7 @@ import { npuMarkOwner, npuNoticeShown, npuPickerRows } from "./npu-rows";
 import { useComposerReasoning } from "./use-composer-reasoning";
 
 interface Row extends PickerRow {
+  runtimeInfo?: ExternalModelOption["runtimeInfo"];
   loadedId?: string;
   makerName?: string;
   gguf?: CachedGgufRepo;
@@ -1980,7 +1984,7 @@ function pickerSource(
   return {
     ...rawSource,
     onPick: (id, meta) => {
-      if (!routeMediaPick.current(id, meta)) {
+      if (rawSource.runtimeControls || !routeMediaPick.current(id, meta)) {
         rawSource.onPick(id, meta);
       }
       if (closeOnPick.current) {
@@ -2008,6 +2012,8 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
     [rawSource],
   );
   const navigate = useNavigate();
+  const runtimeControls = source?.runtimeControls;
+  const nativeOwned = runtimeControls !== undefined;
   const pane = source?.selection;
   const reasoning = useComposerReasoning(
     pane?.reasoningPane && pane.pairId ? { key: pane.reasoningPane, pairId: pane.pairId, id: pane.id } : null,
@@ -2020,8 +2026,13 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
   const monoIcons = useChatRuntimeStore((s) => s.pickerMonochromeIcons);
   const checkpoint = pane ? pane.id : runtimeCheckpoint;
   const activeVariant = pane ? pane.ggufVariant : runtimeVariant;
-  const modelLoading = pane ? pane.loading === true : runtimeLoading;
-  const loadedModels = useChatRuntimeStore((s) => s.loadedModels);
+  const catalogPending = pane?.operation === "catalog";
+  const modelLoading = pane ? !catalogPending && pane.operation !== undefined : runtimeLoading;
+  const chatLoadedModels = useChatRuntimeStore((s) => s.loadedModels);
+  const loadedModels = source?.loadedModels ?? chatLoadedModels;
+  const isolatedPane = Boolean(pane) && !runtimeControls;
+  const connectionSettingsId =
+    source?.connectionSettingsId ?? ((providerId: string) => providerId);
   const loadedIsMlx = useChatRuntimeStore((s) => s.loadedIsMlx);
   const servedId = servedCheckpoint(loadedModels, checkpoint ?? "", activeVariant);
   // loadedIsMlx describes the Chat model, whichever picker or pane lists it.
@@ -2058,6 +2069,16 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
     row: Row;
     view: "settings" | "info";
   } | null>(null);
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!copyNotice) return;
+    if (!open) {
+      setCopyNotice(null);
+      return;
+    }
+    const timer = setTimeout(() => setCopyNotice(null), 2400);
+    return () => clearTimeout(timer);
+  }, [copyNotice, open]);
   // Portaled outside the panel, so they close with Chat as the picker does.
   const pageActive = useChatActive();
   useEffect(() => {
@@ -2295,7 +2316,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
     !keepModelsLoaded &&
     typeof checkpoint === "string" &&
     checkpoint !== "" &&
-    !isExternalModelId(checkpoint);
+    (nativeOwned ? pane?.loaded === true : !isExternalModelId(checkpoint));
   const fitOf = useCallback(
     (sizeBytes: number | undefined) =>
       chatGgufFit(sizeBytes, inferenceGpu, {
@@ -2534,7 +2555,10 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
       ),
     [hubResults],
   );
-  const loraModels = source?.loraModels;
+  const loraModels = useMemo(
+    () => nativeOwned ? chatLocalModelOptions(inventory.localModels) : source?.loraModels,
+    [nativeOwned, inventory.localModels, source?.loraModels],
+  );
   const lorasFromChatStore = source?.lorasFromChatStore === true;
   const loraRefresh = useChatRuntimeStore((s) =>
     lorasFromChatStore ? s.loraRefresh : 0,
@@ -2838,6 +2862,9 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
         hub: m,
       }));
     const external: Row[] = (externalModels ?? []).map((m) => ({
+      identity: m.identity,
+      runtimeInfo: m.runtimeInfo,
+      searchText: m.searchText,
       key: m.id,
       id: m.id,
       label: m.name,
@@ -3241,7 +3268,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
       : ownAnsweringModel(characterChat.cast[0], {
           params: { checkpoint: runtimeCheckpoint },
           activeGgufVariant: runtimeVariant,
-          loadedModels,
+          loadedModels: chatLoadedModels,
         }, failedModels);
   const ownRow = ownModel ? findChosenRow(rows, ownModel.id) : undefined;
   const chosenId = chosen?.id;
@@ -3265,7 +3292,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
   const shown = pending ?? chosen;
   const unlistedName = (id: string) =>
     missingExternalModel(id, externalModels ?? [], source?.externalConnections ?? [])
-      ?.modelName ?? modelDisplayName(id);
+      ?.modelName ?? (nativeOwned ? pane?.placeholder : modelDisplayName(id));
   const unlistedMark = (id: string): Parameters<typeof RowMark>[0]["row"] =>
     isExternalModelId(id) ? { kind: "external" } : { kind: "loaded", id };
   const chosenName = browseOnly
@@ -3595,13 +3622,21 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
     },
   });
   const ownsReasoning = !pane || pane.reasoningPane !== undefined;
+  const effortLevels = runtimeControls
+    ? runtimeControls.reasoning.levels.map((value) => ({ value, label: effortLabel(value) }))
+    : reasoning.levels;
+  const showEffort = runtimeControls
+    ? effortLevels.length > 0
+    : ownsReasoning && reasoning.isEffort && reasoning.levels.length > 1;
+  const thinking = runtimeControls?.reasoning.thinking;
+  const showThinkingSwitch = runtimeControls
+    ? Boolean(thinking)
+    : ownsReasoning && reasoning.supportsReasoning && !showEffort;
+  const showFastSwitch = !pane && reasoning.supportsFast && !showEffort;
+  const showPreserve = runtimeControls ? Boolean(runtimeControls.preserveThinking) : !pane && reasoning.supportsPreserve;
   const noThinking =
     !modelLoading &&
-    !(pane
-      ? ownsReasoning && reasoning.supportsReasoning
-      : reasoning.supportsReasoning ||
-        reasoning.supportsPreserve ||
-        reasoning.supportsFast);
+    !(showEffort || showThinkingSwitch || showPreserve || showFastSwitch);
   const isExpanded = expanded || !chosenName || noThinking || smallScreen;
   // Stored so the next pick does not load collapsed; only for Chat's own choice.
   useEffect(() => {
@@ -3635,7 +3670,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
   const sawLoad = useRef(false);
   // modelLoading also covers unloads: only a cycle with a load pick is a fresh load.
   const loadPicked = useChatRuntimeStore((s) => s.loadingModelPick !== null);
-  const loadingFresh = pane ? modelLoading : modelLoading && loadPicked;
+  const loadingFresh = pane ? pane.operation === "loading" : modelLoading && loadPicked;
   // Runs once the load settles, when the store holds the new model's reasoning.
   const closeIfNoThinking = useRef(() => {});
   closeIfNoThinking.current = () => {
@@ -3671,7 +3706,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
     !pane && Boolean(checkpoint && isExternalModelId(checkpoint));
   const chosenEjectable = chosenLoaded || chosenExternal;
   // A Compare pane ejects nothing, and the API page only once its load has settled.
-  const canEject = !pane || pane.loaded === true;
+  const canEject = !isolatedPane || pane?.loaded === true;
   const eject = (row: Row) => {
     source?.eject(ejectTargetId(row, chosen?.id, servedId));
   };
@@ -4071,7 +4106,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
   };
 
   const pick = async (row: Row) => {
-    if (!source) {
+    if (!source || runtimeControls?.disabled) {
       return;
     }
     if (row.format === "mlx" && !servesMlx) {
@@ -4436,13 +4471,12 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
     requestAnimationFrame(() => searchRef.current?.focus());
   };
 
-  const showEffort =
-    ownsReasoning && reasoning.isEffort && reasoning.levels.length > 1;
-  const showThinkingSwitch =
-    ownsReasoning && reasoning.supportsReasoning && !showEffort;
-  const showFastSwitch = !pane && reasoning.supportsFast && !showEffort;
-  const showPreserve = !pane && reasoning.supportsPreserve;
-  const reasoningChip = ownsReasoning && !ownModel ? reasoning.chipLabel : null;
+  const runtimeEffort = runtimeControls?.reasoning.value;
+  const reasoningChip = runtimeControls
+    ? modelLoading ? null
+      : thinking ? thinking.enabled ? t("composerModelPicker.chip.thinking") : null
+        : runtimeEffort && runtimeEffort !== "off" ? effortLabel(runtimeEffort) : null
+    : ownsReasoning && !ownModel ? reasoning.chipLabel : null;
   const hasFoot =
     showThinkingSwitch || showPreserve || showEffort || showFastSwitch;
 
@@ -4468,6 +4502,12 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
       !query &&
       (externalModels?.length ?? 0) === 0
     ) {
+      if (runtimeControls) {
+        return {
+          title: t("composerModelPicker.empty.noConnected"),
+          hint: "Add an OpenAI-compatible connection in Settings or configure a Mimir provider.",
+        };
+      }
       return {
         title: t("composerModelPicker.empty.noConnected"),
         hint: t("composerModelPicker.empty.noConnectedHint"),
@@ -4558,15 +4598,17 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
   };
 
   const chipName = ownModel ? (ownRow?.label ?? unlistedName(ownModel.id)) : chosenName;
-  const chipLabel = chipName ?? pane?.placeholder ?? t("composerModelPicker.chip.selectModel");
+  const chipLabel = catalogPending
+    ? t("settings.general.modelAliases.loadingModels")
+    : chipName ?? pane?.placeholder ?? t("composerModelPicker.chip.selectModel");
   const chosenVariant = browseOnly ? undefined : shown?.variant;
   const chipVariant = ownModel ? (ownModel.variant ?? ownRow?.variant) : chosenVariant;
   const formatDetail =
     activeVariant && chosenLoaded && !pending
-      ? `${loadedIsMlx ? "MLX" : "GGUF"} · ${activeVariant}`
+      ? `${(source?.resident ? source.resident.status?.is_mlx : loadedIsMlx) ? "MLX" : "GGUF"} · ${activeVariant}`
       : null;
   const loadedDetail =
-    (!pane || pane.loaded) && loadedModels.length > 1
+    (!isolatedPane || pane?.loaded) && loadedModels.length > 1
       ? t("composerModelPicker.chip.modelsLoaded", { count: loadedModels.length })
       : null;
   const loadedLlamaExtraArgs = useChatRuntimeStore((s) => s.loadedLlamaExtraArgs);
@@ -4905,14 +4947,24 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
     row: Row,
     view: "settings" | "info" = "settings",
   ) => {
+    if (runtimeControls && view === "settings") {
+      runtimeControls.openModelSettings?.(row.id);
+      return;
+    }
     // The dialog sits outside the panel, which would take its clicks as a dismiss.
     setOpen(false);
     setConnectedSettings({ row, view });
   };
   // Not navigator.clipboard: undefined in the desktop shell and over plain HTTP.
   const copyModelId = async (row: Row) => {
-    const modelId = parseExternalModelId(row.id)?.modelId ?? row.label;
-    if (await copyToClipboard(modelId)) {
+    const modelId =
+      row.runtimeInfo?.modelId ?? parseExternalModelId(row.id)?.modelId ?? row.label;
+    const copied = await copyToClipboard(modelId);
+    if (runtimeControls) {
+      setCopyNotice(copied
+        ? t("composerModelPicker.toasts.copied", { id: modelId })
+        : t("composerModelPicker.toasts.copyFailed"));
+    } else if (copied) {
       toast.success(t("composerModelPicker.toasts.copied", { id: modelId }));
     } else {
       toast.error(t("composerModelPicker.toasts.copyFailed"));
@@ -5116,6 +5168,8 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
       "opacity-0 transition-opacity group-hover/row:opacity-100 group-data-[active=true]/row:opacity-100 group-data-[current=true]/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
     const rowActive = highlight && index === active;
     const rowCurrent = isChosen || Boolean(row.loaded);
+    const canConfigureConnected =
+      !runtimeControls || (isChosen && Boolean(runtimeControls.openModelSettings));
     const rowEl = (
       <MemoRow
         key={row.key}
@@ -5159,6 +5213,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
             aria-selected={isChosen}
             aria-disabled={row.kind === "local" && pleTable ? true : undefined}
             data-row-index={index}
+            data-model-id={row.id}
             data-active={rowActive ? "true" : undefined}
             data-current={rowCurrent ? "true" : undefined}
             // The Playwright drivers select rows by these attributes.
@@ -5401,7 +5456,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                               : [];
                           })
                         : []),
-                      {
+                      ...([{
                         key: "run-settings",
                         label: t("composerModelPicker.row.runSettings"),
                         icon: (
@@ -5412,7 +5467,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                           />
                         ),
                         onSelect: () => openSettings(row),
-                      },
+                      }]),
                       ...(hubParts(row.id)
                         ? [
                             {
@@ -5451,7 +5506,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                   />
                 </>
               ) : null}
-              {row.kind === "external" ? (
+              {row.kind === "external" && (!runtimeControls || row.runtimeInfo) ? (
                 <>
                   <ModelRowMenu
                     ariaLabel={t("composerModelPicker.row.moreOptions", { name: row.label })}
@@ -5466,7 +5521,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                         : undefined
                     }
                     items={[
-                      {
+                      ...(canConfigureConnected ? [{
                         key: "model-settings",
                         label: t("composerModelPicker.row.modelSettings"),
                         icon: (
@@ -5477,7 +5532,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                           />
                         ),
                         onSelect: () => openConnectedSettings(row),
-                      },
+                      }] : []),
                       {
                         key: "model-info",
                         label: t("composerModelPicker.row.modelInfo"),
@@ -5507,13 +5562,15 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                     iconClassName="composer-row-dots"
                     contentClassName="composer-row-menu"
                   />
-                  <ModelLoadSettingsAction
-                    ariaLabel={t("composerModelPicker.row.settingsFor", { name: row.label })}
-                    tooltip={t("composerModelPicker.row.modelSettings")}
-                    onConfigure={() => openConnectedSettings(row)}
-                    className={cn(ACTION_ROUND, actionClass, TOUCH_IN_MENU)}
-                    iconClassName="composer-row-icon"
-                  />
+                  {canConfigureConnected && (
+                    <ModelLoadSettingsAction
+                      ariaLabel={t("composerModelPicker.row.settingsFor", { name: row.label })}
+                      tooltip={t("composerModelPicker.row.modelSettings")}
+                      onConfigure={() => openConnectedSettings(row)}
+                      className={cn(ACTION_ROUND, actionClass, TOUCH_IN_MENU)}
+                      iconClassName="composer-row-icon"
+                    />
+                  )}
                 </>
               ) : null}
               {canStar ? (
@@ -5992,8 +6049,8 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
   };
 
   const renderConnectedSettings = (row: Row, view: "settings" | "info") => {
-    const parsed = parseExternalModelId(row.id);
-    const provider = providers.find((p) => p.id === parsed?.providerId);
+    const parsed = row.runtimeInfo ? null : parseExternalModelId(row.id);
+    const provider = parsed ? providers.find((p) => p.id === parsed.providerId) : undefined;
     const reasoningConfig =
       provider?.backendProviderType === "custom" && !provider.decisionsOnly
         ? provider.reasoningConfig
@@ -6002,12 +6059,20 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
       return (
         <ConnectedModelInfoDialog
           open={true}
+          onCloseAutoFocus={(event) => {
+            // Opening info unmounts the menu item that Radix would focus.
+            const trigger = triggerRef.current;
+            if (!trigger?.getClientRects().length || trigger.disabled) return;
+            event.preventDefault();
+            trigger.focus({ preventScroll: true });
+          }}
           onOpenChange={(next) => {
             if (!next) {
               setConnectedSettings(null);
             }
           }}
           providerId={parsed?.providerId}
+          runtimeInfo={row.runtimeInfo}
           modelId={parsed?.modelId ?? row.label}
           displayName={row.label}
           providerName={row.providerName ?? provider?.name ?? ""}
@@ -6148,7 +6213,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
     for (const row of foundRows) {
       if (row.tab !== group) {
         group = row.tab;
-        const providerId = row.tab.slice(EXT_PREFIX.length);
+        const settingsId = connectionSettingsId(row.tab.slice(EXT_PREFIX.length));
         const name = row.providerName ?? t("composerModelPicker.connections.fallbackName");
         out.push(
           <SectionHeader
@@ -6158,7 +6223,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
             divider={out.length > 0}
             collapsed={collapsedSections.has(sectionKey(row.tab))}
             onToggle={() => toggleSection(row.tab)}
-            trailing={
+            trailing={settingsId ? (
               <Hint label={t("composerModelPicker.connections.settings")}>
                 <button
                   type="button"
@@ -6168,7 +6233,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                     setOpen(false);
                     useSettingsDialogStore
                       .getState()
-                      .openConnectionSettings(providerId);
+                      .openConnectionSettings(settingsId);
                   }}
                   className="grid size-[calc(20px*var(--ui-space-scale,1))] shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground max-md:size-8"
                 >
@@ -6179,7 +6244,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                   />
                 </button>
               </Hint>
-            }
+            ) : null}
           />,
         );
       }
@@ -6287,8 +6352,26 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [tabStrip, viewed]);
   const connectionId = viewed.startsWith(EXT_PREFIX)
-    ? viewed.slice(EXT_PREFIX.length)
+    ? connectionSettingsId(viewed.slice(EXT_PREFIX.length))
     : null;
+
+  const cancelLoad = pane?.operation === "loading" && runtimeControls?.cancelLoad;
+  const cancelButton = cancelLoad && (
+    <Button
+      type="button"
+      variant="ghost"
+      size={open ? "xs" : "icon"}
+      className={open ? "shrink-0 rounded-full" : "size-8 shrink-0 rounded-full"}
+      aria-label={`${t("common.cancel")} · ${chipLabel}`}
+      title={t("common.cancel")}
+      onClick={() => {
+        cancelLoad();
+        (open ? searchRef : triggerRef).current?.focus({ preventScroll: true });
+      }}
+    >
+      {open ? t("common.cancel") : <HugeiconsIcon icon={CancelCircleIcon} className="size-4" />}
+    </Button>
+  );
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -6304,12 +6387,15 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
             <button
               ref={triggerRef}
               type="button"
+              disabled={!open && runtimeControls?.disabled}
+              aria-busy={catalogPending || modelLoading || undefined}
               onPointerDown={(event) => {
                 touchPress.current = !open && event.pointerType === "touch";
               }}
               className={cn(
                 "unsloth-thinking-pill composer-model-chip group/chip",
-                !(chipName || modelLoading || pending) &&
+                catalogPending && "cursor-wait",
+                !(chipName || modelLoading || catalogPending || pending) &&
                   "composer-model-chip-empty",
                 monoIcons && "picker-mono",
               )}
@@ -6327,11 +6413,11 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                     })
               }
             >
-              {ownModel ? (
+              {ownModel && !catalogPending ? (
                 <span className="composer-chip-mark flex shrink-0">
                   <RowMark row={ownRow ?? unlistedMark(ownModel.id)} />
                 </span>
-              ) : modelLoading || pending ? (
+              ) : modelLoading || catalogPending || pending ? (
                 <Spinner className="size-[calc(14px*var(--ui-space-scale,1))] shrink-0" />
               ) : chosenName && chosenEjectable ? (
                 <Hint label={t("composerModelPicker.chip.ejectModel")}>
@@ -6380,7 +6466,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                   {chipVariant}
                 </span>
               ) : null}
-              {(chipName || modelLoading || pending) && !pane ? null : (
+              {(chipName || modelLoading || pending) && !isolatedPane ? null : (
                 <HugeiconsIcon
                   icon={ChevronDownStandardIcon}
                   strokeWidth={1.75}
@@ -6408,6 +6494,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
           ) : null}
         </TooltipContent>
       </Tooltip>
+      {!open && cancelButton}
       {/* No collision flip: a height change must not move the panel across the composer. */}
       <PopoverContent
         side={openSide}
@@ -6466,6 +6553,12 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
           }
         }}
       >
+        {source?.feedback}
+        {copyNotice && (
+          <div role="status" className="truncate px-3 py-1 text-xs text-muted-foreground">
+            {copyNotice}
+          </div>
+        )}
         {configTarget ? (
           <>
             <div
@@ -6479,6 +6572,13 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                   configResident ? (source?.activeModelConfig ?? null) : null,
                 )}
                 target={configTarget}
+                resident={
+                  source?.resident === undefined
+                    ? undefined
+                    : configResident
+                      ? source.resident
+                      : { status: null, loading: false }
+                }
                 onBack={
                   configStandalone ? undefined : () => setConfigTarget(null)
                 }
@@ -6546,7 +6646,8 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                   />
                 ))}
               </div>
-              {(!pane || pane.loaded) &&
+              {cancelButton}
+              {(!isolatedPane || pane?.loaded) &&
               (chosenEjectable || loadedModels.length > 0) &&
               !pending &&
               !modelLoading ? (
@@ -6957,23 +7058,23 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
               <SwitchRow
                 label={t("composerModelPicker.chip.thinking")}
                 hint={
-                  reasoning.lockedOn
+                  (thinking?.lockedOn ?? reasoning.lockedOn)
                     ? t("composerModelPicker.foot.alwaysOn")
-                    : reasoning.disabled
+                    : (runtimeControls?.disabled ?? reasoning.disabled)
                       ? t("composerModelPicker.foot.loadFirst")
                       : undefined
                 }
-                checked={reasoning.enabled}
-                disabled={reasoning.lockedOn || reasoning.disabled}
-                onChange={reasoning.setEnabled}
+                checked={thinking?.enabled ?? reasoning.enabled}
+                disabled={(thinking?.lockedOn ?? reasoning.lockedOn) || (runtimeControls?.disabled ?? reasoning.disabled)}
+                onChange={thinking?.onChange ?? reasoning.setEnabled}
               />
             ) : null}
             {showPreserve ? (
               <SwitchRow
                 label={t("composerModelPicker.foot.preserveThinking")}
-                checked={reasoning.preserve}
-                disabled={reasoning.disabled}
-                onChange={reasoning.setPreserve}
+                checked={runtimeControls?.preserveThinking?.value ?? reasoning.preserve}
+                disabled={runtimeControls?.disabled ?? reasoning.disabled}
+                onChange={runtimeControls?.preserveThinking?.onChange ?? reasoning.setPreserve}
               />
             ) : null}
             {showFastSwitch ? (
@@ -6996,7 +7097,7 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                     </>
                   }
                   accessory={
-                    reasoning.supportsFast ? (
+                    !runtimeControls && reasoning.supportsFast ? (
                       <Hint
                         label={reasoning.codexFast
                           ? t("composerModelPicker.foot.codexFastHint")
@@ -7027,10 +7128,10 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
                       </Hint>
                     ) : undefined
                   }
-                  levels={reasoning.levels}
-                  value={reasoning.value}
-                  onChange={reasoning.setValue}
-                  disabled={reasoning.disabled}
+                  levels={effortLevels}
+                  value={runtimeControls?.reasoning.value ?? reasoning.value}
+                  onChange={runtimeControls?.reasoning.onChange ?? reasoning.setValue}
+                  disabled={runtimeControls?.disabled ?? reasoning.disabled}
                 />
               </div>
             ) : null}
@@ -7067,7 +7168,8 @@ export const ComposerModelPicker = memo(function ComposerModelPicker({
           />
         ) : null}
       </PopoverContent>
-      {connectedSettings && pageActive
+      {/* Let the closing menu release its modal pointer lock before mounting another dialog. */}
+      {connectedSettings && pageActive && !panel
         ? renderConnectedSettings(connectedSettings.row, connectedSettings.view)
         : null}
       <TransportConflictDialog

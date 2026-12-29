@@ -86,12 +86,14 @@ export const ACCOUNT_KEYED_PREFIXES = [
 export const ACCOUNT_SESSION_CHROME_KEYS = new Set([USER_STOPPED_KEY]);
 export const DRAFT_FILES_DATABASE = "unsloth-chat-draft-files";
 export const SIDE_CHATS_DATABASE = "unsloth-side-chats";
+export const CODING_IMAGES_DATABASE = "unsloth-coding-pending-images";
 
 export const ACCOUNT_DATABASES = [
   // Legacy store: its one-shot import would leak threads to the next account.
   "unsloth-chat",
   DRAFT_FILES_DATABASE,
   SIDE_CHATS_DATABASE,
+  CODING_IMAGES_DATABASE,
 ] as const;
 
 export type AccountTransitionBrowser = Pick<

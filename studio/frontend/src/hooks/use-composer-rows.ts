@@ -8,6 +8,18 @@ const COMPOSER_MAX_ROWS = 10;
 const COMPOSER_FLOOR_ROWS = 3;
 const COMPOSER_VIEWPORT_SHARE = 0.3;
 
+/** New chats show two lines, with less padding under the welcome prompt. */
+export function composerMinHeight(
+  uiSpaceScale: number,
+  threadEmpty: boolean,
+  newChatPage: boolean,
+): number {
+  return Math.round(
+    (16 + 24 * (threadEmpty ? COMPOSER_MIN_ROWS : 1) - (newChatPage ? 8 : 0)) *
+      uiSpaceScale,
+  );
+}
+
 export function composerMaxRows(
   viewportHeight: number,
   rowHeight: number,

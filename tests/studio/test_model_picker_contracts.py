@@ -202,6 +202,29 @@ def _override_lookup_candidates(*args, **kwargs) -> list[str]:
         _pytest.skip(f"needs the studio backend environment: {missing.name} is not installed")
 
 
+def _assert_optional_override_int(field: str, maximum: int) -> None:
+    """Check the public payload, including fields inherited from the shared load schema."""
+    import sys
+    from typing import Optional
+
+    import pytest
+    from pydantic import ValidationError
+
+    backend = str(WORKDIR / "studio" / "backend")
+    if backend not in sys.path:
+        sys.path.insert(0, backend)
+    from routes.settings import ModelOverridePayload
+
+    assert ModelOverridePayload.model_fields[field].annotation == Optional[int]
+    assert getattr(ModelOverridePayload(model_id = "org/model"), field) is None
+    for value in (None, 1, maximum):
+        payload = ModelOverridePayload(model_id = "org/model", **{field: value})
+        assert payload.model_dump()[field] == value
+    for value in (0, maximum + 1):
+        with pytest.raises(ValidationError):
+            ModelOverridePayload(model_id = "org/model", **{field: value})
+
+
 def _override_load_kwargs(*args, **kwargs) -> dict:
     import sys
 
@@ -2009,7 +2032,7 @@ def test_parallel_slots_reach_an_api_load_through_the_server_mirror():
     assert "if (override.n_parallel) {" in monitor
 
     route = _read_backend("routes/settings.py")
-    assert "n_parallel: Optional[int] = Field(" in route
+    _assert_optional_override_int("n_parallel", 64)
     assert "n_parallel = payload.n_parallel," in route
     store = _read_backend("utils/openai_auto_switch_settings.py")
     assert 'entry["n_parallel"] = n_parallel' in store
@@ -2017,6 +2040,8 @@ def test_parallel_slots_reach_an_api_load_through_the_server_mirror():
     shared, gguf_block = store.rsplit("    if is_gguf:", 1)
     assert '("n_parallel", "n_parallel"),' in shared
     assert "n_parallel" not in gguf_block.split("\n\n", 1)[0]
+    for is_gguf in (True, False):
+        assert _override_load_kwargs({"n_parallel": 4}, is_gguf = is_gguf) == {"n_parallel": 4}
 
 
 def test_parallel_slots_control_cleared_when_the_load_never_sent_them():
@@ -2257,7 +2282,8 @@ def test_batch_sizes_reach_an_api_load_through_the_server_mirror():
     assert "if (override.n_ubatch) {" in monitor
 
     route = _read_backend("routes/settings.py")
-    assert "n_batch: Optional[int] = Field(" in route
+    _assert_optional_override_int("n_batch", 65536)
+    _assert_optional_override_int("n_ubatch", 65536)
     assert "n_batch = payload.n_batch," in route
     assert "n_ubatch = payload.n_ubatch," in route
     store = _read_backend("utils/openai_auto_switch_settings.py")

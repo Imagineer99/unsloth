@@ -31,13 +31,16 @@ function openPage(name: string, key = `html:${name}`): string {
 
 const panel = readSrc("features/browser/browser-panel.tsx");
 const chatPage = readSrc("features/chat/chat-page.tsx");
-const from = chatPage.indexOf("const previous = browserChatRef.current;");
+const switchMarker = chatPage.indexOf("const previous = browserChatRef.current;");
+const start = chatPage.lastIndexOf("useLayoutEffect(() => {", switchMarker);
+const end = chatPage.indexOf("}, [", switchMarker);
+assert.ok(start >= 0 && end > switchMarker, "the browser chat switch effect must be present");
 const switchChat = new Function(
-  "browserChatRef", "shownChatKey", "useBrowserStore", "unsavedChatKey", "activeThreadId", "chatKeyOfThread", "view", "projectBrowserBaseline",
-  chatPage.slice(from, chatPage.indexOf("}, [shownChatKey]);", from)),
+  "browserChatRef", "shownChatKey", "useBrowserStore", "unsavedChatKey", "activeThreadId", "chatKeyOfThread", "view", "projectBrowserBaseline", "active",
+  chatPage.slice(start + "useLayoutEffect(() => {".length, end),
 );
-const show = (previous: string, next: string) =>
-  switchChat({ current: previous }, next, useBrowserStore, null, next.slice("single:".length), (id: string) => `single:${id}`, { mode: "single" }, null);
+const show = (previous: string, next: string, active = true) =>
+  switchChat({ current: previous }, next, useBrowserStore, null, next.slice("single:".length), (id: string) => `single:${id}`, { mode: "single" }, null, active);
 
 test.beforeEach(() => {
   Object.assign(globalThis, { __storedThreads: new Set(["a", "b"]) });
@@ -48,6 +51,17 @@ test.beforeEach(() => {
 const row = () => browserStore.chatTabs(store()).map((tab) => tab.title);
 const waits = (name: string) => tabNamed(name)?.keptFor;
 const use = (id: string) => store().updateTab(id, { typedAt: 1 });
+
+test("a background Chat navigation cannot take the panel from Coding", () => {
+  store().showChat("coding:task");
+  const file = openPage("task.html");
+  show("single:a", "single:b", false);
+  assert.equal(store().chat, "coding:task");
+  assert.equal(store().activeTabId, file);
+  assert.deepEqual(row(), ["task.html"]);
+  show("single:a", "single:b");
+  assert.equal(store().chat, "single:b");
+});
 
 test("a page somebody used closes with its chat, and its card opens it as it was left", () => {
   const used = openPage("list.html");

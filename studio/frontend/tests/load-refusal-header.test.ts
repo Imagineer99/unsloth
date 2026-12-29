@@ -3,6 +3,7 @@
 
 // The refusal header is shared with the memory refusal, so its value decides.
 
+import * as inferenceResponse from "../src/lib/inference-response.ts";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -100,8 +101,9 @@ test("a chat load refused inside a padded body is recognised by its wording", as
       authFetch: (path: string, init?: RequestInit) =>
         originalFetch(`http://127.0.0.1:${port}${path}`, init),
     },
+    "@/lib/inference-response": inferenceResponse,
     "./padded-response": await import(
-      "../src/features/chat/api/padded-response.ts"
+      "../src/lib/padded-response.ts"
     ),
     "../utils/chat-edited-sampling-keys": { copyChatEditedSamplingKeys: () => {} },
     "@/lib/format-fastapi-error": await import(

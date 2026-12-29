@@ -29,6 +29,10 @@ export function ModelInfo({ repoId }: { repoId: string }) {
       </p>
     );
   }
+  return <ModelFacts facts={facts} />;
+}
+
+export function ModelFacts({ facts }: { facts: ReadonlyArray<readonly [string, string]> }) {
   return (
     <dl className="space-y-2">
       {facts.map(([label, value]) => (

@@ -106,7 +106,7 @@ test("the project overview hosts its modal and the conversation uses the single-
   );
   const toggle = read("../src/features/browser/browser-toggle.tsx");
   assert.match(toggle, /if \(overlaid && open\) return null;/);
-  assert.match(toggle, /\{ enabled: active && besideChat && !panelOpen \}/);
+  assert.match(toggle, /\{ enabled: active && \(besideChat \|\| Boolean\(workspace\)\) && !panelOpen \}/);
   assert.match(
     page,
     /\{showBrowserOverlay && !\(isMobile && hasConversationLayout\) \? \(\s*<BrowserOverlay allowFullView=\{!projectOverview\} \/>/,

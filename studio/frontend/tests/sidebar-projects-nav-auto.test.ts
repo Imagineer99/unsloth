@@ -159,13 +159,19 @@ test("a route that borrows the section does not bring the row back", async () =>
   );
   assert.match(
     sidebar,
-    /const projectsSectionRendered =\n\s*!isStudioRoute && !showTrainingRecents && projectsSectionConfigured;/,
+    /const chatSectionsReplaced = isStudioRoute \|\| showTrainingRecents \|\| isCodingRoute;/,
   );
+  assert.match(
+    sidebar,
+    /const projectsSectionRendered =\n\s*!chatSectionsReplaced && projectsSectionConfigured;/,
+  );
+  assert.match(sidebar, /function renderProjectsSection\(\): ReactNode \{\s*if \(!projectsSectionRendered\) return null;/);
+  assert.match(sidebar, /useSidebarRowPages\(\s*chatRowSlots,\s*!isStudioRoute && !isCodingRoute,/);
   const showing = sidebar.slice(
     sidebar.indexOf("const projectsSectionShowing ="),
     sidebar.indexOf("const chatSort ="),
   );
-  for (const route of ["isStudioRoute", "showTrainingRecents"]) {
+  for (const route of ["isStudioRoute", "showTrainingRecents", "isCodingRoute", "chatSectionsReplaced"]) {
     assert.ok(
       !showing.includes(route),
       `the row still reads ${route}`,

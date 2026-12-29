@@ -4,6 +4,7 @@
 import { cjk } from "@/lib/cjk-emphasis";
 import { normalizeEscapedInlineMath } from "@/lib/escaped-inline-math";
 import { withLiteralUnknownTags } from "@/lib/markdown-data-images";
+import { rehypeParagraphBreaks } from "@/lib/markdown-paragraph-breaks";
 import { markdownPluginNeeds } from "@/lib/markdown-plugins";
 import { openLink } from "@/lib/open-link";
 import { safeMarkdownUrl } from "@/lib/safe-markdown-url";
@@ -15,6 +16,14 @@ import {
   StaticMarkdownTable,
 } from "@/components/assistant-ui/markdown-table";
 import { codePlugin } from "@/components/assistant-ui/shared-code-plugin";
+import { stabilizeStreamingMarkdown } from "@/components/assistant-ui/streaming-markdown";
+import {
+  IncrementalMarkdownCache,
+  LITERAL_LINK_REMEND,
+  hasIncompleteLinkRepair,
+  markdownRenderKey,
+  withoutStreamdownAnimationPlugin,
+} from "@/components/assistant-ui/streaming-render-schedule";
 import { math } from "@streamdown/math";
 import { mermaid } from "@/components/assistant-ui/mermaid-plugin";
 import {
@@ -25,7 +34,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Streamdown } from "streamdown";
+import { Block, type BlockProps, Streamdown } from "streamdown";
 import { INERT_MARKDOWN_COMPONENTS } from "./inert-components";
 import { dollarMath, withDollarMath } from "./dollar-math";
 import "katex/dist/katex.min.css";
@@ -33,7 +42,7 @@ import "katex/dist/katex.min.css";
 type MarkdownPlugins = NonNullable<
   ComponentProps<typeof Streamdown>["plugins"]
 >;
-const REHYPE_PLUGINS = withLiteralUnknownTags();
+const REHYPE_PLUGINS = [...withLiteralUnknownTags(), rehypeParagraphBreaks];
 const MARKDOWN_COMPONENTS = {
   a: ({ href, children, ...props }: ComponentProps<"a">) => (
     <a
@@ -56,6 +65,19 @@ const INERT_COMPONENTS = {
   ...INERT_MARKDOWN_COMPONENTS,
   table: StaticMarkdownTable,
 };
+// Streamdown commits `animated` blocks directly; otherwise a steady stream can starve its
+// transition. Text itself never fades: faded words lag text already shown and replay on remount.
+const DIRECT_UPDATES = { duration: 0, stagger: 0 } as const;
+const UnanimatedBlock = memo((props: BlockProps) => (
+  <Block
+    {...props}
+    animatePlugin={null}
+    rehypePlugins={withoutStreamdownAnimationPlugin(
+      props.rehypePlugins,
+      props.animatePlugin,
+    )}
+  />
+));
 
 type MarkdownPreviewProps = {
   markdown: string;
@@ -64,6 +86,7 @@ type MarkdownPreviewProps = {
   inert?: boolean;
   /** Parse on an idle callback so large documents don't block the UI. */
   defer?: boolean;
+  streaming?: boolean;
   /** "tex" draws \(…\) and \[…\] too; in a notebook those are escaped brackets. */
   inlineMath?: boolean | "tex";
   pictures?: Record<string, string>;
@@ -76,6 +99,7 @@ function MarkdownPreviewImpl({
   plain = false,
   inert = false,
   defer = false,
+  streaming = false,
   inlineMath = false,
   pictures,
   remarkPlugins,
@@ -88,6 +112,12 @@ function MarkdownPreviewImpl({
     if (!dollars) return written;
     return withDollarMath(inlineMath === "tex" ? normalizeEscapedInlineMath(written) : written);
   }, [dollars, inlineMath, written]);
+  const cache = useMemo(
+    () => (streaming ? new IncrementalMarkdownCache() : null),
+    [streaming],
+  );
+  const live = cache ? stabilizeStreamingMarkdown(markdown, true) : null;
+  const incremental = live === null ? null : cache?.update(live);
   const plugins = useMemo<MarkdownPlugins>(() => {
     const needs = markdownPluginNeeds(markdown);
     const next: MarkdownPlugins = { cjk };
@@ -130,7 +160,24 @@ function MarkdownPreviewImpl({
     >
       {ready ? (
         <Streamdown
-          mode="static"
+          key={
+            live === null
+              ? "settled"
+              : `${cache?.renderGeneration}:${markdownRenderKey(live)}`
+          }
+          {...(live === null
+            ? { mode: "static" as const }
+            : {
+                mode: "streaming" as const,
+                parseIncompleteMarkdown: !incremental,
+                remend: hasIncompleteLinkRepair(live)
+                  ? LITERAL_LINK_REMEND
+                  : undefined,
+                parseMarkdownIntoBlocksFn: incremental?.parseMarkdownIntoBlocks,
+                isAnimating: true,
+                animated: DIRECT_UPDATES,
+                BlockComponent: UnanimatedBlock,
+              })}
           plugins={plugins}
           remarkPlugins={remarkPlugins}
           rehypePlugins={REHYPE_PLUGINS}
@@ -140,7 +187,9 @@ function MarkdownPreviewImpl({
           controls={false}
           className={markdownClassName}
         >
-          {markdown.trim() ? markdown : "_Empty note_"}
+          {incremental?.markdown ??
+            live ??
+            (markdown.trim() ? markdown : "_Empty note_")}
         </Streamdown>
       ) : (
         <div className={markdownClassName} aria-busy="true" />

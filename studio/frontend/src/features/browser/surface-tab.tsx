@@ -29,7 +29,7 @@ import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { type ReactNode, useState } from "react";
-import { type OpenTileId, arrangeTiles, useOpenTilesStore } from "./open-tiles-store";
+import { type OpenTileId, type OpenTilesStore, arrangeTiles, useOpenTilesStore } from "./open-tiles-store";
 import { useBrowserStore } from "./store";
 import {
   SURFACE_ORDER,
@@ -51,17 +51,18 @@ export function SurfaceTabView({
   return <Body entry={entry} active={active} />;
 }
 
-type TileBase = {
-  id: OpenTileId;
+type TileBase<Id extends string = OpenTileId> = {
+  id: Id;
   icon: IconSvgElement;
   label: string;
+  running?: boolean;
   view?: SurfaceView;
-  run?: () => void;
+  run?: (() => void) | null;
   hint?: string;
   shortcut?: ShortcutId;
 };
 
-type TileInfo = TileBase & {
+export type LauncherTile<Id extends string = string> = TileBase<Id> & {
   hint: string;
   open: (() => void) | null;
 };
@@ -95,12 +96,12 @@ function useTileBases(): TileBase[] {
   return tiles;
 }
 
-function ViewTarget({
+function ViewTarget<Id extends string>({
   base,
   view,
   tabId,
   children,
-}: { base: TileBase; view: SurfaceView; tabId: string; children: (tile: TileInfo) => ReactNode }) {
+}: { base: TileBase<Id>; view: SurfaceView; tabId: string; children: (tile: LauncherTile<Id>) => ReactNode }) {
   const t = useT();
   const target = view.useTarget();
   return children({
@@ -110,18 +111,31 @@ function ViewTarget({
   });
 }
 
-function Resolved({ base, tabId, children }: { base: TileBase; tabId: string; children: (tile: TileInfo) => ReactNode }) {
+function Resolved<Id extends string>({ base, tabId, children }: { base: TileBase<Id>; tabId: string; children: (tile: LauncherTile<Id>) => ReactNode }) {
   if (base.view) return <ViewTarget base={base} view={base.view} tabId={tabId}>{children}</ViewTarget>;
   return <>{children({ ...base, hint: base.hint ?? base.label, open: base.run ?? null })}</>;
 }
 
-export function RunningDot({ surface, className }: { surface: OpenTileId | SurfaceId; className?: string }) {
+export function RunningDot({ surface, running, className }: { surface: string; running?: boolean; className?: string }) {
   const t = useT();
-  const running = usePanelRunning((state) => state.running.some((id) => id === surface));
-  if (!running) return null;
+  const active = usePanelRunning((state) => running ?? state.running.some((id) => id === surface));
+  if (!active) return null;
   return (
     <span data-surface-running="" className={cn("size-1.5 shrink-0 rounded-full bg-primary", className)}>
       <span className="sr-only">{t("browser.surfaces.activityRunning")}</span>
+    </span>
+  );
+}
+
+export function SurfaceTabGlyph({ icon, surface, running }: {
+  icon: IconSvgElement;
+  surface: string;
+  running?: boolean;
+}) {
+  return (
+    <span className="relative mx-px flex shrink-0">
+      <HugeiconsIcon icon={icon} strokeWidth={1.75} className="size-3.5" />
+      <RunningDot surface={surface} running={running} className="absolute -end-1 -top-0.5" />
     </span>
   );
 }
@@ -132,7 +146,7 @@ const TILE_LIVE =
   "cursor-pointer hover:bg-[color-mix(in_oklab,var(--foreground)_calc(8%*var(--contrast-wash-gain,1)),transparent)]";
 const TILE_GLYPH = "size-[calc(16px*var(--ui-space-scale,1))] shrink-0";
 
-function Tile({ tile }: { tile: TileInfo }) {
+function Tile({ tile }: { tile: LauncherTile }) {
   return (
     <button
       type="button"
@@ -143,14 +157,15 @@ function Tile({ tile }: { tile: TileInfo }) {
     >
       <span className="flex items-center justify-between">
         <HugeiconsIcon icon={tile.icon} strokeWidth={1.75} className={cn(TILE_GLYPH, "text-foreground")} />
-        <RunningDot surface={tile.id} />
+        <RunningDot surface={tile.id} running={tile.running} />
       </span>
       <span className="truncate text-ui-15 text-foreground">{tile.label}</span>
     </button>
   );
 }
 
-function EditTile({
+function EditTile<Id extends string>({
+  store,
   tile,
   shown,
   dragging,
@@ -158,7 +173,8 @@ function EditTile({
   onDrop,
   onDragEnd,
 }: {
-  tile: TileInfo;
+  store: OpenTilesStore<Id>;
+  tile: LauncherTile<Id>;
   shown: boolean;
   dragging: boolean;
   onDragStart: () => void;
@@ -190,7 +206,7 @@ function EditTile({
         onDrop();
       }}
       onDragEnd={onDragEnd}
-      onClick={() => useOpenTilesStore.getState().setShown(tile.id, !shown)}
+      onClick={() => store.getState().setShown(tile.id, !shown)}
       className={cn(TILE, TILE_LIVE, "cursor-grab", dragging && "opacity-40", over && !dragging && "ring-1 ring-primary/60")}
     >
       <span className="flex items-center justify-between">
@@ -209,7 +225,7 @@ function EditTile({
   );
 }
 
-function TileMenuRow({ tile, shown }: { tile: TileInfo; shown: boolean }) {
+function TileMenuRow<Id extends string>({ tile, shown, store }: { tile: LauncherTile<Id>; shown: boolean; store: OpenTilesStore<Id> }) {
   const t = useT();
   const label = shown ? t("browser.surfaces.unpin") : t("browser.surfaces.pin");
   return (
@@ -230,13 +246,17 @@ function TileMenuRow({ tile, shown }: { tile: TileInfo; shown: boolean }) {
         aria-label={`${label}: ${tile.label}`}
         aria-pressed={shown}
         title={label}
+        // Radix treats a pointer-up without the matching down as a row selection.
         onPointerDown={(event) => event.stopPropagation()}
+        onPointerUp={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
           event.preventDefault();
-          useOpenTilesStore.getState().setShown(tile.id, !shown);
+          store.getState().setShown(tile.id, !shown);
         }}
-        onKeyDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+        }}
         className={cn(
           "-me-1 ms-1 flex size-6 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[color-mix(in_oklab,var(--foreground)_calc(10%*var(--contrast-wash-gain,1)),transparent)]",
           shown ? "text-foreground" : "text-muted-foreground/60",
@@ -252,19 +272,31 @@ export function SurfaceLaunchers({
   tabId,
   title,
 }: { tabId: string; title: string }) {
-  const t = useT();
   const tiles = useTileBases();
-  const order = useOpenTilesStore((state) => state.order);
-  const hidden = useOpenTilesStore((state) => state.hidden);
+  return <TileLaunchers tabId={tabId} title={title} store={useOpenTilesStore} tiles={tiles} />;
+}
+
+export function TileLaunchers<Id extends string>({
+  tabId, title, tiles, store, keepShown,
+}: {
+  tabId: string;
+  title: string;
+  tiles: readonly TileBase<Id>[];
+  store: OpenTilesStore<Id>;
+  keepShown?: readonly Id[];
+}) {
+  const t = useT();
+  const order = store((state) => state.order);
+  const hidden = store((state) => state.hidden);
   const [editing, setEditing] = useState(false);
-  const [dragged, setDragged] = useState<OpenTileId | null>(null);
+  const [dragged, setDragged] = useState<Id | null>(null);
   if (tiles.length === 0) return null;
   const byId = new Map(tiles.map((tile) => [tile.id, tile]));
   const arranged = arrangeTiles(tiles.map((tile) => tile.id), order).flatMap((id) => {
     const tile = byId.get(id);
     return tile ? [tile] : [];
   });
-  const isShown = (id: OpenTileId) => !hidden.includes(id);
+  const isShown = (id: Id) => !hidden.includes(id);
   const visible = arranged.filter((tile) => isShown(tile.id));
   return (
     <section className="flex flex-col gap-2.5" data-open-tiles={editing ? "editing" : ""}>
@@ -297,7 +329,7 @@ export function SurfaceLaunchers({
               <DropdownMenuSeparator />
               {arranged.map((base) => (
                 <Resolved key={base.id} base={base} tabId={tabId}>
-                  {(tile) => <TileMenuRow tile={tile} shown={isShown(tile.id)} />}
+                  {(tile) => <TileMenuRow tile={tile} shown={isShown(tile.id)} store={store} />}
                 </Resolved>
               ))}
             </DropdownMenuContent>
@@ -309,19 +341,20 @@ export function SurfaceLaunchers({
           className="grid grid-cols-2 gap-2 @md/browser:grid-cols-3"
           onDragOver={(event) => event.preventDefault()}
           onDrop={() => {
-            if (dragged) useOpenTilesStore.getState().move(dragged, null);
+            if (dragged) store.getState().move(dragged, null);
             setDragged(null);
           }}
         >
           {arranged.map((tile) => (
             <EditTile
+              store={store}
               key={tile.id}
               tile={{ ...tile, hint: tile.label, open: null }}
               shown={isShown(tile.id)}
               dragging={dragged === tile.id}
               onDragStart={() => setDragged(tile.id)}
               onDrop={() => {
-                if (dragged && dragged !== tile.id) useOpenTilesStore.getState().move(dragged, tile.id);
+                if (dragged && dragged !== tile.id) store.getState().move(dragged, tile.id);
                 setDragged(null);
               }}
               onDragEnd={() => setDragged(null)}
@@ -332,7 +365,7 @@ export function SurfaceLaunchers({
         <div className="grid grid-cols-2 gap-2 @md/browser:grid-cols-3">
           {visible.map((base) => (
             <Resolved key={base.id} base={base} tabId={tabId}>
-              {(tile) => (tile.open ? <Tile tile={tile} /> : null)}
+              {(tile) => (tile.open || keepShown?.includes(tile.id) ? <Tile tile={tile} /> : null)}
             </Resolved>
           ))}
         </div>

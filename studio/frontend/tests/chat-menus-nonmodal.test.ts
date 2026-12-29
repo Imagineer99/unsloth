@@ -10,6 +10,8 @@ import test from "node:test";
 import ts from "./helpers/typescript.mjs";
 
 import { readSrc } from "./helpers/kit.ts";
+import { jsxRuntime, open, react } from "./helpers/component-view.ts";
+import { loadWithStubs } from "./helpers/module-stubs.ts";
 
 const NON_MODAL = [
   ["components/app-sidebar.tsx", "aria-label={options.ariaLabel}"],
@@ -89,20 +91,37 @@ test("NonModalDropdownMenu is non-modal and guards its own dismissal", () => {
   assert.match(text, /trigger\(triggerRef\)/);
 });
 
-test("the dismiss guard is mounted only while the menu is open", () => {
-  // The content outlives close by its exit animation; an ungated guard swallows the next click.
-  const source = parse("components/ui/non-modal-dropdown-menu.tsx");
-  const text = source.text;
-  assert.match(
-    text,
-    /\{open \? <MenuDismissGuard triggerRef=\{triggerRef\} \/> : null\}/,
-    "the guard must be gated on the open state, not mounted for the content's lifetime",
+test("the dismiss guard is mounted only while the menu is open", async () => {
+  const { NonModalDropdownMenu } = loadWithStubs<{ NonModalDropdownMenu: Parameters<typeof open>[0] }>(
+    new URL("../src/components/ui/non-modal-dropdown-menu.tsx", import.meta.url),
+    {
+      react: { ...react, useEffect: () => {} },
+      "react/jsx-runtime": jsxRuntime,
+      "@/components/ui/dropdown-menu": {
+        DropdownMenu: "Root", DropdownMenuTrigger: "Trigger", DropdownMenuContent: "Content",
+      },
+      "@/lib/menu-dismiss-guard": { MenuDismissGuard: "Guard" },
+    },
   );
-  assert.match(
-    text,
-    /<DropdownMenu[^>]*\bonOpenChange=\{setOpen\}/,
-    "the open state must come from the menu itself",
-  );
+  let opened = 0;
+  const menu = open(NonModalDropdownMenu, () => ({
+    trigger: () => null,
+    onOpen: () => { opened++; },
+  }));
+  try {
+    await menu.settle();
+    assert.equal(menu.find("Guard").length, 0);
+    for (const next of [true, false, true, false]) {
+      menu.find("Root")[0].props.onOpenChange(next);
+      await menu.settle();
+      // The content outlives close for its exit animation.
+      assert.equal(menu.find("Content").length, 1);
+      assert.equal(menu.find("Guard").length, Number(next));
+    }
+    assert.equal(opened, 2);
+  } finally {
+    menu.close();
+  }
 });
 
 test("the menu content still animates out, which is why the guard is gated", () => {

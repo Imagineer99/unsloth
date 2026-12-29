@@ -10,7 +10,7 @@ import { isTauri } from "@/lib/api-base";
 import { openExternalLink } from "@/lib/open-link";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useState } from "react";
 import { fileNameFromUrl, hostOf } from "./address";
 import { documentOf } from "./annotate-marks";
 import { agentDownloadRule, stricterDownloadRule } from "./agent/agent-store";
@@ -26,6 +26,7 @@ import { useBrowserHistoryStore } from "./history-store";
 import { InternalPageView } from "./internal-pages";
 import { useNativeBrowser } from "./native-view";
 import { NewTabPage } from "./new-tab-page";
+import { WorkspacePanelContext } from "./surfaces";
 import { SurfaceTabView } from "./surface-tab";
 import { SurfaceTabIdContext } from "./surface-tab-context";
 import { useBrowserPrefsStore } from "./prefs-store";
@@ -529,11 +530,12 @@ function placeOf(tab: BrowserTab, temporary: boolean): { key: string; lasting: b
 
 export const TabView = memo(function TabView({ tab, active }: { tab: BrowserTab; active: boolean }) {
   const entry = currentEntry(tab);
+  const workspace = useContext(WorkspacePanelContext);
   const native = useNativeBrowser((state) => state.enabled);
   return (
     <div className={cn("absolute inset-0 flex min-h-0 flex-col", !active && "hidden")} aria-hidden={!active}>
       {entry.kind === "newtab" ? (
-        <NewTabPage tabId={tab.id} web={isWebStart(entry)} />
+        workspace && !isWebStart(entry) ? workspace.launch(tab.id) : <NewTabPage tabId={tab.id} web={isWebStart(entry)} />
       ) : entry.kind === "web" ? (
         native ? (
           <NativePage tab={tab} entry={entry} />
@@ -544,7 +546,7 @@ export const TabView = memo(function TabView({ tab, active }: { tab: BrowserTab;
         <InternalPageView page={entry.page} tabId={tab.id} />
       ) : entry.kind === "surface" ? (
         <SurfaceTabIdContext.Provider value={tab.id}>
-          <SurfaceTabView entry={entry} active={active} />
+          {entry.surface === "workspace" ? workspace?.render(entry.key, active) : <SurfaceTabView entry={entry} active={active} />}
         </SurfaceTabIdContext.Provider>
       ) : (
         <LocalFile key={entry.fileId} tab={tab} />

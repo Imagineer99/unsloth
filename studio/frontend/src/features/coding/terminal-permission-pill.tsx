@@ -1,0 +1,270 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+
+import { translate, useT } from "@/i18n";
+import { AlertDialog } from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useFullAccessAllowed } from "@/features/auth";
+import { FullAccessConfirmContent, type PermissionMode } from "@/features/chat";
+import { PERMISSION_MODE_OPTIONS } from "@/features/chat/permission-mode-select";
+import { Lock, Unlock } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  type CodingRun,
+  type CodingRunState,
+  codingModeControlReason,
+} from "./run-session";
+
+const TERMINAL_DETAIL: Record<PermissionMode, string> = {
+  ask: "Ask before every terminal command",
+  auto: "Ask only about commands that look risky",
+  off: "Run commands in the project sandbox without asking",
+  full: "Run commands outside the sandbox",
+};
+
+const FOOTER_ITEM =
+  "flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+
+/** The pill names what most limits or widens the agent: Full access, then asking before edits. */
+export function permissionsLabel(
+  terminal: PermissionMode | null,
+  edits: "ask" | "allow" | null,
+  allowEditsUntilGoalEnds = false,
+) {
+  const option = PERMISSION_MODE_OPTIONS.find(
+    ({ value }) => value === terminal,
+  );
+  if (terminal !== "full" && edits === "ask")
+    return allowEditsUntilGoalEnds
+      ? { label: "Edits allowed for this goal", Icon: Unlock }
+      : { label: "Ask before edits", Icon: Lock };
+  if (!terminal) return { label: "File edits", Icon: Unlock };
+  return { label: option ? translate(option.labelKey) : terminal, Icon: option?.icon ?? Lock };
+}
+
+export function TerminalPermissionMenu({
+  mode,
+  edits = null,
+  allowEditsUntilGoalEnds = false,
+  disabled,
+  onChange,
+  onEditsChange,
+  onOpen,
+  confirmRequested,
+  onCloseRequest,
+}: {
+  /** A null mode leaves file approvals available without terminal commands. */
+  mode: PermissionMode | null;
+  /** Edit approval, when the session has one to change. */
+  edits?: "ask" | "allow" | null;
+  allowEditsUntilGoalEnds?: boolean;
+  disabled?: boolean;
+  onChange: (mode: PermissionMode) => void;
+  onEditsChange?: (edits: "ask" | "allow") => void;
+  onOpen?: () => void;
+  confirmRequested?: boolean;
+  onCloseRequest?: () => void;
+}) {
+  const fullAccessAllowed = useFullAccessAllowed() && mode !== null;
+  const [confirm, setConfirm] = useState(false);
+  const close = () => {
+    setConfirm(false);
+    onCloseRequest?.();
+  };
+  if ((disabled || !fullAccessAllowed) && confirm) setConfirm(false);
+  useEffect(() => {
+    if ((disabled || !fullAccessAllowed) && confirmRequested) onCloseRequest?.();
+  }, [disabled, fullAccessAllowed, confirmRequested, onCloseRequest]);
+  const t = useT();
+  const { label, Icon } = permissionsLabel(mode, edits, allowEditsUntilGoalEnds);
+
+  return (
+    <>
+      <DropdownMenu
+        onOpenChange={(open) => {
+          if (open) onOpen?.();
+        }}
+      >
+        <DropdownMenuTrigger asChild={true}>
+          <button
+            type="button"
+            className={FOOTER_ITEM}
+            disabled={disabled}
+            aria-label={`Permissions: ${label}`}
+            title={`Permissions: ${label}`}
+          >
+            <Icon
+              aria-hidden="true"
+              className="size-[calc(13px*var(--ui-space-scale,1))]"
+              strokeWidth={1.75}
+            />
+            {label}
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          side="top"
+          align="start"
+          className="unsloth-plus-menu w-[calc(330px*var(--ui-space-scale,1))]"
+        >
+          {mode && (
+            <>
+              <DropdownMenuLabel>Commands</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={mode}
+                onValueChange={(value) => {
+                  const choice = value as PermissionMode;
+                  // Let the menu restore focus before the confirmation takes it.
+                  if (choice === "full") setTimeout(() => setConfirm(true), 0);
+                  else onChange(choice);
+                }}
+              >
+                {PERMISSION_MODE_OPTIONS.filter(
+                  ({ value }) => value !== "full" || fullAccessAllowed,
+                ).map(({ value, labelKey }) => (
+                  <DropdownMenuRadioItem
+                    key={value}
+                    value={value}
+                    className="items-start"
+                  >
+                    <span className="flex flex-col">
+                      <span>{t(labelKey)}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {TERMINAL_DETAIL[value]}
+                      </span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </>
+          )}
+          {edits && onEditsChange && (
+            <>
+              <DropdownMenuLabel className={mode ? "mt-2" : undefined}>File edits</DropdownMenuLabel>
+              <DropdownMenuCheckboxItem
+                checked={edits === "ask" && !allowEditsUntilGoalEnds}
+                onCheckedChange={(checked) =>
+                  onEditsChange(checked ? "ask" : "allow")
+                }
+                className="items-start"
+              >
+                <span className="flex flex-col">
+                  <span>Ask before edits</span>
+                  <span className="text-xs text-muted-foreground">
+                    {allowEditsUntilGoalEnds && edits === "ask"
+                      ? "Edits are allowed until this goal ends. Check to resume approvals now."
+                      : "Approve each file change before it is written"}
+                  </span>
+                </span>
+              </DropdownMenuCheckboxItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog
+        open={Boolean(
+          (confirm || confirmRequested) && fullAccessAllowed && !disabled,
+        )}
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
+      >
+        <FullAccessConfirmContent
+          terminal
+          onConfirm={() => {
+            close();
+            if (!disabled && fullAccessAllowed) onChange("full");
+          }}
+          onClose={close}
+        />
+      </AlertDialog>
+    </>
+  );
+}
+
+export function TerminalPermissionPill({
+  run,
+  state,
+  conversationId,
+  commandsAvailable,
+}: {
+  run: CodingRun;
+  state: CodingRunState;
+  conversationId: string;
+  commandsAvailable: boolean;
+}) {
+  const channel = useRef<BroadcastChannel | null>(null);
+  const connected = state.connection === "connected";
+  const refresh = run.refreshTerminalPermissions;
+  const goal = state.native?.goal;
+  useEffect(() => {
+    if (connected) void refresh();
+  }, [connected, refresh, goal?.id, goal?.phase]);
+  useEffect(() => {
+    if (!connected) return;
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
+    const updates =
+      typeof BroadcastChannel === "function"
+        ? new BroadcastChannel(`studio-terminal-permissions:${conversationId}`)
+        : null;
+    if (updates) updates.onmessage = onFocus;
+    channel.current = updates;
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      updates?.close();
+      channel.current = null;
+    };
+  }, [connected, conversationId, refresh]);
+  const control = state.terminalPermissions;
+  if (!connected) return null;
+  if (!control || control.kind === "unavailable") return null;
+  if (control.kind === "unknown")
+    return (
+      <button
+        type="button"
+        className={FOOTER_ITEM}
+        onClick={() => void refresh()}
+      >
+        Check permissions
+      </button>
+    );
+  const current =
+    control.kind === "changing" ? control.previous : control.permissions;
+  const change = async (
+    next: Parameters<CodingRun["changePermissions"]>[0],
+  ) => {
+    try {
+      await run.changePermissions(next);
+      channel.current?.postMessage(null);
+    } catch (error) {
+      run.setPermissionNotice(error instanceof Error ? error.message : String(error));
+    }
+  };
+  return (
+    <TerminalPermissionMenu
+      mode={commandsAvailable ? current.terminal : null}
+      edits={current.edits}
+      allowEditsUntilGoalEnds={current.allowEditsUntilGoalEnds}
+      disabled={
+        control.kind === "changing" || Boolean(codingModeControlReason(state))
+      }
+      onOpen={() => void refresh()}
+      onChange={(terminal) => void change({ terminal })}
+      onEditsChange={(edits) =>
+        void change(current.allowEditsUntilGoalEnds
+          ? { edits, allow_edits_until_goal_ends: false }
+          : { edits })
+      }
+      confirmRequested={state.confirmFullTerminalAccess}
+      onCloseRequest={run.closeFullTerminalAccess}
+    />
+  );
+}

@@ -15,12 +15,15 @@ import type * as SentMessageModule from "../src/components/assistant-ui/sent-mes
 import type * as ComposerDraftPreviewModule from "../src/components/assistant-ui/composer-draft-preview.tsx";
 import { createCodePlugin } from "../src/components/assistant-ui/code-plugin.ts";
 import * as mermaidPlugin from "../src/components/assistant-ui/mermaid-plugin.ts";
+import * as streamingMarkdown from "../src/components/assistant-ui/streaming-markdown.ts";
+import * as streamingRenderSchedule from "../src/components/assistant-ui/streaming-render-schedule.ts";
 import * as inertComponents from "../src/components/markdown/inert-components.ts";
 import type * as MarkdownPreviewModule from "../src/components/markdown/markdown-preview.tsx";
 import * as cjkEmphasis from "../src/lib/cjk-emphasis.ts";
 import * as escapedInlineMath from "../src/lib/escaped-inline-math.ts";
 import * as latex from "../src/lib/latex.ts";
 import * as markdownDataImages from "../src/lib/markdown-data-images.ts";
+import * as markdownParagraphBreaks from "../src/lib/markdown-paragraph-breaks.ts";
 import * as markdownPlugins from "../src/lib/markdown-plugins.ts";
 import * as safeMarkdownUrl from "../src/lib/safe-markdown-url.ts";
 import * as scheduleIdleTask from "../src/lib/schedule-idle-task.ts";
@@ -63,6 +66,10 @@ const { MarkdownPreview } = loadWithStubs<typeof MarkdownPreviewModule>(
       withDollarMath: latex.preprocessLaTeX,
     },
     "@/components/assistant-ui/mermaid-plugin": mermaidPlugin,
+    "@/components/assistant-ui/streaming-markdown": streamingMarkdown,
+    "@/components/assistant-ui/streaming-render-schedule":
+      streamingRenderSchedule,
+    "@/lib/markdown-paragraph-breaks": markdownParagraphBreaks,
     "@/lib/markdown-plugins": markdownPlugins,
     "@/lib/open-link": { openLink: () => false },
     "@/lib/safe-markdown-url": safeMarkdownUrl,
@@ -555,4 +562,29 @@ test("Hub model cards are wired to the literal-tag pipeline", () => {
     initializers.get(rehypePlugins) ?? rehypePlugins,
     /withLiteralUnknownTags\(\s*README_ALLOWED_TAGS,[\s\S]*\{\s*dataImages:\s*true\s*\}/,
   );
+});
+
+test("live preview text renders through the streaming parser with its unfinished syntax repaired", () => {
+  const live = (markdown: string) =>
+    renderToStaticMarkup(
+      React.createElement(MarkdownPreview, { markdown, streaming: true }),
+    );
+  const heading = live("## Tour\n\nThe **bold claim");
+  assert.match(heading, /<h2[^>]*>(?:<span[^>]*>)?Tour(?:<\/span>)?<\/h2>/);
+  // An unclosed marker renders as formatting, not a stray "**".
+  assert.match(heading, /<strong|data-streamdown="strong"/);
+  assert.doesNotMatch(heading, /\*\*/);
+  assert.match(live("run `npm i"), /data-streamdown="inline-code"/);
+  // Streamed text shows at once, in reading order, and a remount has nothing to replay.
+  const burst = live("Intro words\n\n- one two three\n- four\n\n`npm run build`");
+  assert.match(burst, /Intro words/);
+  assert.match(burst, /<li[^>]*>one two three<\/li>/);
+  assert.doesNotMatch(burst, /data-sd-animate|sd-fadeIn/);
+  const settled = renderToStaticMarkup(
+    React.createElement(MarkdownPreview, {
+      markdown: "## Tour\n\nThe **bold claim**",
+    }),
+  );
+  assert.doesNotMatch(settled, /data-sd-animate/);
+  assert.match(settled, /<h2[^>]*>Tour<\/h2>/);
 });

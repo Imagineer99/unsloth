@@ -443,6 +443,9 @@ async function during(id: string, act: () => void | Promise<void>, end: "arrives
   useChatRuntimeStore.setState({ loadedSampling: recommendedSampling(RECOMMENDED[checkpoint] as Params, DEFAULT_INFERENCE_PARAMS) });
   stop(id);
   live().endModelLoading(lease);
+  // saveChatsLeftDuringLoad imports storage outside the tracked write queues.
+  // Join that module load before advancing the mock clock past the writes.
+  await import("./helpers/store-stubs/chat-history-storage.ts");
   await elapse(600);
 }
 
@@ -820,6 +823,7 @@ test("a failed settings write retries the original defaults, not the next load's
     await elapse(600);
     threadRows.failNext = "retry";
   });
+  assert.equal(threadRows.failNext, false);
   assert.equal(row("retry").systemPrompt, undefined);
   await during(A, () => {});
   assert.equal(row("retry").systemPrompt, OF_B.systemPrompt);

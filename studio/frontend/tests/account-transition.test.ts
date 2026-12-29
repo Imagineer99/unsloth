@@ -112,6 +112,7 @@ for (const marker of [undefined, "unsloth"]) {
     const b = browserWith({
       unsloth_chat_permission_mode: "full",
       "chat-draft:1": "keep",
+      "unsloth:coding:pending-submission:1": "keep",
       ...(marker ? { [BROWSER_ACCOUNT_KEY]: marker } : {}),
     });
     let committed = 0;
@@ -131,6 +132,7 @@ for (const marker of [undefined, "unsloth"]) {
     assert.deepEqual(b.deleted, []);
     assert.deepEqual(b.replaced, []);
     assert.equal(b.data.get("unsloth_chat_permission_mode"), "full");
+    assert.equal(b.data.get("unsloth:coding:pending-submission:1"), "keep");
   });
 }
 
@@ -144,6 +146,8 @@ test("switch removes every content prefix and preserves only listed chrome and u
     "unsloth_new_feature",
     "unsloth_chat_permission_mode",
     "unsloth-profile",
+    "unsloth_coding_project",
+    "unsloth:coding:pending-submission:1",
     "chat-draft:1",
     "chat-draft-pastes:2",
   ];
@@ -161,6 +165,7 @@ test("switch removes every content prefix and preserves only listed chrome and u
     "/change-password",
     () => {
       assert.deepEqual(b.deleted, [...ACCOUNT_DATABASES]);
+      assert.ok(b.deleted.includes("unsloth-coding-pending-images"));
       assert.equal(b.data.get(BROWSER_ACCOUNT_KEY), "unsloth");
       b.data.set("unsloth_auth_token", "alice-token");
     },

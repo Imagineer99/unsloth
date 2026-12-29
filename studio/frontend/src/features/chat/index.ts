@@ -139,7 +139,7 @@ export {
   moeCpuOffloadApplies,
   resolveStagedDiffusionClassification,
 } from "./lib/gpu-placement";
-export { describePlacement, offloadCountsFrom, offloadWarning } from "./lib/partial-offload";
+export { describePlacement, offloadCountsFrom, offloadWarning, loadedPlacementFrom } from "./lib/partial-offload";
 export type { PlacementPool } from "./lib/partial-offload";
 export {
   betweenToolRounds,
@@ -150,6 +150,7 @@ export {
   prefillPercent,
 } from "./lib/generation-progress";
 export type { LiveDecodeProgress } from "./stores/chat-runtime-store";
+export type { PermissionMode } from "./stores/chat-runtime-store";
 export { useThrottledLiveGeneration } from "./hooks/use-throttled-live-generation";
 export {
   preferFullToolOutput,
@@ -164,6 +165,7 @@ export {
 export { useToolAwaitingApproval } from "./tool-approval";
 export {
   FullAccessConfirmDialog,
+  FullAccessConfirmContent,
   PermissionModeDropdown,
   useActivePermissionMode,
   usePermissionModeChoice,
@@ -248,6 +250,7 @@ export {
   isContextCommand,
 } from "./utils/context-command";
 export {
+  type ContextUsageBarInput,
   formatTokenCountFull,
   getSeverityColor,
 } from "./lib/context-usage-bar-state";
@@ -773,6 +776,8 @@ export {
   setRecordingTranscriptTarget,
 } from "./utils/recording-transcript";
 export { currentDictationEntryMode } from "./utils/dictation-entry";
+export { SkillsSection } from "./components/skills-section";
+export { skillKey } from "./components/chat-skills-dialog";
 export {
   SKILL_MENTION_PATTERN,
   listSkills,
@@ -814,6 +819,11 @@ export { chatLocalModelOptions } from "./local-model-options";
 export { readLastLocalModelLoad } from "./utils/last-local-model-load";
 export { decideAutoRead } from "./utils/auto-read-aloud";
 export { wantsDownloadManagerStaging } from "./utils/model-download-staging";
+
+export { loadedGpuMemoryFields } from "./stores/chat-runtime-store";
+export { mlxOffloadStateFrom, mlxRuntimeStateFrom } from "./lib/mlx-runtime-state";
+
+export { ContextUsageBar } from "./components/context-usage-bar";
 export {
   askUserChosen,
   askUserDrafts,

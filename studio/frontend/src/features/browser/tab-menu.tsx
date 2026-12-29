@@ -41,7 +41,8 @@ import {
 import { Copy01Icon } from "@/lib/copy-icon";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { useNavigate } from "@tanstack/react-router";
-import { type ComponentType, Fragment, type ReactNode } from "react";
+import { type ComponentType, Fragment, type ReactNode, useContext } from "react";
+import { WorkspacePanelContext } from "./surfaces";
 import { hostOf } from "./address";
 import { callNative, reopenClosedTab, useNativeBrowser } from "./native-support";
 import { nativeAction, hasNativeView } from "./native-view";
@@ -197,6 +198,7 @@ export function TabMenuItems({
   const pinnedId = pinned?.id ?? tab?.pinnedId ?? null;
   const index = tab ? tabs.findIndex((other) => other.id === tab.id) : -1;
   const store = useBrowserStore.getState();
+  const workspace = useContext(WorkspacePanelContext);
   const kind = tab ? currentEntry(tab).kind : null;
 
   // Empty groups drop out with their separators.
@@ -218,7 +220,7 @@ export function TabMenuItems({
           {t("browser.tabMenu.newTabRight")}
         </Row>
       ) : null,
-      tab && kind !== "newtab" ? (
+      tab && kind !== "newtab" && (!workspace || kind === "web") ? (
         <Row key="reload" P={P} icon={Refresh01Icon} onSelect={() => reloadTab(tab)}>
           {t("browser.reload")}
         </Row>
@@ -233,7 +235,7 @@ export function TabMenuItems({
           {t("browser.tabMenu.duplicate")}
         </Row>
       ) : null,
-      url ? (
+      url && !workspace ? (
         <P.Sub key="fork">
           <P.SubTrigger>
             <HugeiconsIcon icon={ForkIcon} strokeWidth={1.75} className={ICON} />

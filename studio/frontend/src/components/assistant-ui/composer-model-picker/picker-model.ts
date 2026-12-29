@@ -136,6 +136,8 @@ export function sectionsHaveRows(
 export type FormatTone = "gguf" | "mlx" | "checkpoint" | "adapter";
 
 export interface PickerRow {
+  identity?: "opaque";
+  searchText?: string;
   key: string;
   id: string;
   label: string;
@@ -288,9 +290,10 @@ const norm = (value: string | null | undefined): string =>
   (value ?? "").trim().toLowerCase();
 
 export function rowMatchesCheckpoint(
-  row: Pick<PickerRow, "id" | "aliases">,
+  row: Pick<PickerRow, "id" | "aliases" | "identity">,
   checkpoint: string | null | undefined,
 ): boolean {
+  if (row.identity === "opaque") return row.id === checkpoint;
   const target = norm(checkpoint);
   if (!target) {
     return false;
@@ -317,7 +320,7 @@ const rowHaystacks = new WeakMap<PickerRow, string>();
 function rowHaystack(row: PickerRow): string {
   let haystack = rowHaystacks.get(row);
   if (haystack === undefined) {
-    haystack = compactSearchHaystack(row.label, row.id, row.providerName);
+    haystack = compactSearchHaystack(row.label, row.id, row.providerName, row.searchText);
     rowHaystacks.set(row, haystack);
   }
   return haystack;
@@ -334,10 +337,10 @@ export function filterRows<T extends PickerRow>(
   const seen = new Set<string>();
   const inTab = rows.filter((row) => {
     if (tab === FAVORITES_TAB) {
-      if (!isFavorite(row) || seen.has(norm(row.id))) {
+      if (!isFavorite(row) || seen.has(row.identity === "opaque" ? row.id : norm(row.id))) {
         return false;
       }
-      seen.add(norm(row.id));
+      seen.add(row.identity === "opaque" ? row.id : norm(row.id));
       return true;
     }
     return row.tab === tab || row.groups?.includes(tab) === true;

@@ -16,7 +16,10 @@ import {
 import { ModelConfigPage } from "./model-config-page";
 import type { ModelSelectorChangeMeta } from "./model-selector/types";
 
+import type { ResidentEditorSnapshot } from "../model-config/resident-editor-runtime";
+
 interface SidebarModelConfigProps {
+  resident?: ResidentEditorSnapshot;
   modelId: string;
   ggufVariant: string | null;
   isGguf: boolean;
@@ -24,13 +27,15 @@ interface SidebarModelConfigProps {
   isDiffusion: boolean;
   nativeContextLength: number | null;
   loadedContextLength: number | null;
-  loadedConfig: PerModelConfig;
-  onReload: (config: PerModelConfig) => void;
+  loadedConfig: PerModelConfig | null;
+  runDisabled?: boolean;
+  onRun: (config: PerModelConfig) => void;
 }
 
 // The chat page re-renders on every event.
 export const SidebarModelConfig = memo(function SidebarModelConfig({
   modelId,
+  resident,
   ggufVariant,
   isGguf,
   isLora,
@@ -38,7 +43,8 @@ export const SidebarModelConfig = memo(function SidebarModelConfig({
   nativeContextLength,
   loadedContextLength,
   loadedConfig,
-  onReload,
+  runDisabled,
+  onRun,
 }: SidebarModelConfigProps) {
   const target = useMemo(
     () =>
@@ -56,7 +62,9 @@ export const SidebarModelConfig = memo(function SidebarModelConfig({
     <ModelConfigPage
       key={modelConfigInstanceKey(modelId, target.ggufVariant, loadedConfig)}
       target={target}
-      onRun={onReload}
+      resident={resident}
+      onRun={onRun}
+      runDisabled={runDisabled}
       loadedConfig={loadedConfig}
       loadedContextLength={loadedContextLength}
       variant="sidebar"

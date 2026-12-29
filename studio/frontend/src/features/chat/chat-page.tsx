@@ -4,6 +4,7 @@
 import "@/i18n/en/surfaces";
 import { editorPreviewScope } from "./editor-preview/chat-scope";
 import { isWebKitGTK } from "@/components/ui/theme-view-transition";
+import { dockPanelSize } from "@/components/panel-sizing";
 import { useAppShellReadySignal } from "@/components/app-readiness";
 import {
   applyModelLoadConfigToRuntime,
@@ -270,6 +271,7 @@ import {
   toExternalBackendProviderType,
 } from "./external-providers";
 import { checkHardwareOnTyping } from "./hardware-on-typing";
+import { useCodeModelRefresh } from "./hooks/use-code-model-refresh";
 import { useChatModelRuntime } from "./hooks/use-chat-model-runtime";
 import type { SelectedModelInput } from "./hooks/use-chat-model-runtime";
 import {
@@ -773,7 +775,6 @@ const IMMEDIATE_CONTEXT_PANEL =
   typeof navigator !== "undefined" &&
   isWebKitGTK(navigator.platform, navigator.userAgent);
 
-const ARTIFACT_PANEL_DEFAULT_SIZE = "40%";
 const ARTIFACT_PANEL_TRANSITION_MS = 260;
 const ARTIFACT_LAYOUT_INSTANT_ATTRIBUTE = "data-artifact-layout-instant";
 
@@ -802,7 +803,7 @@ const SingleContent = memo(function SingleContent({
   const pendingFixPrompt = useChatArtifactsStore(
     (state) => state.pendingFixPrompt,
   );
-  const browserOpen = useBrowserStore((state) => state.open);
+  const browserOpen = useBrowserStore((state) => state.open && !state.chat.startsWith("coding:"));
   const browserOpenSequence = useBrowserStore((state) => state.openSequence);
   const closeBrowser = useBrowserStore((state) => state.closePanel);
   useEffect(() => preloadWhenIdle(BrowserPanel.preload), []);
@@ -846,7 +847,7 @@ const SingleContent = memo(function SingleContent({
     useBrowserStore((state) => state.floating) && showBrowserPanel && !browserFullView;
   const browserDocked = showBrowserPanel && !browserFloating;
   const holdsTypedPages = useBrowserStore((state) =>
-    state.tabs.some((tab) => tab.typedAt !== undefined && tab.chat !== state.chat),
+    !state.chat.startsWith("coding:") && state.tabs.some((tab) => tab.typedAt !== undefined && tab.chat !== state.chat),
   );
   const chatDock = useBrowserStore((state) => state.chatDock);
   const chatOnRight =
@@ -863,16 +864,15 @@ const SingleContent = memo(function SingleContent({
     artifactPanelWidthRef.current = `${size}%`;
     if (browserDocked) useBrowserPrefsStore.getState().setDockWidth(size);
   }, [browserDocked]);
-  const defaultPanelSizeRef = useRef(ARTIFACT_PANEL_DEFAULT_SIZE);
+  const defaultPanelSizeRef = useRef(dockPanelSize(null));
   useEffect(() => {
     const dockWidth = useBrowserPrefsStore.getState().dockWidth;
-    defaultPanelSizeRef.current =
-      showBrowserPanel && dockWidth !== null ? `${dockWidth}%` : ARTIFACT_PANEL_DEFAULT_SIZE;
+    defaultPanelSizeRef.current = dockPanelSize(showBrowserPanel ? dockWidth : null);
   });
   const resetArtifactPanelWidth = () => {
     artifactPanelWidthRef.current = null;
     useBrowserPrefsStore.getState().setDockWidth(null);
-    artifactPanelRef.current?.resize(ARTIFACT_PANEL_DEFAULT_SIZE);
+    artifactPanelRef.current?.resize(dockPanelSize(null));
   };
   const showContextPanel = browserDocked;
   const [settingsDockSlot, setSettingsDockSlot] = useState<HTMLDivElement | null>(null);
@@ -3477,6 +3477,7 @@ export function ChatPage({
     loadProgress,
     loadToastDismissed,
   } = useChatModelRuntime();
+  useCodeModelRefresh(active, refresh);
 
   const pendingNativeModelIntent = useNativeIntentStore(
     (state) => state.pendingModelIntent,
@@ -3563,12 +3564,14 @@ export function ChatPage({
   const cloudContextWindow = useMemo(() => {
     const selection = parseExternalModelId(inferenceCheckpoint);
     if (!selection || !activeExternalProviderType) return null;
+    const declared = activeExternalProvider?.contextWindows?.[selection.modelId];
+    if (typeof declared === "number" && Number.isSafeInteger(declared) && declared > 0) return declared;
     return (
       reportedExternalWindow?.window ||
       (resolveModelCatalogEntry(activeExternalProviderType, selection.modelId)
         ?.contextLength ?? null)
     );
-  }, [activeExternalProviderType, inferenceCheckpoint, reportedExternalWindow]);
+  }, [activeExternalProvider, activeExternalProviderType, inferenceCheckpoint, reportedExternalWindow]);
   const connectionAutoCompactPercent = isExternalModel
     ? autoCompactPercentForModel(
         activeExternalProvider,
@@ -3990,7 +3993,8 @@ export function ChatPage({
 
   // A comparison first renders with the last chat's tabs, which must not be drawn in both panels.
   const browserOpen = useBrowserStore(
-    (state) => state.open && (view.mode !== "compare" || state.chat === `compare:${view.pairId}`),
+    (state) => state.open && !state.chat.startsWith("coding:") &&
+      (view.mode !== "compare" || state.chat === `compare:${view.pairId}`),
   );
   const browserOpenSequence = useBrowserStore((state) => state.openSequence);
   const [projectBrowserBaseline, setProjectBrowserBaseline] = useState<number | null>(null);
@@ -4209,6 +4213,8 @@ export function ChatPage({
   const browserChatRef = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only another chat on screen moves the tabs
   useLayoutEffect(() => {
+    if (!active && useBrowserStore.getState().chat.startsWith("coding:")) return;
+    if (browserChatRef.current === shownChatKey) return;
     const previous = browserChatRef.current;
     browserChatRef.current = shownChatKey;
     const store = useBrowserStore.getState();
@@ -4229,7 +4235,7 @@ export function ChatPage({
       store.closeChatPages();
       store.showChat(shownChatKey);
     }
-  }, [shownChatKey]);
+  }, [shownChatKey, active]);
 
   const hasActiveModel = Boolean(inferenceCheckpoint);
   const chatContextKey = `${view.mode}|${activeThreadId ?? ""}|${search.new ?? ""}|${search.project ?? ""}`;
@@ -6123,7 +6129,7 @@ export function ChatPage({
               nativeContextLength={nativeContextLength}
               loadedContextLength={loadedContextLength}
               loadedConfig={activeModelConfig}
-              onReload={handleReloadActiveModel}
+              onRun={handleReloadActiveModel}
             />
           ) : view.mode !== "compare" &&
             runSettingsOpen &&

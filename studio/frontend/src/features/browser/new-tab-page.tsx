@@ -12,8 +12,9 @@ import {
   ViewOffSlashIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
-import { type ReactNode, useContext, useId, useMemo, useState } from "react";
-import { Switch } from "@/components/ui/switch";
+import { type ReactNode, useContext, useMemo, useState } from "react";
+import { WorkspacePanelContext } from "./surfaces";
+import { NEW_TAB_ACTIONS, NEW_TAB_CONTENT, NewTabToggle } from "./new-tab-controls";
 import { CursorInWindowIcon } from "@/lib/browser-use-icon";
 import { displayAddress, hostOf } from "./address";
 import { useBrowserAgentStore } from "./agent/agent-store";
@@ -184,72 +185,31 @@ function SectionTitle({
 /** The composer's Browser use switch: the same store, so its pill shows as soon as this is on. */
 function BrowserUseToggle() {
   const t = useT();
-  const id = useId();
   const disabled = useBrowserAgentDisabled();
   const enabled = useBrowserAgentStore((state) => state.enabled);
   return (
-    <label
-      htmlFor={id}
-      className={cn(
-        "flex min-w-0 items-center gap-3 rounded-[18px] bg-[color-mix(in_oklab,var(--foreground)_calc(5%*var(--contrast-wash-gain,1)),transparent)] px-4 py-3",
-        disabled ? "cursor-default" : "cursor-pointer",
-      )}
-    >
-      <HugeiconsIcon
-        icon={CursorInWindowIcon}
-        strokeWidth={1.75}
-        className="size-[calc(18px*var(--ui-space-scale,1))] shrink-0 text-foreground"
-      />
-      <span className="min-w-0 flex-1">
-        <span className="block text-ui-15 text-foreground">
-          {t("browser.browserUse.label")}
-        </span>
-        <span className="block text-ui-13 text-muted-foreground">
-          {t(
-            disabled
-              ? "browser.browserUse.unavailable"
-              : "browser.browserUse.description",
-          )}
-        </span>
-      </span>
-      <Switch
-        id={id}
-        checked={enabled && !disabled}
-        disabled={disabled}
-        onCheckedChange={(on) => useBrowserAgentStore.getState().setEnabled(on)}
-      />
-    </label>
+    <NewTabToggle
+      icon={CursorInWindowIcon}
+      title={t("browser.browserUse.label")}
+      description={t(disabled ? "browser.browserUse.unavailable" : "browser.browserUse.description")}
+      checked={enabled && !disabled}
+      disabled={disabled}
+      onCheckedChange={(on) => useBrowserAgentStore.getState().setEnabled(on)}
+    />
   );
 }
 
 function OpenResearchToggle() {
   const t = useT();
-  const id = useId();
   const on = usePanelPrefs((state) => state.openResearchOnStart);
   return (
-    <label
-      htmlFor={id}
-      className="flex min-w-0 cursor-pointer items-center gap-3 rounded-[18px] bg-[color-mix(in_oklab,var(--foreground)_calc(5%*var(--contrast-wash-gain,1)),transparent)] px-4 py-3"
-    >
-      <HugeiconsIcon
-        icon={Telescope02Icon}
-        strokeWidth={1.75}
-        className="size-[calc(18px*var(--ui-space-scale,1))] shrink-0 text-foreground"
-      />
-      <span className="min-w-0 flex-1">
-        <span className="block text-ui-15 text-foreground">
-          {t("browser.surfaces.openResearch")}
-        </span>
-        <span className="block text-ui-13 text-muted-foreground">
-          {t("browser.surfaces.openResearchDescription")}
-        </span>
-      </span>
-      <Switch
-        id={id}
-        checked={on}
-        onCheckedChange={(next) => usePanelPrefs.getState().setOpenResearchOnStart(next)}
-      />
-    </label>
+    <NewTabToggle
+      icon={Telescope02Icon}
+      title={t("browser.surfaces.openResearch")}
+      description={t("browser.surfaces.openResearchDescription")}
+      checked={on}
+      onCheckedChange={(next) => usePanelPrefs.getState().setOpenResearchOnStart(next)}
+    />
   );
 }
 
@@ -280,6 +240,7 @@ function PageButton({
 export function NewTabPage({ tabId, web = false }: { tabId: string; web?: boolean }) {
   const t = useT();
   const Search = useContext(NewTabSearchContext);
+  const workspace = useContext(WorkspacePanelContext);
   const locale = useLocale();
   const history = useBrowserHistoryStore((state) => state.history);
   const { navigate } = useBrowserStore.getState();
@@ -413,9 +374,9 @@ export function NewTabPage({ tabId, web = false }: { tabId: string; web?: boolea
 
   return (
     <div className="size-full overflow-auto">
-      <div className={cn("mx-auto flex w-full max-w-3xl flex-col gap-10 px-6 pb-10", web ? "pt-10" : "pt-8", "in-data-browser-floating:gap-5 in-data-browser-floating:px-4 in-data-browser-floating:pb-5 in-data-browser-floating:pt-4")}>
+      <div className={cn(NEW_TAB_CONTENT, web ? "pt-10" : "pt-8")}>
         {underAddressBar ? null : (
-          <div className="flex flex-col gap-8 in-data-browser-floating:gap-4">
+          <div className={NEW_TAB_ACTIONS}>
             {Search ? <Search tabId={tabId} /> : null}
             {web ? null : (
               <SurfaceLaunchers
@@ -427,10 +388,12 @@ export function NewTabPage({ tabId, web = false }: { tabId: string; web?: boolea
         )}
         {visited ? recentsSection : suggestedSection}
         {visited ? suggestedSection : null}
-        <div className="flex flex-col gap-2">
-          <BrowserUseToggle />
-          {web ? null : <OpenResearchToggle />}
-        </div>
+        {!workspace && (
+          <div className="flex flex-col gap-2">
+            <BrowserUseToggle />
+            {web ? null : <OpenResearchToggle />}
+          </div>
+        )}
       </div>
     </div>
   );

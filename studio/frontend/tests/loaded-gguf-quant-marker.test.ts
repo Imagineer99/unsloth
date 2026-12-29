@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { loadedModelsFromStatus } from "../src/features/model-picker/loaded-models.ts";
 import { readSrc } from "./helpers/kit.ts";
 
 const picker = readSrc(
@@ -37,7 +38,7 @@ test("every quant list and cached GGUF row marks the quant each loaded model run
 
 test("a loaded row is selected, picked and ejected by its checkpoint, not its label", () => {
   const runtime = readSrc("features/chat/hooks/use-chat-model-runtime.ts");
-  assert.match(runtime, /const checkpoint = checkpoints\?\.\[i\] \|\| id;/);
+  assert.match(runtime, /loadedModelsFromStatus\(\{[\s\S]*?serving_checkpoints: checkpoints,/);
   assert.match(runtime, /statusRes\.serving_checkpoints,\s*statusRes\.serving_quants,\s*\);/);
   assert.match(
     runtime,
@@ -47,10 +48,17 @@ test("a loaded row is selected, picked and ejected by its checkpoint, not its la
     picker,
     /const checkpoint = entry\.checkpoint \?\? entry\.id;\s*const optionKey = makeModelOptionKey\("loaded", checkpoint\);\s*const isSelected = modelIdsMatchForPicker\(value, checkpoint\);/,
   );
-  assert.match(
-    runtime,
-    /const known = new Map\(current\.map\(\(m\) => \[m\.checkpoint \?\? m\.id, m\]\)\);/,
-  );
+  const residents = loadedModelsFromStatus({
+    serving: ["renamed", "original"],
+    serving_checkpoints: ["/a.gguf", "/b.gguf"],
+    active_model: "original",
+    gguf_variant: "Q8_0",
+  }, [{ id: "original", checkpoint: "/a.gguf", quant: "Q4_K_M" }]);
+  assert.deepEqual(residents, [
+    { id: "renamed", checkpoint: "/a.gguf", quant: "Q4_K_M" },
+    { id: "original", checkpoint: "/b.gguf", quant: "Q8_0" },
+  ]);
+  assert.equal(loadedModelsFromStatus({ serving: ["fallback"], active_model: null })[0].checkpoint, "fallback");
   assert.match(picker, /onSelect\(checkpoint, selectMeta\)/);
   assert.match(picker, /onSelect: \(\) => onEject\?\.\(checkpoint\),/);
 });

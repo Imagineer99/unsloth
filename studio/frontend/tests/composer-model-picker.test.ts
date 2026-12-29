@@ -201,7 +201,7 @@ test("thinking without effort levels is a switch, as Preserve thinking is", () =
   );
   assert.match(
     picker,
-    /const showThinkingSwitch =\s*ownsReasoning && reasoning\.supportsReasoning && !showEffort;/,
+    /const showThinkingSwitch = runtimeControls\s*\? Boolean\(thinking\)\s*: ownsReasoning && reasoning\.supportsReasoning && !showEffort;/,
   );
   assert.match(picker, /<SwitchRow\s+label=\{t\("composerModelPicker\.chip\.thinking"\)\}/);
   assert.match(
@@ -223,12 +223,32 @@ test("thinking without effort levels is a switch, as Preserve thinking is", () =
   );
 });
 
+test("Compare uses Chat's reclaimable budget, while Code needs a resident local model", () => {
+  const picker = readSrc(
+    "components/assistant-ui/composer-model-picker/composer-model-picker.tsx",
+  );
+  const from = picker.indexOf("const loadFreesResident =");
+  const to = picker.indexOf("const fitOf =", from);
+  assert.ok(from !== -1 && to > from);
+  const frees = new Function(
+    "checkpoint", "pane", "nativeOwned", "keepModelsLoaded", "isExternalModelId",
+    `${stripTypeScriptTypes(picker.slice(from, to))} return loadFreesResident;`,
+  );
+  const external = (id: string) => id === "connected";
+  assert.equal(frees("local", undefined, false, false, external), true);
+  assert.equal(frees("local", { id: "local" }, false, false, external), true);
+  assert.equal(frees("connected", { id: "connected" }, false, false, external), false);
+  assert.equal(frees("local", { loaded: false }, true, false, external), false);
+  assert.equal(frees("local", { loaded: true }, true, false, external), true);
+  assert.equal(frees("local", { loaded: true }, true, true, external), false);
+});
+
 test("a loaded row ejects from its menu and the collapsed view, never its dot", () => {
   const picker = readSrc(
     "components/assistant-ui/composer-model-picker/composer-model-picker.tsx",
   );
   // A Compare pane has nothing to eject.
-  assert.match(picker, /const canEject = !pane \|\| pane\.loaded === true;/);
+  assert.match(picker, /const canEject = !isolatedPane \|\| pane\?\.loaded === true;/);
   // The dot is only a mark: hovering it never turns it into Eject.
   assert.match(picker, /<LoadedDot \/>/);
   assert.doesNotMatch(picker, /Loaded\. Click to eject/);
@@ -268,7 +288,7 @@ test("a picker outside Chat expands too, without changing Chat's stored choice",
   );
   assert.match(
     picker,
-    /const noThinking =\s+!modelLoading &&\s+!\(pane\s+\? ownsReasoning && reasoning\.supportsReasoning/,
+    /const noThinking =\s+!modelLoading &&\s+!\(showEffort \|\| showThinkingSwitch \|\| showPreserve \|\| showFastSwitch\)/,
   );
   assert.match(picker, /if \(!pane && noThinking && !expanded\) \{\s+setExpanded\(true\);/);
 });
@@ -648,6 +668,34 @@ test("connected models keep their Model settings dialog", () => {
   );
   assert.match(picker, /<ConnectedModelSettingsDialog/);
   assert.match(picker, /onConfigure=\{\(\) => openConnectedSettings\(row\)\}/);
+});
+
+test("a Code row opens info and copies its API ID independently of selection or Chat settings", async () => {
+  const picker = readSrc("components/assistant-ui/composer-model-picker/composer-model-picker.tsx");
+  const actions = picker.slice(picker.indexOf("  const openConnectedSettings ="), picker.indexOf("  const localInfo = useMemo("));
+  const calls: unknown[] = [];
+  let clipboardAvailable = true;
+  const { openConnectedSettings, copyModelId } = new Function(
+    "runtimeControls", "setOpen", "setConnectedSettings", "copyToClipboard", "setCopyNotice", "t",
+    `${stripTypeScriptTypes(actions)}; return { openConnectedSettings, copyModelId };`,
+  )(
+    { openModelSettings: (id: string) => calls.push(["run", id]) },
+    (open: boolean) => calls.push(["picker", open]),
+    (dialog: unknown) => calls.push(dialog),
+    async (id: string) => { calls.push(["copy", id]); return clipboardAvailable; },
+    (message: string) => calls.push(message),
+    (key: string) => key,
+  );
+  const row = { id: '["provider","routing"]', label: "Same name", runtimeInfo: { modelId: "real-api" } };
+  await copyModelId(row);
+  assert.deepEqual(calls.splice(0), [["copy", "real-api"], "composerModelPicker.toasts.copied"]);
+  clipboardAvailable = false;
+  await copyModelId(row);
+  assert.deepEqual(calls.splice(0), [["copy", "real-api"], "composerModelPicker.toasts.copyFailed"]);
+  openConnectedSettings(row, "info");
+  assert.deepEqual(calls.splice(0), [["picker", false], { row, view: "info" }]);
+  openConnectedSettings(row);
+  assert.deepEqual(calls, [["run", row.id]]);
 });
 
 test("quant lookups send the HF token and keep partial quants in download offers", () => {
@@ -1143,7 +1191,7 @@ test("Compare panes pick through the composer picker, each with its own thinking
   );
   assert.match(
     picker,
-    /const ownsReasoning = !pane \|\| pane\.reasoningPane !== undefined;[\s\S]*const reasoningChip = ownsReasoning && !ownModel \? reasoning\.chipLabel : null;/,
+    /const ownsReasoning = !pane \|\| pane\.reasoningPane !== undefined;[\s\S]*const reasoningChip = runtimeControls[\s\S]*: ownsReasoning && !ownModel \? reasoning\.chipLabel : null;/,
   );
   assert.match(picker, /const chosenLoaded = pane\s*\? pane\.loaded === true/);
   // Reopened Run settings start from the pane's own config, not the saved one.
@@ -1169,13 +1217,14 @@ test("a plain Compare pick runs with the model's saved settings", () => {
   );
 });
 
-test("Compare and the API page always show the picker's dropdown chevron", () => {
+test("Compare and API keep the dropdown chevron while Code uses the Chat chip", () => {
   const picker = readSrc(
     "components/assistant-ui/composer-model-picker/composer-model-picker.tsx",
   );
+  assert.match(picker, /const isolatedPane = Boolean\(pane\) && !runtimeControls;/);
   assert.equal(
     picker.match(
-      /\{\(chipName \|\| modelLoading \|\| pending\) && !pane \? null : \(\s*<HugeiconsIcon\s*icon=\{ChevronDownStandardIcon\}/g,
+      /\{\(chipName \|\| modelLoading \|\| pending\) && !isolatedPane \? null : \(\s*<HugeiconsIcon\s*icon=\{ChevronDownStandardIcon\}/g,
     )?.length,
     1,
   );
@@ -1413,7 +1462,7 @@ test("an audio pick opens the Audio page instead of loading into Chat", () => {
   // Every pick passes the router before it reaches the page's handler.
   assert.match(
     picker,
-    /if \(!routeMediaPick\.current\(id, meta\)\) \{\s+rawSource\.onPick\(id, meta\);/,
+    /if \(rawSource\.runtimeControls \|\| !routeMediaPick\.current\(id, meta\)\) \{\s+rawSource\.onPick\(id, meta\);/,
   );
   assert.match(
     picker,
@@ -1711,7 +1760,7 @@ test("connected-model dialogs close when Chat goes off-route", () => {
   );
   assert.match(
     picker,
-    /\{connectedSettings && pageActive\s*\? renderConnectedSettings\(/,
+    /\{connectedSettings && pageActive && !panel\s*\? renderConnectedSettings\(/,
   );
 });
 
@@ -2001,7 +2050,7 @@ test("a cancelled or failed eject keeps the expand choice; only a real load star
   );
   assert.match(
     picker,
-    /const loadingFresh = pane \? modelLoading : modelLoading && loadPicked;/,
+    /const loadingFresh = pane \? pane\.operation === "loading" : modelLoading && loadPicked;/,
   );
   assert.match(
     picker,

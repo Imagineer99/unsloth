@@ -24,6 +24,7 @@ def _source_path(relative_path: str) -> Path:
 
 HOOK = _source_path("studio/frontend/src/features/chat/hooks/use-chat-model-runtime.ts")
 CHAT_PAGE = _source_path("studio/frontend/src/features/chat/chat-page.tsx")
+LOADED_MODELS = _source_path("studio/frontend/src/features/model-picker/loaded-models.ts")
 # Inlined, not stubbed: the gate is shared with the send-path poll.
 WAIT_GATE = _source_path("studio/frontend/src/features/chat/lib/server-model-wait.ts")
 DISPLACED = _source_path("studio/frontend/src/features/chat/lib/displaced-chat-model.ts")
@@ -279,6 +280,8 @@ def _build_harness(run_dir: Path) -> None:
     assert "async function refreshAndWaitForServerModel(" in sync
     (run_dir / "harness.ts").write_text(
         "// @ts-nocheck\n"
+        # publishLoadedModels shares this pure helper with Code, outside the extracted hook.
+        + f'import {{ loadedModelsFromStatus }} from "{LOADED_MODELS.as_uri()}";\n'
         + PREAMBLE
         + "\n"
         + displaced
@@ -364,6 +367,7 @@ def _run(script_body: str) -> dict:
           JSON.stringify({
             checkpoint: storeState().params.checkpoint,
             residentCheckpoint: storeState().residentCheckpoint ?? null,
+            loadedModels: storeState().loadedModels,
             models: (storeState().models ?? []).map((model) => model.id),
             events: EVENTS,
           }),
@@ -653,3 +657,24 @@ def test_a_refresh_that_is_not_the_mount_waiter_still_publishes_residency():
     )
     assert out["checkpoint"] == OUTGOING
     assert out["residentCheckpoint"] == OUTGOING
+
+
+def test_mount_adopts_the_checkpoint_and_keeps_its_serving_alias_and_quant():
+    out = _run(
+        """
+        setScenario({
+          models: [],
+          status: () => ({
+            ...SETTLED_ON_INCOMING,
+            serving: ["api-alias"],
+            serving_checkpoints: [SETTLED_ON_INCOMING.model_identifier],
+            serving_quants: ["Q4_K_M"],
+          }),
+        });
+        """
+        + MOUNT
+        + "        await mount;\n"
+    )
+    assert not any(event["kind"] == "modelsError" for event in out["events"])
+    assert out["checkpoint"] == INCOMING
+    assert out["loadedModels"] == [{"id": "api-alias", "checkpoint": INCOMING, "quant": "Q4_K_M"}]

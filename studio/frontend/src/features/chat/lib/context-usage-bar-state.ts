@@ -50,6 +50,8 @@ export type ContextUsageBarInput = {
   contextBudget?: number | null;
   estimated?: boolean;
   cloud?: boolean;
+  /** A host managing its own context can omit advice about local loader limits. */
+  limitAdvice?: "auto" | "none";
   compactAt?: number | null;
 };
 
@@ -163,6 +165,7 @@ export function deriveContextUsageBar(
     contextBudget,
     estimated,
     cloud,
+    limitAdvice,
     compactAt,
   }: ContextUsageBarInput,
   t: Translate,
@@ -185,7 +188,7 @@ export function deriveContextUsageBar(
   return {
     ...state,
     // A provider's window is not a local setting.
-    advice: cloud ? "none" : state.advice,
+    advice: cloud || limitAdvice === "none" ? "none" : state.advice,
     compactMarkPercent: compactMarkPercent(compactAt, total),
   };
 }

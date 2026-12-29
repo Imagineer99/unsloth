@@ -3,6 +3,8 @@
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 /* eslint-disable no-restricted-imports -- a harness entry point, not app code. */
+import { watchCodingAccess } from "@/features/auth/coding-access";
+import { AUTH_TOKEN_KEY } from "@/features/auth/session";
 import { SettingsDialogMount } from "@/features/settings/settings-dialog-mount";
 import { useMonitorOverlayStore } from "@/features/settings/stores/monitor-overlay-store";
 
@@ -22,7 +24,6 @@ import {
 import { Component, type ReactNode, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./src/index.css";
-import { AUTH_TOKEN_KEY } from "@/features/auth/session";
 
 // Accounts tab is owner-only, so use an unsigned owner token.
 if (!localStorage.getItem(AUTH_TOKEN_KEY)) {
@@ -32,6 +33,9 @@ if (!localStorage.getItem(AUTH_TOKEN_KEY)) {
     .replace(/=+$/, "");
   localStorage.setItem(AUTH_TOKEN_KEY, `smoke.${claims}.smoke`);
 }
+
+// This harness mounts Settings without the authenticated shell.
+watchCodingAccess();
 
 declare global {
   interface Window {

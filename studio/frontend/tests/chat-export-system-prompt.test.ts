@@ -42,7 +42,7 @@ import {
   trackProjectInstructions,
   waitForProjectInstructions,
 } from "../src/features/chat/utils/agents-md.ts";
-import { formatApiErrorBody } from "../src/lib/format-fastapi-error.ts";
+import { LoadModelError, parseJsonOrThrow } from "../src/lib/inference-response.ts";
 import { systemPromptClock } from "../src/features/chat/utils/system-prompt-clock.ts";
 import { readSrc } from "./helpers/kit.ts";
 
@@ -160,7 +160,6 @@ function loadExporters(
 ) {
   const javascript = ts.transpileModule(
     [
-      slice(CHAT_API, "function parseErrorText(", "export async function listModels("),
       slice(CHAT_API, "export async function getChatProject(", "export async function getChatAgentsMd("),
       slice(STORAGE, "export async function getStoredChatProject(", "export async function createStoredChatProject("),
       slice(ADAPTER, "function parseSystemVariablesMap(", "export const ThreadAutosaveHandle"),
@@ -185,7 +184,8 @@ function loadExporters(
     listStoredChatMessages: async (id: string) => turns(id),
     getStoredChatThread: async (id: string) =>
       THREADS.find((thread) => thread.id === id),
-    formatApiErrorBody,
+    LoadModelError,
+    parseJsonOrThrow,
     authFetch: async (url: string) => {
       const path = new URL(url, "http://localhost").pathname;
       const id = decodeURIComponent(path.slice("/api/chat/projects/".length));

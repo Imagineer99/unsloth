@@ -155,7 +155,7 @@ test("the composer's two-row floor is two rows at any size", () => {
   const frames = CSS.match(/calc\(64px \* var\(--ui-space-scale, 1\)\)/g) ?? [];
   assert.equal(frames.length, 2, "the editor frame fallback is not two rows");
   assert.match(
-    readSrc("components/assistant-ui/thread.tsx"),
+    readSrc("hooks/use-composer-rows.ts"),
     /\(16 \+ 24 \* \(threadEmpty \? COMPOSER_MIN_ROWS : 1\) - \(newChatPage \? 8 : 0\)\) \*\s+uiSpaceScale/,
     "a conversation's composer is not one row",
   );

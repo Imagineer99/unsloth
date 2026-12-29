@@ -3,6 +3,7 @@
 
 // An expired approval 404s on every retry, so it must not render as a retryable failed post.
 
+import * as inferenceResponse from "../src/lib/inference-response.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -68,6 +69,7 @@ function harness(response: ReturnType<typeof jsonResponse>, epoch = { value: 0 }
       "../lib/load-request": {},
       "./generation-length.ts": {},
       "./gguf-variants-request": {},
+      "@/lib/inference-response": inferenceResponse,
       "./padded-response": { assertCompletedPaddedBody: () => {} },
       "../utils/chat-edited-sampling-keys": { copyChatEditedSamplingKeys: () => {} },
       "@/features/hf-auth": { prepareHfTokenForUse: async () => undefined },

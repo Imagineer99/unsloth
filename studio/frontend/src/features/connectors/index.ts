@@ -19,6 +19,7 @@ export type AppsPageTab = "apps" | "servers" | "skills";
 
 interface AppsPageRequest {
   tab: AppsPageTab | null;
+  skillKey: string | null;
   serverId: string | null;
   signIn: boolean;
   entryId: string | null;
@@ -30,6 +31,7 @@ interface AppsPageRequest {
 
 export const useConnectorsDeepLink = create<AppsPageRequest>(() => ({
   tab: null,
+  skillKey: null,
   serverId: null,
   signIn: false,
   entryId: null,

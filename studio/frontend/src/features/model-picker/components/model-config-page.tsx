@@ -2,6 +2,11 @@
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
 import "@/i18n/en/surfaces";
+import {
+  ResidentEditorContext,
+  useResidentEditorRuntime,
+  type ResidentEditorSnapshot,
+} from "../model-config/resident-editor-runtime";
 import { AdvancedGpuSlider, GpuSliderStackedContext } from "./advanced-gpu-slider";
 // eslint-disable-next-line no-restricted-imports -- leaf import; the UI barrels would cycle.
 import { VramBudgetControl } from "@/features/settings/components/vram-budget-control";
@@ -133,7 +138,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useShallow } from "zustand/react/shallow";
 import {
   type ModelMemorySettings,
   loadModelMemorySettings,
@@ -165,7 +169,6 @@ import {
 } from "../model-config/memory-fit";
 import {
   resolveResidentEstimateRequest,
-  selectResidentEstimateSettings,
 } from "../model-config/resident-memory-request";
 import { useMemoryEstimate } from "../hooks/use-memory-estimate";
 import { usePrefillOptionAvailable } from "../hooks/use-int8-prefill-available";
@@ -3210,9 +3213,11 @@ function ExtraArgsRow({
 }
 
 interface ModelConfigPageProps {
+  resident?: ResidentEditorSnapshot;
   target: ModelPickTarget;
   onBack?: () => void;
   onRun: (config: PerModelConfig, isDiffusion?: boolean) => void;
+  runDisabled?: boolean;
   loadedConfig?: PerModelConfig | null;
   loadedContextLength?: number | null;
   initialConfig?: PerModelConfig | null;
@@ -3223,10 +3228,19 @@ interface ModelConfigPageProps {
   saveOnly?: boolean;
 }
 
-export function ModelConfigPage({
+export function ModelConfigPage({ resident, ...props }: ModelConfigPageProps) {
+  return (
+    <ResidentEditorContext.Provider value={resident}>
+      <ModelConfigEditor {...props} />
+    </ResidentEditorContext.Provider>
+  );
+}
+
+function ModelConfigEditor({
   target,
   onBack,
   onRun,
+  runDisabled = false,
   loadedConfig = null,
   loadedContextLength = null,
   initialConfig = null,
@@ -3244,60 +3258,43 @@ export function ModelConfigPage({
   const isAppleUnifiedMemory = usePlatformStore((s) => s.appleSilicon);
   const platformChatOnlyReason = usePlatformStore((s) => s.chatOnlyReason);
   const platformMlxInference = usePlatformStore((s) => s.mlxInference);
-  const mlxKvQuantReason = useChatRuntimeStore((s) => s.mlxKvQuantReason);
-  const chatTemplateOverrideReason = useChatRuntimeStore(
-    (s) => s.chatTemplateOverrideReason,
-  );
-  const loadedChatTemplateOverride = useChatRuntimeStore(
-    (s) => s.loadedChatTemplateOverride,
-  );
-  const loadedLlamaExtraArgs = useChatRuntimeStore((s) => s.loadedLlamaExtraArgs);
-  const loadedGpuIds = useChatRuntimeStore((s) => s.loadedGpuIds);
-  const loadedGpuIndexKind = useChatRuntimeStore((s) => s.loadedGpuIndexKind);
-  const loadedCpuFallback = useChatRuntimeStore((s) => s.loadedCpuFallback);
-  const loadedGpuLayers = useChatRuntimeStore((s) => s.loadedGpuLayers);
-  const effectiveKv = useChatRuntimeStore((s) => s.loadedEffectiveKvCacheDtype);
-  const specFallbackReason = useChatRuntimeStore((s) => s.specFallbackReason);
-  const loadedParallelSlots = useChatRuntimeStore((s) => s.loadedParallelSlots);
-  const loadedIsDiffusion = useChatRuntimeStore((s) => s.loadedIsDiffusion);
-  const loadedEffectiveNBatch = useChatRuntimeStore((s) => s.loadedEffectiveNBatch);
-  const loadedEffectiveNUbatch = useChatRuntimeStore(
-    (s) => s.loadedEffectiveNUbatch,
-  );
-  const loadedSplitRatio = useChatRuntimeStore((s) => s.loadedSplitRatio);
-  const residentModelLoading = useChatRuntimeStore((s) => s.modelLoading);
-  const residentEstimateSettings = useChatRuntimeStore(
-    useShallow(selectResidentEstimateSettings),
-  );
-  const mlxKvQuantNote = useChatRuntimeStore((s) => s.mlxKvQuantNote);
-  const loadedMlxPleOffloadRequested = useChatRuntimeStore(
-    (s) => s.loadedMlxPleOffloadRequested,
-  );
-  const loadedMlxExpertOffloadRequested = useChatRuntimeStore(
-    (s) => s.loadedMlxExpertOffloadRequested,
-  );
-  const loadedMlxPleOffload = useChatRuntimeStore((s) => s.loadedMlxPleOffload);
-  const loadedMlxExpertOffload = useChatRuntimeStore((s) => s.loadedMlxExpertOffload);
-  const mlxPleOffloadReason = useChatRuntimeStore((s) => s.mlxPleOffloadReason);
-  const mlxExpertOffloadReason = useChatRuntimeStore((s) => s.mlxExpertOffloadReason);
-  const loadedMlxKvQuantRequested = useChatRuntimeStore(
-    (s) => s.loadedMlxKvQuantRequested,
-  );
+  const {
+    mlxKvQuantReason,
+    chatTemplateOverrideReason,
+    loadedChatTemplateOverride,
+    loadedLlamaExtraArgs,
+    loadedGpuIds,
+    loadedGpuIndexKind,
+    loadedCpuFallback,
+    loadedParallelSlots,
+    loadedEffectiveNBatch,
+    loadedEffectiveNUbatch,
+    loadedGpuLayers,
+    specFallbackReason,
+    loadedEffectiveKvCacheDtype: effectiveKv,
+    loadedIsDiffusion,
+    loadedSplitRatio,
+    modelLoading: residentModelLoading,
+    residentEstimateSettings,
+    mlxKvQuantNote,
+    loadedMlxPleOffloadRequested,
+    loadedMlxExpertOffloadRequested,
+    loadedMlxPleOffload,
+    loadedMlxExpertOffload,
+    mlxPleOffloadReason,
+    mlxExpertOffloadReason,
+    loadedMlxKvQuantRequested,
+    activeNativePathToken,
+    defaultChatTemplate: loadedDefaultChatTemplate,
+    loadedNpuContextFit: npuContextFit,
+    maxContextLength: loadedMaxContextLength,
+    activePresetSource,
+    freeMemoryStale,
+  } = useResidentEditorRuntime();
   const isActiveModel = loadedConfig != null;
   const pleTable = target.meta.isStrataPle;
   const sharedVariantUnresolved = isRunConfigVariantUnresolved(target);
   const hfToken = useChatRuntimeStore((s) => s.hfToken);
-  const activeNativePathToken = useChatRuntimeStore(
-    (s) => s.activeNativePathToken,
-  );
-  const loadedDefaultChatTemplate = useChatRuntimeStore(
-    (s) => s.defaultChatTemplate,
-  );
-  const npuContextFit = useChatRuntimeStore((s) => s.loadedNpuContextFit);
-  // Strata reports its loaded window here, not a memory estimate.
-  const loadedMaxContextLength = useChatRuntimeStore((s) =>
-    isGgufEngine(s.loadedEngine) ? null : s.maxContextLength,
-  );
   const configId = target.configId ?? target.id;
   const targetIsNpu = isNpuModelId(target.id);
   const npuName = useNpuDisplayName(targetIsNpu ? target.id : null);
@@ -4760,7 +4757,7 @@ export function ModelConfigPage({
   };
 
   const handleRun = () => {
-    if (sharedVariantUnresolved) {
+    if (runDisabled || sharedVariantUnresolved) {
       return;
     }
     if (pleTable) {
@@ -4971,11 +4968,11 @@ export function ModelConfigPage({
             gpuCapacityGb={memoryGpuCapacityGb}
             totalCapacityGb={memoryTotalCapacityGb}
             systemRamCapacityGb={inferenceGpu.systemRamTotalGb}
-            freeGpuCapacityGb={memoryFreeGpuCapacityGb}
-            freeGpuCapacityKnown={memoryFreeGpuCapacityKnown}
+            freeGpuCapacityGb={freeMemoryStale ? 0 : memoryFreeGpuCapacityGb}
+            freeGpuCapacityKnown={!freeMemoryStale && memoryFreeGpuCapacityKnown}
             freeGpuReserveDeficitGb={memoryFreeGpuReserveDeficitGb}
-            usableSystemRamGb={memoryUsableSystemRamGb}
-            usableSystemRamKnown={inferenceGpu.systemRamAvailableKnown}
+            usableSystemRamGb={freeMemoryStale ? 0 : memoryUsableSystemRamGb}
+            usableSystemRamKnown={!freeMemoryStale && inferenceGpu.systemRamAvailableKnown}
             systemRamReserveDeficitGb={memorySystemRamReserveDeficitGb}
             isUnifiedMemory={isAppleUnifiedMemory}
             singleMemoryPool={singleMemoryPool}
@@ -5026,6 +5023,12 @@ export function ModelConfigPage({
                 )
               }
             />
+            {!resolvedIsDiffusion && activeLoadedContext != null && loadedConfig != null &&
+              (config.customContextLength ?? null) !== (loadedConfig.customContextLength ?? null) && (
+                <p className="text-ui-11 text-muted-foreground">
+                  {activeLoadedContext.toLocaleString()} tokens loaded. Reload to apply {contextIsAuto ? "Auto" : contextValue.toLocaleString()}.
+                </p>
+              )}
 
             <AdvancedSettingsToggle
               checked={advancedExpanded}
@@ -5251,6 +5254,7 @@ export function ModelConfigPage({
               size="sm"
               className="bg-control-accent text-control-accent-foreground hover:bg-control-accent/85"
               disabled={
+                runDisabled ||
                 sharedVariantUnresolved ||
                 ((config.engine ?? "auto") !== "auto" && !engineReady) ||
                 stagedMetadataPending ||

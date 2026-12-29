@@ -265,13 +265,15 @@ function SectionHandle({ id, label, onPointerDown }: { id: SummarySectionId; lab
 
 const SectionBounds = createContext<RefObject<HTMLElement | null> | null>(null);
 
-function SummarySection({
+export function SummarySection({
   id,
   label,
   add,
+  empty,
   children,
 }: {
   id: SummarySectionId;
+  empty?: string | null;
   label: string;
   add?: ReactNode;
   children?: ReactNode;
@@ -336,7 +338,9 @@ function SummarySection({
           }}
         />
       </div>
-      {collapsed ? null : <ul className="flex flex-col">{children}</ul>}
+      {collapsed ? null : empty ? (
+        <p className="flex h-[calc(30px*var(--ui-space-scale,1))] items-center pl-3 pr-4 text-ui-13 text-nav-fg-muted">{empty}</p>
+      ) : <ul className="flex flex-col">{children}</ul>}
     </Reorder.Item>
   );
 }
@@ -986,8 +990,6 @@ export function ChatSummaryPage({
 }) {
   const t = useT();
   const git = useProjectGit();
-  const order = useSummaryOrder((state) => state.order);
-  const group = useRef<HTMLDivElement>(null);
   const create = () => afterClose(onClose, () => triggerShortcut("openComposerMenu"));
   const sections: Record<SummarySectionId, ReactNode> = {
     environment: <EnvironmentSection git={git} onClose={onClose} />,
@@ -1006,6 +1008,12 @@ export function ChatSummaryPage({
     sources: <SourcesSection onJump={onJump} onClose={onClose} />,
     connectors: <ConnectorsSection onClose={onClose} />,
   };
+  return <SummarySections sections={sections} />;
+}
+
+export function SummarySections({ sections }: { sections: Partial<Record<SummarySectionId, ReactNode>> }) {
+  const order = useSummaryOrder((state) => state.order);
+  const group = useRef<HTMLDivElement>(null);
   return (
     <SectionBounds.Provider value={group}>
       <Reorder.Group

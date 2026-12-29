@@ -15,9 +15,11 @@ export function NonModalDropdownMenu({
   trigger,
   children,
   onCloseAutoFocus,
+  onOpen,
   ...contentProps
 }: {
   trigger: (ref: RefObject<HTMLButtonElement | null>) => ReactNode;
+  onOpen?: () => void;
   children: ReactNode | (() => ReactNode);
 } & Omit<ComponentProps<typeof DropdownMenuContent>, "children">) {
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -39,7 +41,14 @@ export function NonModalDropdownMenu({
     return () => document.removeEventListener("scroll", onScroll, { capture: true });
   }, [open]);
   return (
-    <DropdownMenu modal={false} open={open} onOpenChange={setOpen}>
+    <DropdownMenu
+      modal={false}
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) onOpen?.();
+      }}
+    >
       <DropdownMenuTrigger asChild={true}>
         {trigger(triggerRef)}
       </DropdownMenuTrigger>

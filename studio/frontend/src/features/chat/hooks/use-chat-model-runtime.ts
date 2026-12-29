@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
+import { loadedModelsFromStatus } from "@/features/model-picker/loaded-models";
 import { isDisplacedChatSelection } from "@/features/chat/lib/displaced-chat-model";
 import "@/i18n/en/surfaces";
 import { translate } from "@/i18n";
@@ -47,6 +48,7 @@ import {
   isSilencedDesktopUpdateFailure,
 } from "@/lib/desktop-update-activity";
 import {
+  type ModelLifecycle,
   notifyModelLifecycle,
   subscribeModelLifecycle,
 } from "@/lib/model-lifecycle-events";
@@ -642,16 +644,13 @@ function publishLoadedModels(
   quants?: (string | null)[],
 ): void {
   const current = useChatRuntimeStore.getState().loadedModels;
-  const known = new Map(current.map((m) => [m.checkpoint ?? m.id, m]));
-  const next = ids.map((id, i) => {
-    const checkpoint = checkpoints?.[i] || id;
-    const prev = known.get(checkpoint);
-    const quant =
-      quants?.[i] ?? (id === statusId ? (statusQuant ?? null) : prev?.quant);
-    return prev && prev.id === id && prev.quant === quant && prev.checkpoint === checkpoint
-      ? prev
-      : { id, quant, checkpoint };
-  });
+  const next = loadedModelsFromStatus({
+    serving: ids,
+    serving_quants: quants,
+    serving_checkpoints: checkpoints,
+    active_model: statusId ?? null,
+    gguf_variant: statusQuant,
+  }, current);
   if (next.length !== current.length || next.some((m, i) => m !== current[i])) {
     useChatRuntimeStore.setState({ loadedModels: next });
   }
@@ -700,6 +699,7 @@ function unloadKeptModel(keptId: string): Promise<boolean> {
 }
 
 export async function syncInferenceStatusToStore(options?: {
+  ejected?: ModelLifecycle["ejected"];
   signal?: AbortSignal;
   adopting?: string;
   includeLoras?: boolean;
@@ -872,7 +872,10 @@ export async function syncInferenceStatusToStore(options?: {
         selectedCheckpoint &&
         (!modelLoading || options?.externalChatSlotLoad)
       ) {
-        if (wasResident) {
+        const intentional =
+          wasResident === options?.ejected?.checkpoint &&
+          (variantNow ?? null) === options?.ejected?.ggufVariant;
+        if (wasResident && !intentional) {
           toast.info(`${wasResident} is no longer loaded`, {
             description:
               "The server released it, as loading an image, video or audio model does, or its process stopped. Pick it again to keep chatting.",
@@ -1062,6 +1065,7 @@ export function useChatModelRuntime() {
 
   const refresh = useCallback(
     async (options?: {
+      ejected?: ModelLifecycle["ejected"];
       waitForServerModel?: boolean;
       signal?: AbortSignal;
       adopting?: string;

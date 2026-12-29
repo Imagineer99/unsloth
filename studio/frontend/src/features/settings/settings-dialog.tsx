@@ -3,6 +3,7 @@
 
 import { BrushCleaningIcon } from "@/lib/brush-cleaning-icon";
 import { ChevronLeftStandardIcon, ChevronRightStandardIcon } from "@/lib/chevron-icons";
+import { useCodingAccess } from "@/features/auth/coding-access";
 import { useIsAccountOwner } from "@/features/auth";
 import { resolveSettingsTab, settingsTabVisible } from "./settings-tab-visibility";
 import { Button } from "@/components/ui/button";
@@ -38,7 +39,10 @@ import {
   HelpCircleIcon,
   HomeWifiIcon,
   LibrariesIcon,
+  McpServerIcon,
+  Scroll01Icon,
   Search01Icon,
+  SourceCodeIcon,
   UserCircleIcon,
   MaskTheater02Icon,
 } from "@hugeicons/core-free-icons";
@@ -80,6 +84,11 @@ import {
   searchTabMatches,
   settingsSearchRows,
 } from "./settings-search";
+import {
+  loadExpandedCategories,
+  navItems,
+  saveExpandedCategories,
+} from "./settings-nav-items";
 import {
   type SettingsTab,
   useSettingsDialogStore,
@@ -142,6 +151,12 @@ const TAB_LOADERS = {
     import("./tabs/remote-lan-tab").then((m) => ({ default: m.RemoteLanTab })),
   agents: () =>
     import("./tabs/agents-tab").then((m) => ({ default: m.AgentsTab })),
+  "coding-models": () =>
+    import("./tabs/coding-models-tab").then((m) => ({ default: m.CodingModelsTab })),
+  "coding-skills": () =>
+    import("./tabs/coding-skills-tab").then((m) => ({ default: m.CodingSkillsTab })),
+  "coding-mcp": () =>
+    import("./tabs/coding-mcp-tab").then((m) => ({ default: m.CodingMcpTab })),
   debugging: () =>
     import("./tabs/debugging-tab").then((m) => ({ default: m.DebuggingTab })),
   about: () =>
@@ -267,7 +282,23 @@ interface TabDef {
   icon?: typeof Settings01Icon;
   iconComponent?: FC<{ className?: string }>;
   badgeKey?: TranslationKey;
+  /** Listed under this expandable rail entry instead of on its own. */
+  category?: NavCategoryId;
 }
+
+type NavCategoryId = "coding-agent";
+
+interface NavCategoryDef {
+  labelKey: TranslationKey;
+  icon: typeof Settings01Icon;
+}
+
+const NAV_CATEGORIES: Record<NavCategoryId, NavCategoryDef> = {
+  "coding-agent": {
+    labelKey: "settings.tabs.codingAgent",
+    icon: SourceCodeIcon,
+  },
+};
 
 const TABS: TabDef[] = [
   { id: "general", labelKey: "settings.tabs.general", icon: Settings01Icon },
@@ -290,6 +321,24 @@ const TABS: TabDef[] = [
     id: "chat",
     labelKey: "settings.tabs.chat",
     icon: MessageCircleIcon,
+  },
+  {
+    id: "coding-models",
+    labelKey: "settings.codingAgent.models.title",
+    icon: ChipIcon,
+    category: "coding-agent",
+  },
+  {
+    id: "coding-skills",
+    labelKey: "settings.tabs.codingSkills",
+    icon: Scroll01Icon,
+    category: "coding-agent",
+  },
+  {
+    id: "coding-mcp",
+    labelKey: "settings.tabs.codingMcp",
+    icon: McpServerIcon,
+    category: "coding-agent",
   },
   {
     id: "personalization",
@@ -402,6 +451,9 @@ export const SETTINGS_NAV_GROUPS: {
       "appearance",
       "resources",
       "chat",
+      "coding-models",
+      "coding-skills",
+      "coding-mcp",
       "personalization",
       "voice",
       "browser",
@@ -461,13 +513,14 @@ const SettingsPanelPane = memo(function SettingsPanelPane({
   scrollRef,
 }: SettingsPanelPaneProps) {
   const t = useT();
-  const requestedTab = resolveSettingsTab(activeTab, isOwner);
+  const codingEnabled = useCodingAccess((s) => s.enabled === true);
+  const requestedTab = resolveSettingsTab(activeTab, isOwner, codingEnabled);
   // Deferred so the nav highlight updates first; null only for a tab's first view.
   const deferredTab = useDeferredValue<SettingsTab | null>(
     requestedTab,
     shownTabs.has(requestedTab) ? undefined : null,
   );
-  const panelTab = deferredTab === null ? null : resolveSettingsTab(deferredTab, isOwner);
+  const panelTab = deferredTab === null ? null : resolveSettingsTab(deferredTab, isOwner, codingEnabled);
   // lazy() would suspend even on a loaded module; memoised to keep the component type stable.
   const Tab = useMemo(
     () => (panelTab === null ? null : (loadedTabs[panelTab] ?? LAZY_TABS[panelTab])),
@@ -563,6 +616,7 @@ const SettingsPanelPane = memo(function SettingsPanelPane({
 export function SettingsDialog() {
   const t = useT();
   const isOwner = useIsAccountOwner();
+  const codingEnabled = useCodingAccess((s) => s.enabled === true);
   const stacked = useStackedLayout();
   const hubSource = useHubSource();
   const canUpgradeToFullInstall = useFullInstallUpgrade() !== null;
@@ -589,7 +643,7 @@ export function SettingsDialog() {
     },
     [attachRail],
   );
-  const visibleTabs = useMemo(() => TABS.filter((tab) => settingsTabVisible(tab.id, isOwner)), [isOwner]);
+  const visibleTabs = useMemo(() => TABS.filter((tab) => settingsTabVisible(tab.id, isOwner, codingEnabled)), [isOwner, codingEnabled]);
   const navGroups = useMemo(
     () =>
       SETTINGS_NAV_GROUPS.map((group) => ({
@@ -600,7 +654,7 @@ export function SettingsDialog() {
   );
   const open = useSettingsDialogStore((s) => s.open);
   const requestedTab = useSettingsDialogStore((s) => s.activeTab);
-  const activeTab = resolveSettingsTab(requestedTab, isOwner);
+  const activeTab = resolveSettingsTab(requestedTab, isOwner, codingEnabled);
   const setActiveTab = useSettingsDialogStore((s) => s.setActiveTab);
   const closeDialog = useSettingsDialogStore((s) => s.closeDialog);
   const browsing = useSettingsDialogStore((s) => s.browsing);
@@ -617,12 +671,41 @@ export function SettingsDialog() {
   const openerFallback = useSettingsDialogStore((s) => s.openerFallback);
   const reduced = useReducedMotion();
   const [query, setQuery] = useState("");
+  const activeCategory = TABS.find((tab) => tab.id === activeTab)?.category;
+  const [expanded, setExpanded] = useState<ReadonlySet<NavCategoryId>>(() => {
+    const ids = new Set(
+      loadExpandedCategories().filter(
+        (id): id is NavCategoryId => id in NAV_CATEGORIES,
+      ),
+    );
+    if (activeCategory) ids.add(activeCategory);
+    return ids;
+  });
+  const setCategoryExpanded = useCallback((id: NavCategoryId, open: boolean) => {
+    setExpanded((current) => {
+      if (current.has(id) === open) return current;
+      const next = new Set(current);
+      if (open) next.add(id);
+      else next.delete(id);
+      saveExpandedCategories(next);
+      return next;
+    });
+  }, []);
+  // Arriving on a tab inside a category (search, a link, the palette) shows where it lives.
+  // Collapsing it afterwards is the user's call, so this follows tab changes only.
+  const [seenCategory, setSeenCategory] = useState(activeCategory);
+  if (activeCategory !== seenCategory) {
+    setSeenCategory(activeCategory);
+    if (activeCategory && !expanded.has(activeCategory)) {
+      setExpanded(new Set(expanded).add(activeCategory));
+    }
+  }
 
   useEffect(() => {
     let cancelIdle: (() => void) | undefined;
     const timer = window.setTimeout(() => {
       cancelIdle = scheduleIdleTask(() => {
-        prefetchTab(resolveSettingsTab(useSettingsDialogStore.getState().activeTab, isOwner));
+        prefetchTab(resolveSettingsTab(useSettingsDialogStore.getState().activeTab, isOwner, codingEnabled));
         prefetchTab("keyboard-shortcuts");
       }, 2000);
     }, STARTUP_PREFETCH_DELAY_MS);
@@ -630,7 +713,7 @@ export function SettingsDialog() {
       window.clearTimeout(timer);
       cancelIdle?.();
     };
-  }, [isOwner]);
+  }, [isOwner, codingEnabled]);
 
   useEffect(() => {
     if (!open || tabsLeftToPrefetch.length === 0) {
@@ -639,7 +722,7 @@ export function SettingsDialog() {
     let cancel: (() => void) | undefined;
     const next = () => {
       for (let id = tabsLeftToPrefetch.shift(); id; id = tabsLeftToPrefetch.shift()) {
-        if (prefetchTab(id)) {
+        if (settingsTabVisible(id, isOwner, codingEnabled) && prefetchTab(id)) {
           break;
         }
       }
@@ -649,14 +732,16 @@ export function SettingsDialog() {
     };
     cancel = scheduleIdleTask(next);
     return () => cancel?.();
-  }, [open]);
+  }, [open, isOwner, codingEnabled]);
 
   const searching = query.trim() !== "";
   const searchTabs = useMemo(
     () =>
       searching
         ? visibleTabs.map((tab) => {
-            const tabLabel = t(tab.labelKey);
+            const tabLabel = tab.category
+              ? `${t(NAV_CATEGORIES[tab.category].labelKey)} › ${t(tab.labelKey)}`
+              : t(tab.labelKey);
             return {
               tab,
               tabLabel,
@@ -755,6 +840,9 @@ export function SettingsDialog() {
     "api-keys": null,
     "remote-lan": null,
     agents: null,
+    "coding-models": null,
+    "coding-skills": null,
+    "coding-mcp": null,
     debugging: null,
     about: null,
   });
@@ -787,8 +875,97 @@ export function SettingsDialog() {
     return () => window.cancelAnimationFrame(frame);
   }, [open, activeTab, listShown, focusTabButton]);
 
-  const renderNavTab = (tab: TabDef) => {
+  const activePill = (
+    <motion.span
+      layoutId="settings-active-pill"
+      className="absolute inset-0 rounded-full bg-accent"
+      transition={
+        reduced
+          ? { duration: 0 }
+          : {
+              type: "spring",
+              stiffness: 500,
+              damping: 35,
+              mass: 0.5,
+            }
+      }
+    />
+  );
+
+  const renderNavCategory = (id: NavCategoryId, tabs: TabDef[]) => {
+    const category = NAV_CATEGORIES[id];
+    const open = expanded.has(id);
+    const holdsActive = tabs.some((tab) => tab.id === activeTab);
+    const listId = `settings-nav-category-${id}`;
+    return (
+      // Stacked, the rail is one tab row: the heading drops out and the tabs join the row.
+      <div key={id} className="flex flex-col gap-0.5 group-data-stacked/settings:contents">
+        <button
+          type="button"
+          data-testid={`settings-category-${id}`}
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setCategoryExpanded(id, !open)}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowRight" && !open) {
+              event.preventDefault();
+              setCategoryExpanded(id, true);
+            } else if (event.key === "ArrowLeft" && open) {
+              event.preventDefault();
+              setCategoryExpanded(id, false);
+            }
+          }}
+          className={cn(
+            "relative flex h-[calc(32px*var(--ui-space-scale,1))] shrink-0 items-center gap-2.5 rounded-full pl-3 pr-2.5 text-ui-14p5 leading-ui-19 tracking-nav font-medium transition-colors",
+            "focus-visible:outline-none group-data-stacked/settings:hidden",
+            // Collapsed over the open tab, the heading stands in for it.
+            holdsActive && !open
+              ? "text-accent-foreground"
+              : "text-[#383835] dark:text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:ring-1 focus-visible:ring-ring",
+          )}
+        >
+          {holdsActive && !open ? activePill : null}
+          <HugeiconsIcon
+            icon={category.icon}
+            strokeWidth={1.75}
+            className="relative z-10 size-icon"
+          />
+          <span className="relative z-10 min-w-0 truncate">{t(category.labelKey)}</span>
+          <HugeiconsIcon
+            icon={ChevronRightStandardIcon}
+            strokeWidth={2}
+            aria-hidden="true"
+            className={cn(
+              "relative z-10 ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
+              open && "rotate-90",
+            )}
+          />
+        </button>
+        <div
+          id={listId}
+          // biome-ignore lint/a11y/useSemanticElements: stacked, the list is display: contents; a fieldset's default box would break the tab row.
+          role="group"
+          aria-label={t(category.labelKey)}
+          className={cn(
+            "relative flex flex-col gap-0.5 group-data-stacked/settings:contents",
+            open
+              ? "fade-in slide-in-from-top-1 animate-in duration-150 motion-reduce:animate-none"
+              : "hidden",
+          )}
+        >
+          {tabs.map((tab) => renderNavTab(tab, true))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderNavTab = (tab: TabDef, nested = false) => {
     const active = activeTab === tab.id;
+    // Nested, the label lines up under the heading's; stacked, the tab carries its own icon again.
+    const iconClass = cn(
+      "relative z-10 size-icon",
+      nested && "hidden group-data-stacked/settings:block",
+    );
     return (
       <button
         key={tab.id}
@@ -803,6 +980,8 @@ export function SettingsDialog() {
           "relative flex h-[calc(32px*var(--ui-space-scale,1))] items-center gap-2.5 rounded-full pl-3 pr-2.5 text-ui-14p5 leading-ui-19 tracking-nav font-medium transition-colors",
           // Otherwise the flex item shrinks to its text when the list scrolls.
           "shrink-0",
+          nested &&
+            "pl-[calc(var(--spacing)*5.5_+_var(--icon-size))] group-data-stacked/settings:pl-3",
           "focus-visible:outline-none",
           "group-data-stacked/settings:h-[calc(44px*var(--ui-space-scale,1))] group-data-stacked/settings:gap-3.5 group-data-stacked/settings:text-ui-16",
           active && !stacked
@@ -827,13 +1006,9 @@ export function SettingsDialog() {
           />
         )}
         {tab.iconComponent ? (
-          <tab.iconComponent className="relative z-10 size-icon" />
+          <tab.iconComponent className={iconClass} />
         ) : tab.icon ? (
-          <HugeiconsIcon
-            icon={tab.icon}
-            strokeWidth={1.75}
-            className="relative z-10 size-icon"
-          />
+          <HugeiconsIcon icon={tab.icon} strokeWidth={1.75} className={iconClass} />
         ) : null}
         <span className="relative z-10 min-w-0 truncate">
           {t(tab.labelKey)}
@@ -1038,7 +1213,11 @@ export function SettingsDialog() {
                         aria-labelledby={headingId}
                         className="flex flex-col gap-0.5"
                       >
-                        {group.tabs.map(renderNavTab)}
+                        {navItems<TabDef, NavCategoryId>(group.tabs).map((item) =>
+                          item.kind === "tab"
+                            ? renderNavTab(item.tab)
+                            : renderNavCategory(item.id, item.tabs),
+                        )}
                       </div>
                     </div>
                   );

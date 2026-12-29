@@ -478,8 +478,8 @@ test("Accounts is registered, searchable, and filtered from managed navigation a
   );
   assert.match(store, /"accounts"/);
   assert.match(dialog, /import\("\.\/tabs\/accounts-tab"\)/);
-  assert.match(dialog, /settingsTabVisible\(tab\.id, isOwner\)/);
-  assert.match(dialog, /resolveSettingsTab\(deferredTab, isOwner\)/);
+  assert.match(dialog, /settingsTabVisible\(tab\.id, isOwner, codingEnabled\)/);
+  assert.match(dialog, /resolveSettingsTab\(deferredTab, isOwner, codingEnabled\)/);
   assert.equal((dialog.match(/visibleTabs\.map/g) ?? []).length, 1);
   assert.match(dialog, /tabs: visibleTabs\.filter\(\(tab\) => group\.ids\.includes\(tab\.id\)\)/);
 });

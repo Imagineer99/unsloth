@@ -69,7 +69,8 @@ import {
   ggufVariantsQuery,
   runBoundedVariantsRequest,
 } from "./gguf-variants-request";
-import { assertCompletedPaddedBody } from "./padded-response";
+import { parseJsonOrThrow, parseErrorText, LoadModelError } from "@/lib/inference-response";
+export { LoadModelError } from "@/lib/inference-response";
 import { copyChatEditedSamplingKeys } from "../utils/chat-edited-sampling-keys";
 import {
   type LengthStopCause,
@@ -368,65 +369,8 @@ export function notifyChatProjectsUpdated(): void {
   }
 }
 
-function parseErrorText(status: number, body: unknown): string {
-  return formatApiErrorBody(body) ?? `Request failed (${status})`;
-}
-
-/** `/api/inference/load` and `/unload` pad their body so a proxy cannot time the request out,
- *  which commits the status early: a later failure can only arrive as `_deferred_error`. */
-function deferredError(
-  body: unknown,
-): { status: number; message: string; detail: unknown } | null {
-  const deferred =
-    body && typeof body === "object"
-      ? (
-          body as {
-            _deferred_error?: { status_code?: unknown; detail?: unknown };
-          }
-        )._deferred_error
-      : undefined;
-  if (!deferred || typeof deferred !== "object") return null;
-  const status =
-    typeof deferred.status_code === "number" ? deferred.status_code : 500;
-  return {
-    status,
-    message: parseErrorText(status, { detail: deferred.detail }),
-    detail: deferred.detail,
-  };
-}
-
-export class LoadModelError extends Error {
-  readonly status: number;
-  readonly detail: unknown;
-  constructor(message: string, status: number, detail: unknown) {
-    super(message);
-    this.status = status;
-    this.detail = detail;
-  }
-}
-
-/** Only the two padded routes may pass `paddedLabel`: elsewhere truncation is valid. */
-async function parseJsonOrThrow<T>(
-  response: Response,
-  paddedLabel?: string,
-): Promise<T> {
-  const body = await response.json().catch(() => null);
-  if (!response.ok) {
-    const detail = (body as { detail?: unknown } | null)?.detail;
-    throw new LoadModelError(parseErrorText(response.status, body), response.status, detail);
-  }
-  const deferred = deferredError(body);
-  if (deferred) {
-    throw new LoadModelError(deferred.message, deferred.status, deferred.detail);
-  }
-  if (paddedLabel !== undefined) {
-    assertCompletedPaddedBody(body, paddedLabel);
-  }
-  return body as T;
-}
-
-export async function listModels(): Promise<ListModelsResponse> {
-  const response = await authFetch("/api/models/list");
+export async function listModels(signal?: AbortSignal): Promise<ListModelsResponse> {
+  const response = await authFetch("/api/models/list", { signal });
   return parseJsonOrThrow<ListModelsResponse>(response);
 }
 

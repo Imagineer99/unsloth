@@ -184,13 +184,22 @@ interface MenuEntry {
 
 const SEARCH_SURFACE = ".chat-search-surface";
 
-export function ChatSearchDialog() {
-  const t = useT();
+/** A workspace can supply its own conversations while keeping the same
+ * shortcut, matching, keyboard selection and modal focus behavior. */
+interface ConversationScope {
+  placeholder: string;
+  loading: boolean;
+  rows: Row[];
+}
+
+export function ChatSearchDialog({ scope }: { scope?: ConversationScope } = {}) {
+  return scope ? <SearchDialog scope={scope} /> : <StudioSearchDialog />;
+}
+
+// Mount the Studio data sources only for Studio search. In particular,
+// useChatProjects refreshes on mount even when the dialog is closed.
+function useStudioCatalog() {
   const isOpen = useChatSearchStore((s) => s.isOpen);
-  const setOpen = useChatSearchStore((s) => s.setOpen);
-  const close = useChatSearchStore((s) => s.close);
-  const opener = useChatSearchStore((s) => s.opener);
-  const navigate = useNavigate();
   const { items, loading } = useChatSearchIndex(isOpen);
   const { items: threads } = useChatSidebarItems({
     enabled: isOpen,
@@ -202,6 +211,39 @@ export function ChatSearchDialog() {
     kind: "models",
     enabled: isOpen,
   });
+  return {
+    items, loading, threads, projects, projectsLoaded, sources,
+    cachedRows, localRows, downloadedReady,
+  };
+}
+
+function StudioSearchDialog() {
+  const catalog = useStudioCatalog();
+  return <SearchDialog catalog={catalog} />;
+}
+
+type StudioCatalog = ReturnType<typeof useStudioCatalog>;
+
+const EMPTY_CATALOG: StudioCatalog = {
+  items: [], loading: false, threads: [], projects: [], projectsLoaded: true,
+  sources: { files: [], fineTunes: [], ready: true },
+  cachedRows: [], localRows: [], downloadedReady: true,
+};
+
+function SearchDialog({ scope, catalog = EMPTY_CATALOG }: {
+  scope?: ConversationScope;
+  catalog?: StudioCatalog;
+}) {
+  const t = useT();
+  const isOpen = useChatSearchStore((s) => s.isOpen);
+  const setOpen = useChatSearchStore((s) => s.setOpen);
+  const close = useChatSearchStore((s) => s.close);
+  const opener = useChatSearchStore((s) => s.opener);
+  const navigate = useNavigate();
+  const {
+    items, loading, threads, projects, projectsLoaded, sources,
+    cachedRows, localRows, downloadedReady,
+  } = catalog;
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<ChatSearchTab>("all");
   // Pin the highlight to the first row until the user moves it; later-loading kinds can sort above it.
@@ -221,7 +263,7 @@ export function ChatSearchDialog() {
   const pinnedProjectIds = usePinnedProjectsStore((s) => s.pinnedIds);
   const toggleProjectPin = usePinnedProjectsStore((s) => s.togglePin);
   const [compactList, setCompactList] = useState(() =>
-    isCompactChatSearchList(true, chatSearchIndexHasRows()),
+    scope ? scope.rows.length === 0 : isCompactChatSearchList(true, chatSearchIndexHasRows()),
   );
 
   // Availability can change while open, so it gates the selection keys too.
@@ -232,13 +274,14 @@ export function ChatSearchDialog() {
     switchToImages: useShortcutAvailable("switchToImages", false),
     switchToVideo: useShortcutAvailable("switchToVideo", false),
   };
-  const otherRows =
-    projects.length > 0 ||
-    sources.files.length > 0 ||
-    sources.fineTunes.length > 0 ||
-    cachedRows.length > 0 ||
-    localRows.length > 0 ||
-    Object.values(available).some(Boolean);
+  const otherRows = scope
+    ? scope.rows.length > 0
+    : projects.length > 0 ||
+      sources.files.length > 0 ||
+      sources.fineTunes.length > 0 ||
+      cachedRows.length > 0 ||
+      localRows.length > 0 ||
+      Object.values(available).some(Boolean);
 
   // Reset in render, not an effect: Radix mounts the portal as this render commits.
   const [wasOpen, setWasOpen] = useState(isOpen);
@@ -251,7 +294,7 @@ export function ChatSearchDialog() {
       setSelected("");
       setMenuKey(null);
       setCompactList(
-        isCompactChatSearchList(true, otherRows || chatSearchIndexHasRows()),
+        scope ? !otherRows : isCompactChatSearchList(true, otherRows || chatSearchIndexHasRows()),
       );
     }
   } else if (
@@ -331,7 +374,12 @@ export function ChatSearchDialog() {
     (
       search: string,
       answers = nearlyAnswersSearch,
-    ): Record<ChatSearchKind, Row[]> => ({
+    ): Record<ChatSearchKind, Row[]> => scope ? {
+      chats: filterRows(scope.rows, search),
+      projects: [],
+      files: [],
+      models: [],
+    } : ({
       chats: selectVisibleChats(
         chats,
         search,
@@ -350,7 +398,7 @@ export function ChatSearchDialog() {
         search,
       ),
     }),
-    [chats, unloaded.answer, rowsByKind, t, navigate],
+    [scope, chats, unloaded.answer, rowsByKind, t, navigate],
   );
   const matched = useMemo(() => matchAll(activeQuery), [matchAll, activeQuery]);
 
@@ -366,8 +414,8 @@ export function ChatSearchDialog() {
     rows: Record<ChatSearchKind, Row[]>,
     queried: boolean,
   ): { heading?: string; rows: Row[] }[] =>
-    tab !== "all"
-      ? [{ rows: rows[tab] }]
+    scope || tab !== "all"
+      ? [{ rows: rows[tab === "all" ? "chats" : tab] }]
       : queried
         ? CHAT_SEARCH_KINDS.map((kind) => ({
             heading: t(`shell.search.tabs.${kind}`),
@@ -375,7 +423,7 @@ export function ChatSearchDialog() {
           }))
         : [{ heading: t("shell.search.recents"), rows: recentRows(rows) }];
   const groups = groupsFor(matched, hasQuery);
-  const showActions = tab === "all" && visibleActions.length > 0;
+  const showActions = !scope && tab === "all" && visibleActions.length > 0;
   const rowCount = groups.reduce((sum, group) => sum + group.rows.length, 0);
   const firstKey =
     groups.find((group) => group.rows.length > 0)?.rows[0].key ??
@@ -458,7 +506,7 @@ export function ChatSearchDialog() {
   };
 
   const openMenu = (key: string) => {
-    if (!key.startsWith("action:")) setMenuKey(key);
+    if (!scope && !key.startsWith("action:")) setMenuKey(key);
   };
 
   const activate = (row: Row) => {
@@ -519,7 +567,7 @@ export function ChatSearchDialog() {
     models: !downloadedReady || !sources.ready,
     all: chatsLoading || !projectsLoaded || !sources.ready || !downloadedReady,
   };
-  const sourceLoading = loadingByTab[tab];
+  const sourceLoading = scope?.loading ?? loadingByTab[tab];
   const emptyText = sourceLoading
     ? t("shell.search.loading")
     : hasQuery
@@ -540,7 +588,7 @@ export function ChatSearchDialog() {
       overlayClassName="bg-transparent supports-backdrop-filter:backdrop-blur-none"
     >
       <Command
-        className="rounded-3xl p-0"
+        className={cn("rounded-3xl p-0", scope && "[&_[cmdk-item]>span:last-child]:max-w-[40%] [&_[cmdk-item]>span:last-child]:truncate")}
         shouldFilter={false}
         value={moved && shownKeys.has(selected) ? selected : firstKey}
         onValueChange={setSelected}
@@ -552,7 +600,7 @@ export function ChatSearchDialog() {
           else if (e.key.startsWith("Arrow") || e.ctrlKey) {
             flushSync(() => buildBeside(list.querySelector("[cmdk-item][aria-selected=true]")));
           }
-          if (e.key === "Enter" && e.altKey && current) {
+          if (!scope && e.key === "Enter" && e.altKey && current) {
             // cmdk skips its own Enter handling once the event is prevented.
             e.preventDefault();
             openMenu(current);
@@ -562,7 +610,7 @@ export function ChatSearchDialog() {
         <div className="flex items-center gap-3 pt-4 pr-5 pb-2 pl-7">
           <CommandPrimitive.Input
             ref={inputRef}
-            placeholder={t("shell.search.placeholder")}
+            placeholder={scope?.placeholder ?? t("shell.search.placeholder")}
             // Controlled: reopening mid exit-animation would otherwise keep cmdk's previous text.
             value={query}
             onValueChange={(value) => {
@@ -570,7 +618,7 @@ export function ChatSearchDialog() {
               setMoved(false);
               setSelected("");
             }}
-            onKeyDown={onInputKeyDown}
+            onKeyDown={scope ? undefined : onInputKeyDown}
             className="h-9 flex-1 bg-transparent text-ui-16 outline-none placeholder:text-muted-foreground"
           />
           <button
@@ -589,7 +637,7 @@ export function ChatSearchDialog() {
             />
           </button>
         </div>
-        <div
+        {!scope && <div
           role="tablist"
           aria-label={t("shell.search.placeholder")}
           className="no-scrollbar flex overflow-x-auto border-b border-border/40 px-5 pt-1 pb-3"
@@ -619,7 +667,7 @@ export function ChatSearchDialog() {
             </button>
           ))}
           </div>
-        </div>
+        </div>}
         <CommandList
           ref={watchListFade}
           onPointerMove={() => setMoved(true)}
@@ -651,7 +699,7 @@ export function ChatSearchDialog() {
                         when={when}
                         calls={calls}
                         menu={
-                          (current === row.key || menuOpen) && (
+                          !scope && (current === row.key || menuOpen) && (
                             <RowMenu
                               title={row.title}
                               subtitle={`${t(`shell.search.kinds.${row.kind}`)} · ${when}`}
@@ -687,14 +735,14 @@ export function ChatSearchDialog() {
           <FooterHint label={t("shell.search.footer.close")}>
             <Key>Esc</Key>
           </FooterHint>
-          <FooterHint label={t("shell.search.footer.changeType")}>
+          {!scope && <FooterHint label={t("shell.search.footer.changeType")}>
             <Key>←</Key>
             <Key>→</Key>
-          </FooterHint>
-          <FooterHint label={t("shell.search.footer.actions")}>
+          </FooterHint>}
+          {!scope && <FooterHint label={t("shell.search.footer.actions")}>
             <Key>{ALT_KEY}</Key>
             <Key>↵</Key>
-          </FooterHint>
+          </FooterHint>}
           <span className="ml-auto">
             <FooterHint label={t("shell.search.footer.open")}>
               <Key>↵</Key>

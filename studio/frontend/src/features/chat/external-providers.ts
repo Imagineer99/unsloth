@@ -41,6 +41,7 @@ export interface ExternalProviderConfig {
   manualModels?: string[];
   backendProviderType?: string;
   maxOutputTokens?: number;
+  contextWindows?: Record<string, number>;
   /** Tokens before chats compact; unset uses 75% of the model's window. */
   autoCompactTokens?: number;
   /** Minutes to await first token; 0 = unlimited, unset uses the Settings limit. */
@@ -168,6 +169,7 @@ export function savedConnectionFields(row: ProviderConfig) {
     baseUrl: row.base_url ?? "",
     ...connectionApiFields(row.api_type),
     maxOutputTokens: row.max_output_tokens ?? undefined,
+    contextWindows: row.context_windows,
     autoCompactTokens: row.auto_compact_tokens ?? undefined,
     firstTokenTimeoutMinutes: row.first_token_timeout_minutes ?? undefined,
     autoCompactPercent: normalizeAutoCompactPercent(row.auto_compact_percent),

@@ -66,9 +66,10 @@ const id = (value: unknown) => (typeof value === "string" && value.length > 0 &&
 
 function keptEntry(entry: unknown): BrowserEntry | null {
   if (!entry || typeof entry !== "object") return null;
-  const { kind, page, url, method, body, from, temporary, surface, runId, web } = entry as Record<string, unknown>;
+  const { kind, page, url, method, body, from, temporary, surface, key, runId, web } = entry as Record<string, unknown>;
   if (kind === "newtab") return web === true ? { kind, web } : { kind };
   if (kind === "surface") {
+    if (surface === "workspace") return typeof key === "string" && key.length > 0 && key.length <= MAX_URL_CHARS ? { kind, surface, key } : null;
     if (surface === "research") return typeof runId === "string" && runId.length <= MAX_ID_CHARS ? { kind, surface, runId } : null;
     return SURFACES.has(surface as string) ? ({ kind, surface } as BrowserEntry) : null;
   }

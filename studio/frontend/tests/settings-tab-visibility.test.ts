@@ -10,10 +10,10 @@ import {
 } from "../src/features/settings/settings-tab-visibility.ts";
 import { SETTINGS_TABS } from "../src/features/settings/stores/settings-dialog-store.ts";
 
-test("the owner sees every settings tab", () => {
+test("an owner with Code enabled sees every settings tab", () => {
   for (const tab of SETTINGS_TABS) {
-    assert.equal(settingsTabVisible(tab, true), true, tab);
-    assert.equal(resolveSettingsTab(tab, true), tab);
+    assert.equal(settingsTabVisible(tab, true, true), true, tab);
+    assert.equal(resolveSettingsTab(tab, true, true), tab);
   }
 });
 

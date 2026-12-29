@@ -19,6 +19,7 @@ import {
 } from "@/features/chat/provider-capabilities";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { connectedModelMarks } from "./connected-model-meta";
+import type { ExternalModelOption } from "./types";
 
 const MODALITY_LABELS: Record<string, string> = {
   text: "Text",
@@ -47,19 +48,9 @@ function Unset({ children }: { children: string }) {
   return <span className="text-muted-foreground">{children}</span>;
 }
 
-export function ConnectedModelInfoDialog({
-  open,
-  onOpenChange,
-  modelId,
-  displayName,
-  providerName,
-  providerId,
-  providerType,
-  apiType,
-  baseUrl,
-  isReasoningProvider,
-  reasoningConfig,
-}: {
+interface InfoProps {
+  runtimeInfo?: ExternalModelOption["runtimeInfo"];
+  onCloseAutoFocus?: (event: Event) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   modelId: string;
@@ -71,7 +62,57 @@ export function ConnectedModelInfoDialog({
   baseUrl?: string | null;
   isReasoningProvider?: boolean;
   reasoningConfig?: CustomReasoningConfig;
-}) {
+}
+
+export function ConnectedModelInfoDialog(props: InfoProps) {
+  const { open, onOpenChange, modelId, displayName, providerName, baseUrl, runtimeInfo } = props;
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-xl" onCloseAutoFocus={props.onCloseAutoFocus}>
+        <DialogHeader>
+          <DialogTitle>{displayName}</DialogTitle>
+        </DialogHeader>
+
+        <div className="-mt-2 divide-y divide-border/50">
+          <Field label="Model ID">
+            <span className="break-all font-mono">{runtimeInfo?.modelId ?? modelId}</span>
+          </Field>
+          <Field label="Provider">{providerName}</Field>
+          {baseUrl ? (
+            <Field label="Endpoint">
+              <span className="break-all font-mono">{baseUrl}</span>
+            </Field>
+          ) : null}
+          {runtimeInfo ? (
+            <>
+              <Field label="Context window">
+                {runtimeInfo.contextLength ? tokens(runtimeInfo.contextLength) : <Unset>Not reported</Unset>}
+              </Field>
+              <Field label="Max output">
+                {runtimeInfo.maxOutputTokens ? tokens(runtimeInfo.maxOutputTokens) : <Unset>Not reported</Unset>}
+              </Field>
+              {!!runtimeInfo.reasoningLevels?.length && (
+                <Field label="Reasoning effort">
+                  {runtimeInfo.reasoningLevels.join(" · ")}
+                </Field>
+              )}
+            </>
+          ) : <ChatModelFields {...props} />}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ChatModelFields({
+  providerType,
+  modelId,
+  providerId,
+  apiType,
+  baseUrl,
+  isReasoningProvider,
+  reasoningConfig,
+}: InfoProps) {
   useSyncExternalStore(subscribeModelCatalog, modelCatalogVersion);
   const entry = resolveModelCatalogEntry(providerType, modelId);
   const marks = connectedModelMarks({
@@ -109,56 +150,39 @@ export function ConnectedModelInfoDialog({
   ].filter(Boolean);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>{displayName}</DialogTitle>
-        </DialogHeader>
-
-        <div className="-mt-2 divide-y divide-border/50">
-          <Field label="Model ID">
-            <span className="break-all font-mono">{modelId}</span>
-          </Field>
-          <Field label="Provider">{providerName}</Field>
-          {baseUrl ? (
-            <Field label="Endpoint">
-              <span className="break-all font-mono">{baseUrl}</span>
-            </Field>
-          ) : null}
-          <Field label="Accepts">{inputs}</Field>
-          {generates.length > 0 ? (
-            <Field label="Generates">{generates.join(" · ")}</Field>
-          ) : null}
-          <Field label="Context window">
-            {entry?.contextLength ? (
-              <span className="tabular-nums">
-                {tokens(entry.contextLength)}
-              </span>
-            ) : (
-              <Unset>Not published</Unset>
-            )}
-          </Field>
-          <Field label="Max output">
-            {publishedMaxOutput ? (
-              <span className="tabular-nums">{tokens(publishedMaxOutput)}</span>
-            ) : (
-              <Unset>Follows the provider</Unset>
-            )}
-          </Field>
-          <Field label="Reasoning">
-            {reasoning.supportsReasoning ? (
-              <>
-                {effortLevels.length > 0
-                  ? effortLevels.join(" · ")
-                  : "Supported"}
-                {reasoning.reasoningAlwaysOn ? " (always on)" : null}
-              </>
-            ) : (
-              <Unset>No</Unset>
-            )}
-          </Field>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <>
+      <Field label="Accepts">{inputs}</Field>
+      {generates.length > 0 ? (
+        <Field label="Generates">{generates.join(" · ")}</Field>
+      ) : null}
+      <Field label="Context window">
+        {entry?.contextLength ? (
+          <span className="tabular-nums">
+            {tokens(entry.contextLength)}
+          </span>
+        ) : (
+          <Unset>Not published</Unset>
+        )}
+      </Field>
+      <Field label="Max output">
+        {publishedMaxOutput ? (
+          <span className="tabular-nums">{tokens(publishedMaxOutput)}</span>
+        ) : (
+          <Unset>Follows the provider</Unset>
+        )}
+      </Field>
+      <Field label="Reasoning">
+        {reasoning.supportsReasoning ? (
+          <>
+            {effortLevels.length > 0
+              ? effortLevels.join(" · ")
+              : "Supported"}
+            {reasoning.reasoningAlwaysOn ? " (always on)" : null}
+          </>
+        ) : (
+          <Unset>No</Unset>
+        )}
+      </Field>
+    </>
   );
 }

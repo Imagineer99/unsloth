@@ -12,15 +12,14 @@ import {
   wantsDownloadManagerStaging,
 } from "@/features/chat";
 import {
-  DOWNLOAD_KIND,
-  downloadManager,
   ggufVariantsMatch,
   publicModelId,
   useDeviceInventorySources,
-  useRepoDownload,
 } from "@/features/hub";
 import {
   type LoraModelOption,
+  type PendingModelDownload,
+  useLoadAfterDownload,
   type ModelConfigHandoffRequest,
   type ModelOption,
   type ModelSelectorChangeMeta,
@@ -31,9 +30,7 @@ import {
 } from "@/features/model-picker";
 import { isNpuModelId } from "@/features/npu";
 import {
-  type Dispatch,
   type ReactElement,
-  type SetStateAction,
   useCallback,
   useEffect,
   useMemo,
@@ -49,33 +46,6 @@ function loadErrorMessage(err: unknown, fallback: string): string | null {
     return null;
   }
   return err instanceof Error ? err.message : fallback;
-}
-
-async function startStagedDownload(
-  id: string,
-  meta: ModelSelectorChangeMeta | undefined,
-): Promise<string | null> {
-  const outcome = await downloadManager.requestStart({
-    kind: DOWNLOAD_KIND.MODEL,
-    repoId: id,
-    variant: meta?.ggufVariant ?? null,
-    expectedBytes: meta?.expectedBytes ?? 0,
-    presentation: meta?.downloadPresentation,
-    callerToast: {
-      title: "Downloading model",
-      description: "It'll load once the download finishes.",
-    },
-  });
-  if (outcome === "conflict") {
-    return "Resume this download from the Model hub.";
-  }
-  if (outcome === "busy") {
-    return "A download for this model is already in progress.";
-  }
-  if (outcome === "error") {
-    return "Failed to start the download.";
-  }
-  return null;
 }
 
 type SelectModelInput = Parameters<
@@ -124,55 +94,6 @@ function localSelection(
     previousConfig: currentRuntimePerModelConfig({ includeMaxSeqLength: true }),
     throwOnError: true,
   };
-}
-
-type PendingDownload = {
-  id: string;
-  meta: ModelSelectorChangeMeta;
-  originModel: string | null;
-};
-
-// Bind the download listener before the download starts.
-function useLoadAfterDownload(
-  pending: PendingDownload | null,
-  setPending: Dispatch<SetStateAction<PendingDownload | null>>,
-  activeModel: string | null,
-  load: (id: string, meta: ModelSelectorChangeMeta) => void,
-  onStartError: (message: string) => void,
-): void {
-  const settle = (variant: string | null, loadIt: boolean) => {
-    if (!pending || (pending.meta.ggufVariant ?? null) !== (variant ?? null)) {
-      return;
-    }
-    setPending(null);
-    // Skip the load if the user has since unloaded, reloaded or switched.
-    if (loadIt && pending.originModel === activeModel) {
-      load(pending.id, { ...pending.meta, isDownloaded: true });
-    }
-  };
-  useRepoDownload({
-    kind: DOWNLOAD_KIND.MODEL,
-    repoId: pending?.id ?? "__hub_autoload_idle__",
-    activeVariant: pending?.meta.ggufVariant ?? null,
-    onComplete: (variant) => settle(variant, true),
-    onError: (variant) => settle(variant, false),
-    onCancelled: (variant) => settle(variant, false),
-  });
-  useEffect(() => {
-    if (!pending) {
-      return;
-    }
-    let active = true;
-    startStagedDownload(pending.id, pending.meta).then((error) => {
-      if (active && error) {
-        onStartError(error);
-        setPending(null);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [pending, setPending, onStartError]);
 }
 
 const NO_EXTERNAL_MODELS: ComposerModelPickerSource["externalModels"] = [];
@@ -233,8 +154,8 @@ export const ApiModelLoadControls = steady(function ApiModelLoadControls({
 
   const [selectorOpen, setSelectorOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [pendingDownload, setPendingDownload] =
-    useState<PendingDownload | null>(null);
+  const [pendingDownload, setPendingModelDownload] =
+    useState<PendingModelDownload | null>(null);
   useEffect(() => {
     refresh();
     refreshLocalModels();
@@ -287,7 +208,7 @@ export const ApiModelLoadControls = steady(function ApiModelLoadControls({
       setActionError(null);
       setSelectorOpen(false);
       if (meta && wantsDownloadManagerStaging({ id: value, ...meta })) {
-        setPendingDownload((current) =>
+        setPendingModelDownload((current) =>
           current?.id === value &&
           (current.meta.ggufVariant ?? null) === (meta.ggufVariant ?? null)
             ? current
@@ -295,7 +216,7 @@ export const ApiModelLoadControls = steady(function ApiModelLoadControls({
         );
         return;
       }
-      setPendingDownload(null);
+      setPendingModelDownload(null);
       if (meta?.source === "external" || isExternalModelId(value)) {
         setActionError("Manage API access for external models under Connected models.");
         onSettled();
@@ -330,7 +251,7 @@ export const ApiModelLoadControls = steady(function ApiModelLoadControls({
 
   useLoadAfterDownload(
     pendingDownload,
-    setPendingDownload,
+    setPendingModelDownload,
     activeModel ?? null,
     (id, meta) => {
       handlePick(id, meta);
@@ -340,7 +261,7 @@ export const ApiModelLoadControls = steady(function ApiModelLoadControls({
 
   const handleEject = useCallback(
     (modelId?: string) => {
-      setPendingDownload(null);
+      setPendingModelDownload(null);
       if (modelId) {
         ejectModel(modelId).then(() => onSettled());
       } else {
@@ -406,7 +327,7 @@ export const ApiModelLoadControls = steady(function ApiModelLoadControls({
         id: effectiveModel,
         ggufVariant: isLoaded ? activeGgufVariant : null,
         loaded: isLoaded && !busy,
-        loading: busy,
+        operation: busy ? unloading ? "unloading" : "loading" : undefined,
         placeholder: "Load models",
       },
     }),

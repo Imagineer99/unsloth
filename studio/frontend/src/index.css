@@ -74,6 +74,17 @@
 	}
 }
 
+/* Code transcript tints (cards, badges, rails): foreground washes that follow the contrast slider. */
+@utility coding-wash-faint {
+	background-color: color-mix(in srgb, var(--foreground) calc(3% * var(--contrast-wash-gain, 1)), transparent);
+}
+@utility coding-wash {
+	background-color: color-mix(in srgb, var(--foreground) calc(6% * var(--contrast-wash-gain, 1)), transparent);
+}
+@utility coding-wash-strong {
+	background-color: color-mix(in srgb, var(--foreground) calc(9% * var(--contrast-wash-gain, 1)), transparent);
+}
+
 @utility h-control {
 	height: calc(1.25rem * var(--ui-font-scale, 1) + 14px * var(--ui-space-scale, 1) + 2px);
 }
@@ -584,6 +595,67 @@ html.client-mac {
 	--chat-icon-fg-hover: var(--foreground);
 	--chat-icon-bg-hover-base: #3a3a3a;
 	--action-base: var(--foreground);
+}
+
+/* Coding status colors for the transcript, project list and side panel. */
+:root {
+	--coding-amber: #f59e0b;
+	--coding-amber-ring: rgb(245 158 11 / 0.18);
+	--coding-amber-text: #8a4f00;
+	--coding-amber-icon: #a15c00;
+	--coding-amber-tint: #fffaf0;
+	--coding-amber-tint-strong: #fff7e8;
+	--coding-amber-border: rgb(245 158 11 / 0.35);
+	--coding-green-text: #0b7d5c;
+	--coding-red-text: #b42318;
+	--coding-destructive: #c8322b;
+	--coding-sidebar-muted: #75736c;
+	--coding-border: #ebebea;
+	--coding-rule: #e6e6e5;
+	--coding-hollow: #c4c4c2;
+	--coding-progress-active: #9a9a98;
+	--coding-strip: #ffffff;
+	--coding-panel: var(--background);
+	--coding-panel-bar: #f6f6f5;
+}
+.dark {
+	--coding-amber: #f5b54a;
+	--coding-amber-ring: rgb(245 181 74 / 0.2);
+	--coding-amber-text: #f5b54a;
+	--coding-amber-icon: #f5b54a;
+	--coding-amber-tint: #37322a;
+	--coding-amber-tint-strong: #3c352a;
+	--coding-amber-border: rgb(245 181 74 / 0.35);
+	--coding-green-text: #3fcf9f;
+	--coding-red-text: #f2827a;
+	--coding-destructive: #c8322b;
+	--coding-sidebar-muted: #b0b0b0;
+	--coding-border: #303030;
+	--coding-rule: #3a3a3a;
+	--coding-hollow: #5c5c5c;
+	--coding-progress-active: #8a8a8a;
+	--coding-strip: #222222;
+	--coding-panel: #1e1e1e;
+	--coding-panel-bar: #1e1e1e;
+}
+@theme inline {
+	--color-coding-amber: var(--coding-amber);
+	--color-coding-amber-ring: var(--coding-amber-ring);
+	--color-coding-amber-text: var(--coding-amber-text);
+	--color-coding-amber-icon: var(--coding-amber-icon);
+	--color-coding-amber-tint: var(--coding-amber-tint);
+	--color-coding-amber-tint-strong: var(--coding-amber-tint-strong);
+	--color-coding-amber-border: var(--coding-amber-border);
+	--color-coding-green-text: var(--coding-green-text);
+	--color-coding-red-text: var(--coding-red-text);
+	--color-coding-destructive: var(--coding-destructive);
+	--color-coding-sidebar-muted: var(--coding-sidebar-muted);
+	--color-coding-border: var(--coding-border);
+	--color-coding-rule: var(--coding-rule);
+	--color-coding-hollow: var(--coding-hollow);
+	--color-coding-progress-active: var(--coding-progress-active);
+	--color-coding-strip: var(--coding-strip);
+	--color-coding-panel: var(--coding-panel);
 }
 
 /* data-palette on <html> (theme-store.ts) sets only colors; light blocks need :not(.dark). */
@@ -3436,6 +3508,40 @@ html[data-chat-font] .aui-root {
 
 	.unsloth-composer-input {
 		@apply min-h-[calc(40px*var(--ui-space-scale,1))] min-w-0 flex-1 resize-none overflow-y-auto bg-transparent pl-0.5 pr-2 py-2 text-ui-15 font-[450] leading-6 outline-none placeholder:text-muted-foreground focus-visible:ring-0;
+	}
+
+	.coding-prompt-editor {
+		position: relative;
+		order: 1;
+		flex: 0 0 100%;
+		min-width: 0;
+	}
+
+	.coding-prompt-editor textarea {
+		display: block;
+	}
+
+	/* The native input owns selection, undo and IME. Its decoration layer uses
+	   the same text metrics and scroll viewport, including wrapped paths. */
+	.coding-prompt-editor .coding-mention-mirror {
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		user-select: none;
+		white-space: pre-wrap;
+		overflow-wrap: break-word;
+		overflow-y: auto;
+	}
+
+	.coding-prompt-editor[data-decorated] textarea {
+		position: relative;
+		color: transparent;
+		caret-color: var(--foreground);
+	}
+
+	@media (forced-colors: active) {
+		.coding-prompt-editor .coding-mention-mirror { display: none; }
+		.coding-prompt-editor[data-decorated] textarea { color: CanvasText; }
 	}
 
 	/* Animate the frame so the textarea stays mounted and keeps selection/undo. */
@@ -6864,7 +6970,9 @@ body[data-edit-bar-open] [data-overlay-rail] {
 			.\[\&\>svg\:not\(\[class\*\=\'size-\'\]\)\]\:size-3\.5,
 			.\[\&\>svg\]\:size-3,
 			.\[\&\>svg\]\:size-3\!,
+			.\[\&\>svg\]\:size-3\.25,
 			.\[\&\>svg\]\:size-3\.5,
+			.\[\&\>svg\]\:size-3\.75,
 			.\[\&_\[data-slot\=dropdown-menu-radio-item-indicator\]_svg\]\:size-3\.5,
 			.\[\&_img\]\:size-3\.5,
 			.\[\&_svg\:not\(\[class\*\=\'size-\'\]\)\]\:size-3,
@@ -7515,6 +7623,118 @@ html[data-code-block-containment="on"] [data-diff-view]:not([data-wrap]) > [data
 	}
 }
 
+
+/* Code transcript: a live title shimmers; new activity rows ease in. */
+.coding-shimmer {
+	background-image: linear-gradient(
+		90deg,
+		var(--muted-foreground) 0%,
+		var(--muted-foreground) 36%,
+		var(--foreground) 50%,
+		var(--muted-foreground) 64%,
+		var(--muted-foreground) 100%
+	);
+	background-size: 300% 100%;
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+	animation: coding-shimmer 3.4s linear infinite;
+}
+@keyframes coding-shimmer {
+	from {
+		background-position: 100% 0;
+	}
+	to {
+		background-position: 0% 0;
+	}
+}
+/* Activity row arrival (once, keyed in transcript memory; see useArrivals):
+   the slot grows open, the connector draws trunk then elbow, then the icon and
+   text rise in. A row joining a tree first grows the previous row's trunk. */
+.coding-arrive {
+	animation: coding-arrive-grow 200ms cubic-bezier(0.16, 1, 0.3, 1) var(--arrive-delay, 0ms) both;
+}
+@keyframes coding-arrive-grow {
+	from {
+		max-height: 0;
+		overflow: hidden;
+	}
+	99.9% {
+		max-height: 2rem;
+		overflow: hidden;
+	}
+}
+.coding-arrive [data-rail-in] {
+	stroke-dasharray: 1;
+	animation: coding-rail-draw 260ms cubic-bezier(0.22, 1, 0.36, 1) var(--arrive-delay, 0ms) both;
+}
+/* After the previous row's trunk reaches this one. */
+.coding-arrive[data-predecessor] [data-rail-in] {
+	animation-duration: 150ms;
+	animation-delay: calc(var(--arrive-delay, 0ms) + 110ms);
+}
+[data-rail-continue][data-arriving] {
+	stroke-dasharray: 1;
+	animation: coding-rail-draw 110ms cubic-bezier(0.22, 1, 0.36, 1) var(--arrive-delay, 0ms) both;
+}
+@keyframes coding-rail-draw {
+	from {
+		stroke-dashoffset: 1;
+	}
+	to {
+		stroke-dashoffset: 0;
+	}
+}
+.coding-arrive [data-row-content] {
+	animation: coding-arrive-content 220ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--arrive-delay, 0ms) + 40ms) both;
+}
+@keyframes coding-arrive-content {
+	from {
+		opacity: 0;
+		transform: translateY(2px);
+	}
+}
+/* Closing content folds its measured height (see Fold). Symmetric easing and a
+   duration that grows with that height keep any one frame's shift small while
+   the reader follows the tail. */
+.coding-fold {
+	overflow: hidden;
+	animation: coding-fold var(--fold-duration, 220ms) cubic-bezier(0.45, 0, 0.55, 1) both;
+}
+@keyframes coding-fold {
+	from {
+		height: var(--fold-from);
+	}
+	to {
+		height: 0;
+		padding-block: 0;
+		opacity: 0;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	html:not(.force-motion)
+		:is(
+			.coding-shimmer,
+			.coding-arrive,
+			.coding-arrive [data-rail-in],
+			.coding-arrive [data-row-content],
+			[data-rail-continue][data-arriving],
+			.coding-fold
+		) {
+		animation: none;
+	}
+}
+html.force-reduced-motion
+	:is(
+		.coding-shimmer,
+		.coding-arrive,
+		.coding-arrive [data-rail-in],
+		.coding-arrive [data-row-content],
+		[data-rail-continue][data-arriving],
+		.coding-fold
+	) {
+	animation: none !important;
+}
 
 .chat-wallpaper { position: absolute; inset: 0; overflow: hidden; pointer-events: none; --wallpaper-safe: 0; }
 .chat-wallpaper-frame { position: absolute; inset: 0; opacity: var(--wallpaper-visibility); }
@@ -8907,7 +9127,7 @@ html[data-glass][data-chat-wallpaper-workspace-ready] [data-wallpaper-workspace]
 html[data-glass] [data-wallpaper-workspace][data-wallpaper-route="page"]:not([data-windows-wallpaper-page]) > .chat-wallpaper::after {
   content: none;
 }
-html[data-glass][data-chat-wallpaper-workspace-ready] [data-wallpaper-workspace][data-wallpaper-route="page"] > [data-slot="sidebar-inset"] .sticky {
+html[data-glass][data-chat-wallpaper-workspace-ready] [data-wallpaper-workspace][data-wallpaper-route="page"] > [data-slot="sidebar-inset"] .sticky:not(.panel-document-surface *) {
   background-color: transparent;
   -webkit-backdrop-filter: blur(calc(16px * var(--glass-on)));
   backdrop-filter: blur(calc(16px * var(--glass-on)));

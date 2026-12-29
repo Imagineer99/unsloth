@@ -4,6 +4,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readSrc } from "./helpers/kit.ts";
+import { createElement } from "react";
+import * as jsxRuntime from "react/jsx-runtime";
+import { renderToStaticMarkup } from "react-dom/server";
+import { loadWithStubs } from "./helpers/module-stubs.ts";
+import type * as InfoDialog from "../src/features/model-picker/components/model-selector/connected-model-info-dialog.tsx";
 
 const pickers = readSrc(
   "features/model-picker/components/model-selector/pickers.tsx",
@@ -523,11 +528,43 @@ test("a pinned reasoning effort wins, unless the catalogue withdrew it", () => {
   assert.doesNotMatch(chatPage, /const anthropicTopEffort =/);
 });
 
+test("Code model info reports only runtime facts, even for a known Chat provider", () => {
+  const { ConnectedModelInfoDialog } = loadWithStubs<typeof InfoDialog>(
+    new URL("../src/features/model-picker/components/model-selector/connected-model-info-dialog.tsx", import.meta.url),
+    {
+      "react/jsx-runtime": jsxRuntime,
+      react: {},
+      "@/components/ui/dialog": { Dialog: "dialog", DialogContent: "div", DialogHeader: "header", DialogTitle: "h2" },
+      "@/features/chat": {},
+      "@/features/chat/model-catalog": {},
+      "@/features/chat/provider-capabilities": {},
+      "./connected-model-meta": {},
+    },
+  );
+  const modelId = "gpt-4-turbo";
+  const render = (reported: boolean) => renderToStaticMarkup(createElement(ConnectedModelInfoDialog, {
+    open: true, onOpenChange: () => {}, displayName: "Routed", providerName: "Work", providerType: "openai", modelId: "opaque",
+    runtimeInfo: reported
+      ? { modelId, contextLength: 900, maxOutputTokens: 125, reasoningLevels: ["off", "low", "high"] }
+      : { modelId, reasoningLevels: null },
+  }));
+  const markup = render(true);
+  assert.match(markup, /gpt-4-turbo/);
+  assert.match(markup, /900 tokens/);
+  assert.match(markup, /125 tokens/);
+  assert.match(markup, /off · low · high/);
+  assert.match(markup, /Reasoning effort/);
+  assert.doesNotMatch(markup, /Accepts|Generates|Endpoint|opaque/);
+  assert.equal(render(false).match(/Not reported/g)?.length, 2);
+  // A fixed server may still stream thoughts when it offers no effort control.
+  assert.doesNotMatch(render(false), /Reasoning|>No</);
+});
+
 test("the info box is a dialog, so it is wide enough and closable", () => {
   const infoDialog = readSrc(
     "features/model-picker/components/model-selector/connected-model-info-dialog.tsx",
   );
-  assert.match(infoDialog, /<DialogContent className="sm:max-w-xl">/);
+  assert.match(infoDialog, /<DialogContent\s+className="sm:max-w-xl"/);
   assert.doesNotMatch(infoDialog, /AlertDialog/);
   assert.match(infoDialog, /className="break-all font-mono"/);
   assert.doesNotMatch(infoDialog, /own settings/);

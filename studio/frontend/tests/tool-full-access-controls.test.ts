@@ -106,6 +106,7 @@ function harness({ owner = true, disclosure = false, quoted = false, paid = fals
       "@/features/chat/side-chat-focus": { useChatShortcutClaims: () => () => true },
       "@/features/chat": {
         useChatActive: () => true,
+        useChatShortcutsActive: () => true,
         useChatNavigationStore: (selector: (s: unknown) => unknown) => selector({ selectionActive: false }),
       },
     },

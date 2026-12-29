@@ -89,7 +89,7 @@ test("Go > Settings lists every Settings page, in the dialog's order", () => {
   const known = [...store.match(/SETTINGS_TABS = \[([\s\S]*?)\]/)![1].matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...settingsActions].sort(), known.map((tab) => `settings-${tab}`).sort());
   assert.match(CHORDS, /export type SettingsMenuAction = `settings-\$\{SettingsTab\}`;/);
-  assert.match(ROOT, /`settings-\$\{tab\}`,\s*!isAuthFlowRoute && settingsTabVisible\(tab, isOwner\)/);
+  assert.match(ROOT, /`settings-\$\{tab\}`,\s*!isAuthFlowRoute && settingsTabVisible\(tab, isOwner, codingEnabled\)/);
 });
 
 test("every action is handled in the app shell", () => {

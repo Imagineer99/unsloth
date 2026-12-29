@@ -3,6 +3,7 @@
 
 // Rolling back would replace a running load.
 
+import * as inferenceResponse from "../src/lib/inference-response.ts";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import test from "node:test";
@@ -10,7 +11,7 @@ import test from "node:test";
 import { readSrc } from "./helpers/kit.ts";
 import { loadWithStubs } from "./helpers/module-stubs.ts";
 
-const paddedResponse = await import("../src/features/chat/api/padded-response.ts");
+const paddedResponse = await import("../src/lib/padded-response.ts");
 const { shouldRestorePreviousModel, loadOutcomeUnknown } = await import(
   "../src/features/chat/lib/restore-previous-model.ts"
 );
@@ -100,6 +101,7 @@ function realLoadModel(auth: AuthApi): ChatApi {
     ),
     "@/lib/sse-framing": loadWithStubs(new URL("../src/lib/sse-framing.ts", import.meta.url), {}),
     "@/features/auth": { authFetch: auth.authFetch },
+    "@/lib/inference-response": inferenceResponse,
     "./padded-response": paddedResponse,
     "../utils/chat-edited-sampling-keys": { copyChatEditedSamplingKeys: () => {} },
     "@/lib/format-fastapi-error": {

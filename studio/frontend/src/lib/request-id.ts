@@ -32,7 +32,7 @@ function formatUuid(bytes: Uint8Array): string {
   return `${hex.slice(0, 4).join("")}-${hex.slice(4, 6).join("")}-${hex.slice(6, 8).join("")}-${hex.slice(8, 10).join("")}-${hex.slice(10).join("")}`;
 }
 
-export function createTrainingStartRequestId(
+export function createRequestId(
   cryptoSource: RandomUuidCrypto | null = globalThis.crypto ?? null,
 ): string {
   if (typeof cryptoSource?.randomUUID === "function") {

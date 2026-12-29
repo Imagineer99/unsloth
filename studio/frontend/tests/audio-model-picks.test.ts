@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { audioPage, model } from "./helpers/audio-page.ts";
+import { audioPage as mountAudioPage, model } from "./helpers/audio-page.ts";
 import { registerBundlerResolver } from "./helpers/kit.ts";
 
 registerBundlerResolver();
@@ -16,6 +16,13 @@ const ACE = model("ACE-Step1.5");
 const STABLE = model("Stable-Audio-3-Small-Music");
 const SFX = model("Stable-Audio-3-Small-SFX");
 const HEART = model("HeartMuLa");
+
+// Each simulated page starts in a fresh tab. Node with Web Storage enabled
+// otherwise restores an unsaved transcript from the previous page.
+const audioPage: typeof mountAudioPage = (...args) => {
+  globalThis.sessionStorage?.clear();
+  return mountAudioPage(...args);
+};
 
 type Page = Awaited<ReturnType<typeof audioPage>>;
 const opened = async (page: Page, id: string) => {

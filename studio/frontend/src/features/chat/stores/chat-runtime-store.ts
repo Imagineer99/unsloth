@@ -4,6 +4,7 @@
 import { SAVED_SAMPLING_KEYS, type SavedSampling } from "../lib/sampling-memory";
 import { knownSavedSampling, noteSavedSampling } from "../lib/saved-sampling-models";
 import { authFetch } from "@/features/auth";
+import type { LoadedModelSummary } from "@/features/model-picker";
 import {
   type InferenceEngineId,
   isManagedEngineId,
@@ -3499,7 +3500,7 @@ type ToolStatusEntry = {
   owner?: () => void;
 };
 
-export type LoadedModelSummary = { id: string; quant?: string | null; checkpoint?: string };
+export type { LoadedModelSummary } from "@/features/model-picker";
 
 export type FailedModelLoad = {
   id: string;

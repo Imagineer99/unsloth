@@ -537,12 +537,13 @@ test("list header actions end where a hovered row's action does", () => {
 });
 
 test("every list header takes the same alignment", () => {
+  const coding = read("../src/features/coding/coding-sidebar/chat-list.tsx");
   const shared = (
-    SIDEBAR.match(
+    (SIDEBAR + coding).match(
       /"sidebar-sticky-label sidebar-sticky-label-following group\/sidebar-header gap-1",\n\s*headerInset,/g,
     ) ?? []
   ).length;
-  assert.equal(shared, 4, "Pinned, custom sections, Projects and Recents");
+  assert.equal(shared, 5, "Pinned, custom sections, Projects, Recents and Coding's chat list");
   assert.ok(!SIDEBAR.includes("translate-x-[2px]"));
 });
 

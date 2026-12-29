@@ -9,6 +9,8 @@ export type EjectedModelRuntime = "image" | "video";
 export type ModelRuntime = "chat" | "image" | "video" | "stt" | "tts" | "translate" | "character";
 
 export type ModelLifecycle = {
+  source?: "code" | "code-residency";
+  ejected?: { checkpoint: string; ggufVariant: string | null };
   runtime: ModelRuntime;
   loading: boolean;
   model: string | null;

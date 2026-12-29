@@ -162,6 +162,8 @@ import {
 } from "@/components/ui/tooltip";
 import { ShortcutKbd } from "@/components/ui/shortcut-kbd";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
+import { useCodingAccess } from "@/features/auth/coding-access";
+import { ModeSwitch, type StudioMode } from "./mode-switch";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
   hideHolidayRow,
@@ -411,6 +413,12 @@ import { useUnseenScheduledRuns } from "@/features/scheduled-tasks";
 import { translate, useLocale, useT, type TranslationKey } from "@/i18n";
 import { Tick02Icon } from "@/lib/tick-icon";
 
+const CodingSidebar = lazy(() =>
+  import("@/features/coding/coding-sidebar/coding-sidebar").then((m) => ({ default: m.CodingSidebar })),
+);
+const CodingSearchDialog = lazy(() =>
+  import("@/features/coding/coding-sidebar/search-dialog").then((m) => ({ default: m.CodingSearchDialog })),
+);
 const TaskDialog = lazy(() =>
   import("@/features/scheduled-tasks/task-dialog").then((m) => ({ default: m.TaskDialog })),
 );
@@ -1365,6 +1373,11 @@ export function AppSidebar() {
 
   const isChatRoute = pathname.startsWith("/chat");
   const isStudioRoute = pathname === "/studio" || pathname.startsWith("/studio/");
+  const isCodingRoute = pathname === "/code";
+  const { enabled: codingEnabled, ready: codingReady } = useCodingAccess();
+  const waitingForCode = isCodingRoute && !codingReady;
+
+
   const collapsedKeys = useSidebarCollapseStore((state) => state.collapsedKeys);
   const setSidebarOpen = useSidebarCollapseStore((state) => state.setOpen);
   const chatOpen = !collapsedKeys.includes("recents");
@@ -1497,6 +1510,8 @@ export function AppSidebar() {
   );
   const showTrainingRecents =
     !trainUnavailable && trainingRecentsRoute && runItems.length > 0;
+  // Train, its runs and Code each put their own list where the chat sections go.
+  const chatSectionsReplaced = isStudioRoute || showTrainingRecents || isCodingRoute;
   const { displayTitle, avatarDataUrl } = useEffectiveProfile();
 
   const {
@@ -1558,7 +1573,7 @@ export function AppSidebar() {
     !projectsSectionHidden &&
     (projects.length > 0 || projectsLoaded);
   const projectsSectionRendered =
-    !isStudioRoute && !showTrainingRecents && projectsSectionConfigured;
+    !chatSectionsReplaced && projectsSectionConfigured;
   // Not the rendered flag, or the Projects row reappears on Train/Recipes. False on the icon rail (section hidden).
   const projectsSectionShowing =
     projectsSectionConfigured && (isMobile || sidebarState !== "collapsed");
@@ -1715,7 +1730,7 @@ export function AppSidebar() {
     listedItems: listedChatItems,
   } = useSidebarRowPages(
     chatRowSlots,
-    !isStudioRoute,
+    !isStudioRoute && !isCodingRoute,
   );
   const runningRowKey = useMemo(() => {
     if (!runningThreadKey) return "";
@@ -2223,8 +2238,7 @@ export function AppSidebar() {
   );
   // Whole lists so drops keep hidden rows. A closed mobile sheet still counts, or narrow windows lose chords.
   const chatListsOnScreen =
-    !isStudioRoute &&
-    !showTrainingRecents &&
+    !chatSectionsReplaced &&
     (isMobile || sidebarState !== "collapsed");
   // A closed mobile sheet unmounts rows, so Select All would act on chats that are not on screen.
   const chatRowsOnScreen = chatListsOnScreen && (!isMobile || openMobile);
@@ -3579,7 +3593,25 @@ export function AppSidebar() {
     };
   }
 
+  function switchMode(mode: StudioMode) {
+    if (mode === "code") {
+      if (codingEnabled && !isCodingRoute) void navigate({ to: "/code" });
+    } else if (isCodingRoute) {
+      void navigate({ to: "/chat" });
+    }
+    closeMobileIfOpen();
+  }
+
   function openNewChat(projectId = activeProjectId) {
+    // In Code, New chat starts a new Code conversation.
+    if (isCodingRoute) {
+      if (!codingReady) return;
+      void import("@/features/coding/shared-session").then((m) => {
+        if (useCodingAccess.getState().ready) m.codingSession.startNew();
+      });
+      closeMobileIfOpen();
+      return;
+    }
     setActiveThreadId(null);
     useChatRuntimeStore.getState().setActiveProjectId(projectId);
     const incognito = !projectId && newChatsStartTemporary();
@@ -4866,7 +4898,7 @@ export function AppSidebar() {
 
   function renderPinnedSection(): ReactNode {
     // Kept while pages are filed elsewhere, so they can be dragged back.
-    if (isStudioRoute || showTrainingRecents || (pinnedRows.length === 0 && pinnedPages.length === 0)) return null;
+    if (chatSectionsReplaced || (pinnedRows.length === 0 && pinnedPages.length === 0)) return null;
     const firstPinnedRow = pinnedRows[0];
     return (
       <Collapsible open={pinnedOpen} onOpenChange={setPinnedOpen} asChild>
@@ -4968,7 +5000,7 @@ export function AppSidebar() {
   }
 
   function renderCustomSection(section: SidebarCustomSection): ReactNode {
-    if (isStudioRoute || showTrainingRecents || hiddenSectionSet.has(section.id)) return null;
+    if (chatSectionsReplaced || hiddenSectionSet.has(section.id)) return null;
     const scope = customSectionScope(section.id);
     const rows = customSectionRows.get(section.id) ?? [];
     const ids = customSectionIds.get(section.id) ?? {
@@ -6231,6 +6263,7 @@ export function AppSidebar() {
                   <TooltipPrimitive.Trigger asChild>
                     <button
                       type="button"
+                      disabled={waitingForCode}
                       onClick={() => {
                         useChatSearchStore.getState().open();
                         closeMobileIfOpen();
@@ -6309,6 +6342,15 @@ export function AppSidebar() {
                 </Tooltip>
               </div>
             )}
+            {codingEnabled && !isMobile && (
+              <div className="relative z-10 hidden w-full justify-center pt-[calc(6px*var(--ui-space-scale,1))] group-data-[collapsible=icon]:flex">
+                <ModeSwitch
+                  mode={isCodingRoute ? "code" : "chat"}
+                  onChange={switchMode}
+                  vertical={true}
+                />
+              </div>
+            )}
           </>
         )}
       </SidebarHeader>
@@ -6322,10 +6364,20 @@ export function AppSidebar() {
         )}
       >
         <SidebarGroupContent>
+          {/* Chat or Code, at the top: the rail shows it under the open-sidebar button instead. */}
+          {codingEnabled && (
+            <ModeSwitch
+              mode={isCodingRoute ? "code" : "chat"}
+              onChange={switchMode}
+              labelled={true}
+              className="mb-[calc(6px*var(--ui-space-scale,1))] group-data-[collapsible=icon]:hidden"
+            />
+          )}
           <SidebarMenu>
             <NavItem
               icon={PencilEdit02Icon}
               label={t("shell.navigation.newChat")}
+              disabled={waitingForCode}
               trailing={
                 <ChatRecordingBadge
                   chatId=""
@@ -6347,6 +6399,7 @@ export function AppSidebar() {
             <NavItem
               icon={Search01Icon}
               label={t("shell.navigation.search")}
+              disabled={waitingForCode}
               active={false}
               className={
                 showSidebarBrand
@@ -6647,7 +6700,7 @@ export function AppSidebar() {
           <Fragment key={key}>{renderOrderedSection(key)}</Fragment>
         ))}
 
-        {!isStudioRoute && !showTrainingRecents && (
+        {!chatSectionsReplaced && (
           <Collapsible open={chatOpen} onOpenChange={setChatOpen} asChild>
             <SidebarGroup className="group/sb-section group-data-[collapsible=icon]:hidden px-0 py-0">
               <SidebarGroupLabel
@@ -6748,7 +6801,15 @@ export function AppSidebar() {
           </Collapsible>
         )}
 
-        {!isStudioRoute && !showTrainingRecents && sleepingRows.length > 0 && (
+        {isCodingRoute && codingReady && (
+          <LazyImportBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <CodingSidebar rowPadding={unrailedRowPadding} headerInset={headerInset} />
+            </Suspense>
+          </LazyImportBoundary>
+        )}
+
+        {!chatSectionsReplaced && sleepingRows.length > 0 && (
           <Collapsible open={sleepingOpen} onOpenChange={setSleepingOpen} asChild>
             <SidebarGroup className="group/sb-section group-data-[collapsible=icon]:hidden px-0 py-0">
               <SidebarGroupLabel className={cn("sidebar-sticky-label sidebar-sticky-label-following", headerInset, scrolled && "is-scrolled")} asChild>
@@ -7186,7 +7247,11 @@ export function AppSidebar() {
       </SidebarFooter>
     </Sidebar>
     </TooltipProvider>
-    <ChatSearchDialog />
+    {isCodingRoute && codingReady ? (
+      <LazyImportBoundary fallback={null}>
+        <Suspense fallback={null}><CodingSearchDialog /></Suspense>
+      </LazyImportBoundary>
+    ) : !isCodingRoute && <ChatSearchDialog />}
     {fullInstall && (
       <FullInstallDialog
         open={fullInstallOpen}

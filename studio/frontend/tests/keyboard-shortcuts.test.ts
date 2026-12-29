@@ -1520,7 +1520,7 @@ test("auto-repeat only reaches the actions that walk a list", async () => {
 test("the published chat lists stop where the sidebar stops", async () => {
   assert.match(
     APP_SIDEBAR,
-    /const chatListsOnScreen =\n\s*!isStudioRoute &&\n\s*!showTrainingRecents &&\n\s*\(isMobile \|\| sidebarState !== "collapsed"\);/,
+    /const chatListsOnScreen =\n\s*!chatSectionsReplaced &&\n\s*\(isMobile \|\| sidebarState !== "collapsed"\);/,
   );
   for (const group of [
     /if \(!chatListsOnScreen \|\| organizeBy !== "project" \|\| !open\) return \[\];/,

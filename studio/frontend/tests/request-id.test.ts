@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createTrainingStartRequestId } from "../src/features/training/lib/training-start-request-id.ts";
+import { createRequestId } from "../src/lib/request-id.ts";
 
 const UUID_V4_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -16,7 +16,7 @@ test("training start request IDs use randomUUID when available", () => {
     getRandomValues: <T extends ArrayBufferView>(array: T) => array,
   };
 
-  assert.equal(createTrainingStartRequestId(cryptoSource), expected);
+  assert.equal(createRequestId(cryptoSource), expected);
 });
 
 test("training start request IDs remain valid without randomUUID", () => {
@@ -30,8 +30,8 @@ test("training start request IDs remain valid without randomUUID", () => {
   };
 
   assert.equal(
-    createTrainingStartRequestId(cryptoSource),
+    createRequestId(cryptoSource),
     "00000000-0000-4000-8000-000000000000",
   );
-  assert.match(createTrainingStartRequestId(null), UUID_V4_PATTERN);
+  assert.match(createRequestId(null), UUID_V4_PATTERN);
 });

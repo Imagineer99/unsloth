@@ -13,6 +13,7 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "@/components/ui/command";
+import { useCodingAccess } from "@/features/auth/coding-access";
 import { useIsAccountOwner } from "@/features/auth";
 import { useChatSearchStore } from "@/features/chat/stores/chat-search-store";
 import { requestFind } from "@/features/find-in-page";
@@ -178,6 +179,9 @@ const SETTINGS_TAB_LABELS: Record<SettingsTab, TranslationKey> = {
   "api-keys": "settings.tabs.apiKeys",
   "remote-lan": "settings.tabs.remoteLan",
   agents: "settings.tabs.agents",
+  "coding-models": "settings.codingAgent.models.title",
+  "coding-skills": "settings.tabs.codingSkills",
+  "coding-mcp": "settings.tabs.codingMcp",
   "keyboard-shortcuts": "settings.tabs.keyboardShortcuts",
   browser: "browser.settingsTitle",
   "computer-use": "computerUse.settings.title",
@@ -300,6 +304,7 @@ const PaletteResults = memo(function PaletteResults({
   const navigate = useNavigate();
   const close = useCommandPaletteStore((s) => s.close);
   const isOwner = useIsAccountOwner();
+  const codingEnabled = useCodingAccess((s) => s.enabled === true);
   const { isDark, toggleTheme, anchorRef } = useAnimatedThemeToggle();
   const newChatAvailable = useShortcutAvailable("newChat", false);
   const newChatLabel = useShortcutLabel("newChat");
@@ -517,7 +522,7 @@ const PaletteResults = memo(function PaletteResults({
               className="p-0"
             >
               {SETTINGS_TABS.filter((tab) =>
-                settingsTabVisible(tab, isOwner),
+                settingsTabVisible(tab, isOwner, codingEnabled),
               ).map((tab) => (
                 <PaletteItem
                   key={tab}

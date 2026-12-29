@@ -32,7 +32,6 @@ on:
       - 'studio/frontend/src/features/audio/workflows.ts'
       - 'studio/frontend/src/features/browser/prefs-store.ts'
       - 'studio/frontend/src/features/chat/api/chat-api.ts'
-      - 'studio/frontend/src/features/chat/api/padded-response.ts'
       - 'studio/frontend/src/features/chat/mcp-server-url.ts'
       - 'studio/frontend/src/features/chat/model-catalog-snapshot.ts'
       - 'studio/frontend/src/features/chat/presets/preset-load-config.ts'
@@ -71,6 +70,7 @@ on:
       - 'studio/frontend/src/features/video/video-page.tsx'
       - 'studio/frontend/src/hooks/use-hardware-info.ts'
       - 'studio/frontend/src/hooks/use-tauri-update.ts'
+      - 'studio/frontend/src/lib/padded-response.ts'
       - 'studio/frontend/src/lib/translation-models.ts'
       - 'studio/frontend/tests/fixtures/audio-edit-requests.json'
       - 'studio/frontend/tests/fixtures/character-prompts.json'
@@ -121,6 +121,7 @@ on:
     paths:
       # Main runs all backend workflows; test_push_filters_match_pull_request_filters.py checks filters match.
       - 'studio/**'
+      - 'mimir/**/*.py'
       - 'unsloth/**'
       - 'unsloth_cli/**'
       - 'tests/**'

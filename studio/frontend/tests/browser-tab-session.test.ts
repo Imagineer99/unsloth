@@ -175,6 +175,42 @@ test("the tabs are saved under the account that opened them, so another account 
   }
 });
 
+test("upgrading a v1 Chat panel keeps the selection and history separate from Code", async () => {
+  const web = { kind: "web", url: "https://docs.example/" };
+  const files = { kind: "surface", surface: "files" };
+  const plan = { kind: "surface", surface: "workspace", key: "plan" };
+  session.set(TAB_SESSION_KEY, JSON.stringify({
+    version: 1,
+    shown: A,
+    tabs: [
+      { id: "docs", chat: A, history: [web], index: 0, customTitle: "Reference", zoom: 1.5 },
+      { id: "files", chat: A, history: [files], index: 0, openKey: "surface:files" },
+    ],
+    chats: { [A]: { open: true, activeTabId: "files", floating: true } },
+  }));
+  const first = (await reloaded()).useBrowserStore;
+  first.getState().showChat(A);
+  first.getState().showChat("coding:a");
+  first.getState().openSurface(
+    { surface: "workspace", key: "plan" },
+    first.getState().activeTabId ?? undefined,
+  );
+  assert.deepEqual(chatTabs(first.getState()).map(currentEntry), [plan]);
+  const next = (await reloaded()).useBrowserStore;
+  next.getState().showChat(A);
+  const chat = next.getState();
+  assert.deepEqual(chatTabs(chat).map(currentEntry), [web, files]);
+  assert.deepEqual([chat.open, chat.floating, chat.activeTabId], [true, true, "files"]);
+  const [docs] = chatTabs(chat);
+  assert.deepEqual([docs.customTitle, docs.zoom], ["Reference", 1.5]);
+  next.getState().openSurface({ surface: "files" });
+  assert.equal(chatTabs(next.getState()).length, 2);
+  next.getState().showChat("coding:a");
+  next.getState().openSurface({ surface: "workspace", key: "plan" });
+  assert.deepEqual(chatTabs(next.getState()).map(currentEntry), [plan]);
+  await settled();
+});
+
 test("an unsaved chat's tabs follow it to the key a reload gives it, by either way the chat page names it", async () => {
   session.clear();
   const draft = async (key: string) => {

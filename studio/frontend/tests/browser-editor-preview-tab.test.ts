@@ -25,7 +25,7 @@ test("a running editor preview survives the browser's tab eviction", () => {
 
 test("the editor preview chord and the new tab's Open tile open the editor tab", () => {
   const menu = readSrc("features/browser/browser-toggle.tsx");
-  assert.match(menu, /useShortcut\(\s*"toggleEditorPreview",[\s\S]*?toggleEditorPreviewTab\(\);[\s\S]*?\{ enabled: active \},/);
+  assert.match(menu, /useShortcut\(\s*"toggleEditorPreview",[\s\S]*?toggleEditorPreviewTab\(\);[\s\S]*?\{ enabled: active && !workspace \},/);
   assert.doesNotMatch(menu, /ThreeDViewIcon|newTabFullView/);
   assert.doesNotMatch(menu, /setFloating|newTabFloating/);
   assert.match(readSrc("features/browser/surface-tab.tsx"), /id: "editorPreview",[\s\S]*?run: \(\) => useBrowserStore\.getState\(\)\.openInternal\("editor"\),/);
@@ -41,6 +41,6 @@ test("the chat header has no editor preview button, at any width", () => {
 test("the browser's own menu lists the editor tab beside its other pages", () => {
   assert.match(
     readSrc("features/browser/browser-panel.tsx"),
-    /store\.openInternal\("history"\)\}>\s*\{t\("browser\.pages\.history"\)\}\s*<\/DropdownMenuItem>\s*<DropdownMenuItem onSelect=\{\(\) => store\.openInternal\("editor"\)\}>/,
+    /store\.openInternal\("history"\)\}>\s*\{t\("browser\.pages\.history"\)\}\s*<\/DropdownMenuItem>\s*\{!workspace && \(\s*<DropdownMenuItem onSelect=\{\(\) => store\.openInternal\("editor"\)\}>/,
   );
 });

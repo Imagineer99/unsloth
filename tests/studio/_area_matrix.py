@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 import _appearance_coverage as cov
+from _playwright_robust import OWNER_ACCOUNT
 from urllib.parse import urlparse
 
 REPO = Path(__file__).resolve().parents[2]
@@ -771,6 +772,7 @@ class Api:
         self.rec, self.msgs = thread(turns)
         tid = self.rec["id"]
         self.bodies = {
+            "/api/auth/account": OWNER_ACCOUNT,
             "/api/auth/status": {
                 "initialized": True,
                 "requires_password_change": False,

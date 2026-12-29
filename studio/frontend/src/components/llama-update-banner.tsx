@@ -121,6 +121,7 @@ function useSmoothedProgress(
 interface LlamaUpdateBannerProps {
   enabled?: boolean;
   positioned?: boolean;
+  deferFirstInstall?: boolean;
 }
 
 function sizeLabelOf(sizeBytes: number | null | undefined): string | null {
@@ -192,6 +193,7 @@ function VersionLine({
 export function LlamaUpdateBanner({
   enabled = true,
   positioned = true,
+  deferFirstInstall = false,
 }: LlamaUpdateBannerProps): ReactElement | null {
   const t = useT();
   const locale = useLocale();
@@ -328,7 +330,15 @@ export function LlamaUpdateBanner({
     setHeldPref((prev) => heldUpdateBannerPref(prev, inFlight, livePref));
   }, [inFlight, livePref]);
   const showBannerPref = heldPref ?? livePref;
+  const firstInstall =
+    !bundled &&
+    primary?.component === "audio.cpp" &&
+    primary.installedTag === null;
+  // Keep optional audio setup out of Code approvals. Leave updates, retries
+  // and active installs visible, and don't mark a deferred offer as seen.
+  const deferOffer = deferFirstInstall && firstInstall && !inFlight && !primary.withdrawn;
   const show =
+    !deferOffer &&
     showBannerPref &&
     visible &&
     status != null &&
@@ -434,10 +444,6 @@ export function LlamaUpdateBanner({
   const phaseIndex = rows.findIndex(
     (row) => updateComponentKey(row.component) === runningPhase,
   );
-  const firstInstall =
-    !bundled &&
-    primary?.component === "audio.cpp" &&
-    primary.installedTag === null;
   let title: string;
   if (applying && !bundled) {
     title = firstInstall
