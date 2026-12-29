@@ -126,7 +126,11 @@ pub(crate) fn list(runtime: &RuntimeHost, json: bool) -> Result<()> {
     if json {
         println!(
             "{}",
-            serde_json::json!({"packages": packages, "diagnostics": diagnostics.collect::<Vec<_>>()})
+            serde_json::json!({
+                "runtime_version": env!("CARGO_PKG_VERSION"),
+                "packages": packages,
+                "diagnostics": diagnostics.collect::<Vec<_>>(),
+            })
         );
     } else {
         for message in diagnostics {
