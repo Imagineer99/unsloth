@@ -5,7 +5,7 @@
 use mimir_agent::RunInput;
 use std::num::NonZeroU32;
 
-const INIT_PROMPT: &str = r#"## [INIT] Project Guidelines
+const INIT_PROMPT: &str = r"## [INIT] Project Guidelines
 
 ## Objective
 - Create a project-root `AGENTS.md` file that gives future coding agents concise, durable context for working in this repository.
@@ -39,7 +39,7 @@ Adapt or omit sections based on what the repository contains:
 
 ## Completion
 - After writing `AGENTS.md`, summarize what was created and mention important unknowns that were intentionally left out.
-"#;
+";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GoalGuidance {

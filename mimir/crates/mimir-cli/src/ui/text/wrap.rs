@@ -4,7 +4,7 @@
 
 //! Width-aware Ratatui line wrapping.
 //!
-//! Adapted from the OpenAI TUI wrapping helpers, licensed Apache-2.0.
+//! Adapted from the `OpenAI` TUI wrapping helpers, licensed Apache-2.0.
 
 use std::{borrow::Cow, ops::Range};
 
