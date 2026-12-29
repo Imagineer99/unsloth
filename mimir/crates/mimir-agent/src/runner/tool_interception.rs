@@ -244,6 +244,36 @@ async fn request_tool_approval(
         reason,
         input_json: (input_json.len() <= 64 * 1024).then_some(input_json),
     };
+    if matches!(
+        effective.tool_name(),
+        mimir_tools::tool_names::EDIT_FILE | mimir_tools::tool_names::WRITE_FILE
+    ) && let Some(path) = effective
+        .input
+        .get("path")
+        .and_then(serde_json::Value::as_str)
+    {
+        let snapshot = mimir_tools::file_access::capture_approval_file(&request.tool_ctx, path);
+        let failure = match run_bounded(
+            snapshot,
+            request.tool_ctx.invocation_deadline,
+            &request.tool_ctx.cancel_token,
+        )
+        .await
+        {
+            Bounded::Completed(Ok(())) => None,
+            Bounded::Completed(Err(error)) => {
+                Some(format!("Could not prepare file approval: {error}"))
+            }
+            Bounded::Cancelled => Some("Tool approval was cancelled".into()),
+            Bounded::Deadline => Some("Tool approval stopped at the run deadline".into()),
+        };
+        if let Some(reason) = failure {
+            return Err(effective_pre_failure(
+                effective,
+                ToolResult::error(reason).with_retry_policy(ToolRetryPolicy::Refused),
+            ));
+        }
+    }
     let response = request
         .tool_ctx
         .tool_runtime

@@ -148,6 +148,9 @@ impl Tool for EditFileTool {
                 return ToolResult::error(message).with_retry_policy(ToolRetryPolicy::Retryable);
             }
         };
+        if let Some(refusal) = file_access::stale_approval(ctx, &path, Some(&original)) {
+            return refusal;
+        }
         let observed = ctx
             .tool_runtime
             .observed_file_content(&path, &file_context::sha256_hex(original.as_bytes()));

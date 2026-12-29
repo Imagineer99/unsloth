@@ -5,6 +5,7 @@
 //! One `FileAccess` per agent tree, so no read sees a half-done write; `CallOrder` makes a batch follow call order.
 
 use parking_lot::Mutex;
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 #[derive(Clone, Default)]
@@ -98,6 +99,81 @@ impl CallOrderWait {
             changed.await;
         }
     }
+}
+
+// A user may update the file while an approval is on screen. Remember what
+// existed before asking, without holding the agent tree's lock during review.
+struct ApprovalFile {
+    invocation: Option<String>,
+    existing: Option<(std::path::PathBuf, sha2::digest::Output<Sha256>)>,
+}
+
+// Do not allocate a whole file on a model's request before the user answers.
+async fn approval_digest(path: &std::path::Path) -> std::io::Result<sha2::digest::Output<Sha256>> {
+    use tokio::io::AsyncReadExt;
+
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut digest = Sha256::new();
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        let n = file.read(&mut buffer).await?;
+        if n == 0 {
+            return Ok(digest.finalize());
+        }
+        digest.update(&buffer[..n]);
+    }
+}
+
+/// Attach a precondition to this invocation only. Automatically granted edits
+/// never enter the approval path.
+pub async fn capture_approval_file(
+    ctx: &crate::ToolContext,
+    requested: &str,
+) -> Result<(), String> {
+    let _read = read_files(ctx).await;
+    let path = crate::path_guidance::contained_path(requested, "path", ctx)?;
+    let existing = match tokio::fs::metadata(&path).await {
+        Ok(metadata) if metadata.is_file() => {
+            let target = tokio::fs::canonicalize(&path)
+                .await
+                .map_err(|e| e.to_string())?;
+            let digest = approval_digest(&target).await.map_err(|e| e.to_string())?;
+            Some((target, digest))
+        }
+        Ok(_) => return Err("The edit target is not a regular file.".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.to_string()),
+    };
+    ctx.extensions.insert(ApprovalFile {
+        invocation: ctx.invocation_id.clone(),
+        existing,
+    });
+    Ok(())
+}
+
+/// Check the native tool's actual read under its write lock. Input validation
+/// and edit matching still apply independently.
+pub(crate) fn stale_approval(
+    ctx: &crate::ToolContext,
+    path: &std::path::Path,
+    before: Option<&str>,
+) -> Option<crate::ToolResult> {
+    let approval = ctx.extensions.get::<ApprovalFile>()?;
+    if approval.invocation != ctx.invocation_id {
+        return None;
+    }
+    let unchanged = match (&approval.existing, before) {
+        (None, None) => true,
+        (Some((target, digest)), Some(text)) => {
+            path.canonicalize().as_ref().ok() == Some(target)
+                && Sha256::digest(text.as_bytes()) == *digest
+        }
+        _ => false,
+    };
+    (!unchanged).then(|| {
+        let reason = "The file changed while awaiting approval. Nothing was written. Read it again and propose a new edit.";
+        crate::ToolResult::refused(reason, mimir_types::ToolOutcome::Refused { reason: reason.into() })
+    })
 }
 
 /// No write in the agent tree lands between its read and its render.

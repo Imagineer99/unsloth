@@ -323,6 +323,8 @@ impl ToolInvocationBroker {
         let cancel = context.cancel_token.clone();
         let _cancel_on_drop = cancel.clone().drop_guard();
         context.tool_call_id = Some(tool_id.clone());
+        // Shell launchers must see the same captured mode as the invocation policy.
+        context.session_mode = metadata.mode;
         let invocation_id = uuid::Uuid::new_v4().to_string();
         context.invocation_id = Some(invocation_id.clone());
 

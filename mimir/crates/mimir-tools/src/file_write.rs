@@ -101,6 +101,9 @@ impl Tool for WriteFileTool {
                 return ToolResult::error(format!("Failed to inspect {}: {error}", path.display()));
             }
         };
+        if let Some(refusal) = file_access::stale_approval(ctx, &path, before.as_deref()) {
+            return refusal;
+        }
         let content = match &before {
             Some(before) => keep_file_conventions(before, input.content),
             None => input.content,

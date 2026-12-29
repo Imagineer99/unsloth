@@ -2709,6 +2709,86 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn file_approval_keeps_edits_made_while_the_question_was_pending() {
+        use mimir_tools::tool_names::{EDIT_FILE, WRITE_FILE};
+
+        let temp = tempfile::tempdir().unwrap();
+        let agent = Agent::builder()
+            .provider(mimir_test_support::NoopProvider::new())
+            .tool(mimir_tools::file_edit::EditFileTool)
+            .tool(mimir_tools::file_write::WriteFileTool)
+            .working_dir(temp.path())
+            .build()
+            .unwrap();
+        let state = tool_state(&agent);
+        state
+            .tool_ctx
+            .extensions
+            .insert(mimir_tools::ask_user::ChangeApproval { can_ask: true });
+        for (name, tool, existed, change) in [
+            ("new", WRITE_FILE, false, true),
+            ("existing", WRITE_FILE, true, true),
+            ("replace", EDIT_FILE, true, true),
+            ("unchanged", EDIT_FILE, true, false),
+        ] {
+            let path = temp.path().join(name);
+            if existed {
+                std::fs::write(&path, "original\n").unwrap();
+            }
+            let input = if tool == WRITE_FILE {
+                json!({"path":name,"content":"replacement\n"})
+            } else {
+                json!({"path":name,"old_string":"original","new_string":"replacement"})
+            };
+            let blocks = [(name.into(), tool.into(), input)];
+            let run = run_tools_parallel(
+                &agent,
+                &state.tool_ctx,
+                &blocks,
+                tool_batch_metadata(&state, ToolInvocationOrigin::Model),
+            );
+            let answer = async {
+                let requests = state.tool_ctx.tool_runtime.user_requests();
+                let pending = loop {
+                    if let Some(request) = requests.pending().pop() {
+                        break request;
+                    }
+                    tokio::task::yield_now().await;
+                };
+                if change {
+                    // The original still matches, so ordinary edit matching alone would succeed.
+                    std::fs::write(&path, "original\nnew work\n").unwrap();
+                }
+                assert!(requests.answer(
+                    &pending.id,
+                    None,
+                    mimir_tools::ask_user::AskUserResponse {
+                        answers: vec![approval_answer(Some("Approve"), None)],
+                    }
+                ));
+            };
+            let (results, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(run, answer)
+            })
+            .await
+            .unwrap();
+            let result = &results[0].result;
+            let file = std::fs::read_to_string(path).unwrap();
+            if change {
+                assert!(
+                    result.is_error && result.content.contains("changed while awaiting approval"),
+                    "{}",
+                    result.content
+                );
+                assert_eq!(file, "original\nnew work\n");
+            } else {
+                assert!(!result.is_error, "{}", result.content);
+                assert_eq!(file, "replacement\n");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn change_approval_refuses_writes_and_commands_when_nobody_can_answer() {
         let temp = tempfile::tempdir().expect("tempdir should be created");
         std::fs::write(temp.path().join("kept.txt"), "kept\n").expect("fixture should be written");
@@ -3819,6 +3899,43 @@ mod tests {
             "unexpected result: {}",
             result.result
         );
+    }
+
+    #[tokio::test]
+    async fn plan_mode_broker_pins_the_mode_passed_to_nested_tools() {
+        let agent = Agent::builder()
+            .provider(mimir_test_support::NoopProvider::new())
+            .tool(TestReadTool)
+            .build()
+            .unwrap();
+        let interception = crate::AgentInterception::default();
+        let _registration = interception.intercept_tool_pre_execution(
+            crate::InterceptionOwner::native("nested-mode"),
+            crate::InterceptionPlacement::Normal,
+            |input| async move {
+                assert_eq!(
+                    input.execution_context().session_mode,
+                    crate::SessionMode::Plan
+                );
+                Ok(crate::ToolPreExecutionOutcome::Continue(input))
+            },
+        );
+        let broker = crate::ToolInvocationBroker::for_session(
+            agent.tools.clone(),
+            interception,
+            agent.runtime.tools.clone(),
+            crate::SessionMode::Plan,
+        );
+        let context = tool_state(&agent).tool_ctx;
+        assert_eq!(context.session_mode, crate::SessionMode::Build);
+        let result = broker
+            .invoke(
+                broker.snapshot().get("TestRead").unwrap().clone(),
+                json!({"value": "still readable"}),
+                context,
+            )
+            .await;
+        assert_eq!(result.content, "still readable");
     }
 
     #[tokio::test]
