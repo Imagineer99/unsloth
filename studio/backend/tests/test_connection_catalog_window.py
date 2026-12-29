@@ -64,6 +64,7 @@ def _window(
     model,
     *,
     may_use_saved = True,
+    context_windows = None,
 ):
     handler = type("Listing", (_Listing,), {"body": body, "seen_keys": []})
     with _Server(handler = handler) as upstream:
@@ -73,6 +74,7 @@ def _window(
             "base_url": upstream.base_url,
             "is_enabled": True,
             "models": [model],
+            "context_windows": context_windows or {},
         }
         monkeypatch.setattr(providers_route.providers_db, "get_provider", lambda _id: row)
         monkeypatch.setattr(
@@ -104,6 +106,21 @@ def test_a_hosted_connection_reports_its_catalogued_window(
 ):
     answer, _ = _window(monkeypatch, provider_type, body, model)
     assert answer == {"context_length": window}
+
+
+@pytest.mark.parametrize("declared,expected", [(8192, 8192), (65536, 32768), (None, 32768)])
+def test_custom_window_uses_the_smaller_of_the_declaration_and_server(
+    monkeypatch, declared, expected
+):
+    body = {"data": [{"id": "alias", "max_model_len": 32768}]}
+    answer, _ = _window(
+        monkeypatch,
+        "custom",
+        body,
+        "alias",
+        context_windows = {"alias": declared} if declared else {},
+    )
+    assert answer == {"context_length": expected}
 
 
 def test_a_caller_without_saved_key_access_gets_no_window_and_sends_no_key(monkeypatch):

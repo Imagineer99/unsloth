@@ -113,6 +113,7 @@ def _proxy(
     messages: list[dict],
     handler = _Handler,
     reaches_provider = True,
+    saved_provider = None,
     **fields,
 ):
     async def receive() -> dict:
@@ -120,6 +121,8 @@ def _proxy(
 
     chunks: list[dict] = []
     with _Server(handler = handler) as server:
+        if saved_provider is not None:
+            saved_provider["base_url"] = server.base_url
         payload = ChatCompletionRequest(
             provider_type = provider_type,
             provider_base_url = server.base_url,
@@ -450,6 +453,30 @@ def test_a_llama_server_connection_compacts_to_the_window_the_server_reports():
     assert _fits(sent, 8_192)
     [truncation] = _truncations(chunks)
     assert truncation["fits"] is True
+
+
+def test_a_saved_custom_window_bounds_the_actual_prompt_when_the_server_reports_none(monkeypatch):
+    saved = {
+        "id": "gateway",
+        "provider_type": "custom",
+        "display_name": "Test",
+        "is_enabled": True,
+        "context_windows": {"a-model": 4096},
+    }
+    monkeypatch.setattr(ri.providers_db, "get_provider", lambda _: saved)
+    monkeypatch.setattr(ri, "resolve_provider_api_key_or_400", lambda *a, **k: "")
+    chunks, sent = _proxy(
+        "custom",
+        _long_chat(),
+        handler = _served(),
+        provider_id = "gateway",
+        saved_provider = saved,
+        context_overflow = "truncate_oldest",
+        compaction_mode = "rolling",
+    )
+    assert sent is not None and _fits(sent, 4096)
+    assert sent["messages"][-1]["content"] == "latest question"
+    assert _truncations(chunks)[0]["dropped_messages"] > 0
 
 
 def test_a_custom_connection_to_vllm_compacts_to_max_model_len():

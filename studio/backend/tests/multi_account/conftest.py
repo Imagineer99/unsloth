@@ -2,6 +2,7 @@
 # Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
 import secrets
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -44,3 +45,29 @@ def accounts(isolated_auth):
 def account_client(isolated_auth):
     with TestClient(make_app()) as client:
         yield client
+
+
+@pytest.fixture
+def single_owner_accounts(isolated_auth):
+    isolated_auth.create_initial_user("unsloth", "owner-password", secrets.token_urlsafe(32))
+    return {"unsloth": isolated_auth.get_account("unsloth")}
+
+
+@pytest.fixture
+def no_coding_runtime(monkeypatch):
+    from routes import coding
+
+    lookup = Mock(side_effect = AssertionError("Rejected request reached the Code runtime"))
+    monkeypatch.setattr(coding, "runtime_for", lookup)
+    yield
+    lookup.assert_not_called()
+
+
+@pytest.fixture
+def coding_native_boundary(monkeypatch):
+    from routes import coding
+    from .factories_coding import NativeCodingBoundary
+
+    boundary = NativeCodingBoundary()
+    monkeypatch.setattr(coding, "runtime_for", lambda app: boundary)
+    return boundary

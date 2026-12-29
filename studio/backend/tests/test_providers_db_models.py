@@ -31,16 +31,40 @@ def test_create_and_list_provider_models(isolated_providers_db: Path):
         base_url = "http://127.0.0.1:11434",
         models = ["llama3.2", "qwen2.5"],
         available_models = ["llama3.2", "qwen2.5", "mistral"],
+        context_windows = {"llama3.2": 8192},
+        hold_mcp_tools = True,
     )
 
     row = providers_db.get_provider("ollama1")
     assert row is not None
+    assert row["context_windows"] == {"llama3.2": 8192}
+    assert row["hold_mcp_tools"] is True
+    assert row["remote_tools_only"] is False
     assert row["models"] == ["llama3.2", "qwen2.5"]
     assert row["available_models"] == ["llama3.2", "qwen2.5", "mistral"]
 
     listed = providers_db.list_providers()
     assert len(listed) == 1
     assert listed[0]["models"] == ["llama3.2", "qwen2.5"]
+
+
+@pytest.mark.parametrize("old_value", [None, "{", "[]", '{"a": -1}', '{"a": true}'])
+def test_missing_or_invalid_context_does_not_hide_existing_connections(
+    isolated_providers_db: Path, old_value
+):
+    providers_db.create_provider(
+        id = "existing",
+        provider_type = "custom",
+        display_name = "Existing server",
+        base_url = "http://localhost:9000/v1",
+        models = ["a"],
+    )
+    with sqlite3.connect(isolated_providers_db) as conn:
+        conn.execute("UPDATE llm_providers SET context_windows_json = ?", (old_value,))
+    [saved] = providers_db.list_providers()
+    assert saved["models"] == ["a"] and saved["context_windows"] == {}
+    assert providers_db.update_provider(id = "existing", context_windows = {"a": 8192})
+    assert providers_db.get_provider("existing")["context_windows"] == {"a": 8192}
 
 
 def test_update_provider_models(isolated_providers_db: Path):
@@ -184,6 +208,8 @@ def test_rows_from_before_typed_model_ids_read_as_none_typed(isolated_providers_
 
     row = providers_db.get_provider("old")
     assert row["models"] == ["a"]
+    assert row["context_windows"] == {}
+    assert row["hold_mcp_tools"] is False
     assert row["manual_models"] == []
     assert providers_db.update_provider(id = "old", manual_models = ["a"])
     assert providers_db.get_provider("old")["manual_models"] == ["a"]
@@ -209,6 +235,7 @@ def test_each_field_updates_only_its_own_column(isolated_providers_db: Path):
         ("is_enabled", "is_enabled", False, 0),
         ("models", "models_json", ["a"], '["a"]'),
         ("available_models", "available_models_json", ["a", "b"], '["a", "b"]'),
+        ("context_windows", "context_windows_json", {"a": 8192}, '{"a": 8192}'),
         ("manual_models", "manual_models_json", ["c"], '["c"]'),
         ("shared", "shared", True, 1),
         ("request_usage", "request_usage", False, 0),

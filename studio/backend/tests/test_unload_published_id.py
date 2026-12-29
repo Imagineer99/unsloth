@@ -102,6 +102,27 @@ def test_a_name_for_another_model_leaves_it_loaded_and_logs_nothing(monkeypatch,
     assert lifecycle == []
 
 
+@pytest.mark.parametrize(
+    ("target", "unloaded"),
+    [
+        ("snapshots/pinned:Q4_K_M", True),
+        ("snapshots/pinned:q4_k_m", True),
+        ("snapshots/pinned:Q8_0", False),
+        ("snapshots/other:Q4_K_M", False),
+        ("snapshots/Pinned:Q4_K_M", False),
+    ],
+)
+def test_code_gguf_eject_matches_the_exact_snapshot_and_quant(
+    monkeypatch, lifecycle, target, unloaded
+):
+    root = "/cache/hub/models--org--X-GGUF/"
+    llama = FakeLlama(root + "snapshots/pinned", "Q4_K_M", advertised = "org/X-GGUF")
+    _serve(monkeypatch, llama)
+    assert _unload(root + target).status == "unloaded"
+    assert llama.is_loaded is not unloaded
+    assert bool(lifecycle) is unloaded
+
+
 def test_unload_with_nothing_loaded_logs_nothing(monkeypatch, lifecycle):
     _serve(monkeypatch, FakeLlama())
     assert _unload("org/X-GGUF").status == "unloaded"

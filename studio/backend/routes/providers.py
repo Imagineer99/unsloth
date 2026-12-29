@@ -280,6 +280,7 @@ def _provider_response(row: dict, *, hide_headers: bool = False) -> ProviderResp
         available_models = row.get("available_models") or [],
         manual_models = row.get("manual_models") or [],
         max_output_tokens = row.get("max_output_tokens"),
+        context_windows = row.get("context_windows") or {},
         auto_compact_tokens = row.get("auto_compact_tokens"),
         first_token_timeout_minutes = row.get("first_token_timeout_minutes"),
         auto_compact_percent = row.get("auto_compact_percent"),
@@ -385,6 +386,13 @@ def _validate_provider_auth_contract(
             allowed |= set(persisted_models)
     if not models or not set(models).issubset(allowed):
         raise HTTPException(status_code = 400, detail = "Choose only curated Codex models.")
+
+
+def _validate_context_windows(windows: dict[str, int], kind: str, models: list[str]) -> None:
+    if windows and kind != "custom":
+        raise HTTPException(400, "Only Custom connections accept model context windows.")
+    if windows.keys() - set(models):
+        raise HTTPException(400, "Choose an enabled model for each context window.")
 
 
 def _validate_max_output_tokens_contract(
@@ -550,6 +558,7 @@ async def create_provider_config(
     except ValueError as exc:
         raise HTTPException(status_code = 400, detail = str(exc)) from None
 
+    _validate_context_windows(payload.context_windows, payload.provider_type, payload.models)
     _validate_max_output_tokens_contract(
         payload.provider_type,
         "max_output_tokens" in payload.model_fields_set,
@@ -588,6 +597,7 @@ async def create_provider_config(
             available_models = payload.available_models,
             manual_models = _typed_model_ids(payload.manual_models, payload.models),
             max_output_tokens = payload.max_output_tokens,
+            context_windows = payload.context_windows,
             api_type = payload.api_type,
             reasoning_config = payload.reasoning_config,
             extra_headers = payload.extra_headers,
@@ -711,6 +721,7 @@ async def update_provider_config(
         "is_enabled",
         "models",
         "available_models",
+        "context_windows",
         "manual_models",
         "max_output_tokens",
         "auto_compact_tokens",
@@ -783,6 +794,17 @@ async def update_provider_config(
             remote_tools_only = payload.remote_tools_only,
             hold_mcp_tools = payload.hold_mcp_tools,
         )
+        if "context_windows" in payload.model_fields_set:
+            windows = payload.context_windows or {}
+            selected = payload.models if payload.models is not None else persisted_models
+            _validate_context_windows(windows, existing["provider_type"], selected)
+            metadata_updates["context_windows"] = windows
+        elif payload.models is not None and existing.get("context_windows"):
+            metadata_updates["context_windows"] = {
+                model: value
+                for model, value in existing["context_windows"].items()
+                if model in payload.models
+            }
         if max_output_tokens_requested:
             metadata_updates["max_output_tokens"] = payload.max_output_tokens
         if "auto_compact_tokens" in payload.model_fields_set:
@@ -815,6 +837,7 @@ async def update_provider_config(
         available_models = existing.get("available_models") or [],
         manual_models = existing.get("manual_models") or [],
         max_output_tokens = existing.get("max_output_tokens"),
+        context_windows = existing.get("context_windows") or {},
         auto_compact_tokens = existing.get("auto_compact_tokens"),
         first_token_timeout_minutes = existing.get("first_token_timeout_minutes"),
         auto_compact_percent = existing.get("auto_compact_percent"),
@@ -1541,13 +1564,17 @@ def cached_catalog_models() -> dict[str, list[str]]:
     return (_model_catalog_cache or {}).get("models") or {}
 
 
-def cached_catalog_model_context(namespace: str, model: str) -> int | None:
+def cached_catalog_model_entry(namespace: str, model: str) -> dict:
     global _model_catalog_cache
     if _model_catalog_cache is None:
         _model_catalog_cache = _read_model_catalog_file()
     bucket = ((_model_catalog_cache or {}).get("providers") or {}).get(namespace) or {}
     entry = bucket.get(model.strip().lower()) if isinstance(bucket, dict) else None
-    entry = entry if isinstance(entry, dict) else {}
+    return entry if isinstance(entry, dict) else {}
+
+
+def cached_catalog_model_context(namespace: str, model: str) -> int | None:
+    entry = cached_catalog_model_entry(namespace, model)
     limits = [
         v for v in (entry.get("input_tokens"), entry.get("context")) if isinstance(v, int) and v > 0
     ]
@@ -1864,7 +1891,9 @@ async def load_served_window(
     except ValueError as exc:
         raise HTTPException(status_code = 400, detail = str(exc)) from None
     if row["provider_type"] != "ollama":
-        return {"context_length": await client.served_context_window(model)}
+        served = await client.served_context_window(model)
+        declared = (row.get("context_windows") or {}).get(model)
+        return {"context_length": min(filter(None, (served, declared)), default = None)}
     try:
         return {"context_length": await client.load_ollama_window(model)}
     except (httpx.HTTPError, ValueError) as exc:

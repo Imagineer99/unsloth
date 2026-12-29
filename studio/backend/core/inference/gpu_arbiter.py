@@ -109,6 +109,12 @@ def refusal_for(
 
 
 def _evict_chat() -> None:
+    from core.inference.llama_keepwarm import coding_model_mutation
+    with coding_model_mutation(action = "Evicting chat models for a GPU handoff"):
+        _evict_chat_unprotected()
+
+
+def _evict_chat_unprotected() -> None:
     import time
 
     from core.inference import get_inference_backend
@@ -712,13 +718,21 @@ def acquire_for(
             busy = other_accounts_active(acting)
             if busy:
                 raise GpuBusyForAnotherAccountError(others[-1], busy)
-            sink = evicted if evicted is not None else eviction_sink.get()
-            for name in others:
-                logger.info("gpu_arbiter: evicting %s for %s", name, owner)
-                unloading = resident_slots(name) if sink is not None else []
-                _EVICTORS[name]()
-                note_evictions(unloading, sink)
-                _drop_resident(name)
+            from core.inference.llama_keepwarm import coding_model_mutation
+
+            guard = (
+                coding_model_mutation(action = "Transferring the GPU from chat")
+                if CHAT in others
+                else nullcontext()
+            )
+            with guard:
+                sink = evicted if evicted is not None else eviction_sink.get()
+                for name in others:
+                    logger.info("gpu_arbiter: evicting %s for %s", name, owner)
+                    unloading = resident_slots(name) if sink is not None else []
+                    _EVICTORS[name]()
+                    note_evictions(unloading, sink)
+                    _drop_resident(name)
         _release_idle_restyle_server()
         if owner != VIDEO and not (coreside and VIDEO in _residents):
             _release_idle_video_servers(f"GPU acquired for {owner}")

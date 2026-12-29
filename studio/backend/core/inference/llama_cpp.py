@@ -30,6 +30,7 @@ import platform
 import re
 import struct
 from core.inference.inference_gate import holds_inference
+from core.inference.llama_keepwarm import guards_coding_model
 from core.inference.answer_stops import AnswerStops, usage_at_answer_stop
 from core.inference.decode_rate import summed_decode_rate
 from core.inference.http_stream import SSE_LINE_END
@@ -25296,6 +25297,20 @@ class LlamaCppBackend:
         return self._offload_overridden
 
     @property
+    def requested_context_pin(self) -> Optional[int]:
+        """A positive replay of an automatically fitted context is still unpinned."""
+        intent = self._last_load_intent
+        if intent is None or intent.max_seq_length_auto_derived or intent.n_ctx <= 0:
+            return None
+        return intent.n_ctx
+
+    @property
+    def requested_n_parallel(self) -> Optional[int]:
+        """The explicit per-load pin, before resolving the server-wide default."""
+        intent = self._last_load_intent
+        return None if intent is None or intent.n_parallel_from_default else intent.n_parallel
+
+    @property
     def requested_parallel_slots(self) -> int:
         """Reload dedupe compares requested counts; the effective count would reload forever after a fitter reduction."""
         try:
@@ -47535,6 +47550,7 @@ class LlamaCppBackend:
                 self._binary_revision_pending = None
                 self._memory_pending_launch = None
 
+    @guards_coding_model("Reloading the model")
     @_invalidates_gpu_memory("llama.cpp load")
     @_with_gguf_load_marker
     @holds_inference
@@ -69828,6 +69844,7 @@ class LlamaCppBackend:
         """True from a cancel until the next load_model, so the tensor->layer fallback will not restart it."""
         return self._cancel_event.is_set()
 
+    @guards_coding_model("Unloading the model")
     @_invalidates_gpu_memory("llama.cpp unload")
     def unload_model(self) -> bool:
         self._cancel_event.set()
@@ -70314,6 +70331,7 @@ class LlamaCppBackend:
 
         return is_process_shutting_down()
 
+    @guards_coding_model("Stopping the model server")
     @_invalidates_gpu_memory("llama.cpp stop")
     def _kill_process(self, *, teardown: bool = False):
         """A spawn must refuse at once during teardown: shutdown is already waiting on its load thread."""
@@ -70924,6 +70942,7 @@ class LlamaCppBackend:
             logger.warning("Error during orphan server cleanup", exc_info = True)
         return killed
 
+    @guards_coding_model("Cleaning up the model server")
     def _cleanup(self):
         """At atexit log streams may be closed, so logging must not raise errors."""
         raise_exceptions = logging.raiseExceptions

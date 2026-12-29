@@ -518,16 +518,9 @@ def test_both_clients_reject_a_truncated_padded_body():
     assert "def require_completed_padded_body(" in cli
     assert "require_completed_padded_body(url, raise_for_deferred_error(url, body))" in cli
 
-    web = (
-        _repo_root
-        / "studio"
-        / "frontend"
-        / "src"
-        / "features"
-        / "chat"
-        / "api"
-        / "padded-response.ts"
-    ).read_text(encoding = "utf-8")
+    web = (_repo_root / "studio" / "frontend" / "src" / "lib" / "padded-response.ts").read_text(
+        encoding = "utf-8"
+    )
     assert "export function assertCompletedPaddedBody(" in web
     # Scoped to /load and /unload: parseJsonOrThrow serves ~30 endpoints.
     chat_api = (

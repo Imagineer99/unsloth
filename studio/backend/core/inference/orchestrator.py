@@ -23,6 +23,7 @@ from core.inference.usage_cap import TokenLimitReached, meters_worker_reply
 from core.inference import pc_restart_guard
 from core.inference.engine_specs import is_managed_engine
 from utils.gpu_memory_events import invalidates_gpu_memory as _invalidates_gpu_memory
+from core.inference.llama_keepwarm import guards_coding_model
 import multiprocessing as mp
 import queue
 import re
@@ -911,6 +912,7 @@ class InferenceOrchestrator:
                 "not starting a new one over it. Retry shortly."
             )
 
+    @guards_coding_model("Stopping the inference worker")
     def _shutdown_subprocess(self, timeout: float = 10.0) -> bool:
         with self._subprocess_shutdown_lock:
             managed = getattr(self, "_managed_engine", None)
@@ -922,6 +924,7 @@ class InferenceOrchestrator:
                 self.models.clear()
             return self._shutdown_subprocess_locked(timeout)
 
+    @guards_coding_model("Stopping the inference worker")
     def _shutdown_subprocess_locked(self, timeout: float) -> bool:
         """True only once the worker is confirmed dead; a survivor's handle is kept for the liveness guard."""
         self._stop_dispatcher()  # before killing subprocess
@@ -2303,6 +2306,7 @@ class InferenceOrchestrator:
     # Cleared at each publish; only an explicit UI load sets it, pinning the model against idle unload.
     _loaded_by_user_action: bool = False
 
+    @guards_coding_model("Reloading the model")
     @_invalidates_gpu_memory("inference load")
     @holds_inference
     def load_model(
@@ -3023,6 +3027,7 @@ class InferenceOrchestrator:
         finally:
             self.loading_models.discard(model)
 
+    @guards_coding_model("Cancelling the model load")
     def cancel_load(self, model_name: str) -> bool:
         """Safe off the lifecycle gate: a gated cancel could never preempt a long load."""
         target = model_name
@@ -3080,6 +3085,7 @@ class InferenceOrchestrator:
         from core.inference import stt_registry
         return stt_registry.resident()
 
+    @guards_coding_model("Unloading the model")
     @_invalidates_gpu_memory("inference unload")
     def unload_model(self, model_name: str) -> bool:
         # Load path canonicalizes casing, so match the /unload name case-insensitively.

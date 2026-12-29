@@ -413,13 +413,20 @@ def identity(nonce: str, request: Request) -> dict:
 
 @router.get("/account")
 async def authenticated_account(current_subject: str = Depends(get_current_subject)) -> dict:
+    import shutil
     from utils.account_context import current_account
+
     account = current_account()
     return {
         "account_id": account.account_id,
         "username": account.username,
         "role": account.role,
         "via_api_key": account.via_api_key,
+        "coding_enabled": account.is_signed_in_owner
+        and bool(
+            os.environ.get("UNSLOTH_MIMIR_EXECUTABLE")
+            or await asyncio.to_thread(shutil.which, "mimir")
+        ),
     }
 
 
@@ -538,6 +545,32 @@ async def login(payload: AuthLoginRequest, request: Request) -> Token:
     )
 
 
+async def _end_owner_code_session(
+    request: Request,
+    subject: str,
+    *,
+    device: Optional[str] = None,
+) -> None:
+    if (
+        subject != storage.DEFAULT_ADMIN_USERNAME
+        or getattr(request.app.state, "coding_runtime", None) is None
+    ):
+        return
+    if device is not None:
+        if device != await current_session_id(request):
+            return
+        try:
+            if await asyncio.to_thread(storage.list_sessions, subject):
+                return
+        except sqlite3.Error:
+            # Revocation succeeded. As in logout, retire the runtime if no
+            # remaining device can be confirmed.
+            logger.warning("Could not verify remaining Code devices after sign-out")
+    from core.coding_runtime import end_owner_login
+
+    end_owner_login(request.app)
+
+
 @router.post("/logout", status_code = status.HTTP_204_NO_CONTENT)
 async def logout(
     request: Request,
@@ -564,6 +597,7 @@ async def logout(
 
     if not others:
         resumable_streams.cancel_owner((current_account_id(), current_subject))
+        await _end_owner_code_session(request, current_subject)
     if current_subject == storage.DEFAULT_ADMIN_USERNAME:
         try:
             request.app.state.bootstrap_password = None
@@ -603,8 +637,9 @@ def list_signed_in_devices(
 
 
 @router.delete("/sessions/{target}", status_code = status.HTTP_204_NO_CONTENT)
-def sign_out_device(
+async def sign_out_device(
     target: str,
+    request: Request,
     current_subject: str = Depends(get_current_subject),
     _ui: None = Depends(_require_ui_session),
 ) -> Response:
@@ -613,10 +648,13 @@ def sign_out_device(
             status_code = status.HTTP_409_CONFLICT,
             detail = "The desktop app on this computer signs itself in, so it stays signed in.",
         )
-    if not storage.revoke_sessions(current_subject, [target], account_id = _key_account_scope()):
+    if not await asyncio.to_thread(
+        storage.revoke_sessions, current_subject, [target], account_id = _key_account_scope()
+    ):
         raise HTTPException(
             status_code = status.HTTP_404_NOT_FOUND, detail = "That device is already signed out."
         )
+    await _end_owner_code_session(request, current_subject, device = target)
     return Response(status_code = status.HTTP_204_NO_CONTENT)
 
 
@@ -802,6 +840,7 @@ async def set_desktop_initial_password(
         request.app.state.bootstrap_password = None
     except AttributeError:
         pass
+    await _end_owner_code_session(request, current_subject)
     return await _issue_tokens_off_loop(current_subject, secret = new_secret, desktop = True)
 
 
@@ -871,6 +910,7 @@ async def change_password(
             request.app.state.bootstrap_password = None
         except AttributeError:
             pass
+    await _end_owner_code_session(request, current_subject)
     return await _issue_tokens_off_loop(
         current_subject,
         secret = new_secret,

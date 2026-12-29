@@ -2342,6 +2342,40 @@ class ExternalProviderClient:
                 return True
         return info.get("openai_compatible", True)
 
+    def _requests_stream_usage(self, model: str) -> bool:
+        # A custom server that reports a window is a llama-server or vLLM, which take the option.
+        return (
+            self.provider_type in _USAGE_STREAM_OPTION_PROVIDERS
+            or self.request_usage
+            or (
+                self.provider_type == "custom"
+                and bool(
+                    self._engine is not None or self._served_as or self._known_served_window(model)
+                )
+            )
+        )
+
+    def open_chat_completions(
+        self,
+        body: dict[str, Any],
+        *,
+        thread_id: Optional[str] = None,
+        read_timeout: Optional[float] = None,
+    ):
+        """Open the provider's OpenAI-compatible response, with Studio's routing and headers."""
+        # Mimir requests usage on every stream. Strict endpoints reject even an empty option.
+        if "stream_options" in body and not (
+            body.get("stream") and self._requests_stream_usage(body["model"])
+        ):
+            body = {key: value for key, value in body.items() if key != "stream_options"}
+        return _stream_post_with_compat_fallbacks(
+            _loopback_http_client if getattr(self, "_managed_loopback", False) else _client(),
+            _append_provider_path(self.base_url, "/chat/completions"),
+            body,
+            headers = self._chat_headers(thread_id),
+            timeout = self._stream_bounds(read_timeout).timeout,
+        )
+
     def _peer_reports_generation(self) -> bool:
         from core.inference.remote_unsloth import REMOTE_UNSLOTH_PROVIDER_TYPE
         return self.provider_type == REMOTE_UNSLOTH_PROVIDER_TYPE
@@ -2595,17 +2629,7 @@ class ExternalProviderClient:
         if top_p is not None:
             body["top_p"] = top_p
         # Only alongside stream=True: the field is rejected on a non-streaming request.
-        if stream and (
-            self.provider_type in _USAGE_STREAM_OPTION_PROVIDERS
-            # A custom server that reports a window is a llama-server or vLLM, which take the option.
-            or self.request_usage
-            or (
-                self.provider_type == "custom"
-                and (
-                    self._engine is not None or self._served_as or self._known_served_window(model)
-                )
-            )
-        ):
+        if stream and self._requests_stream_usage(model):
             body["stream_options"] = {"include_usage": True}
         if stream and prompt_progress and await self._streams_prompt_progress(model):
             body["return_progress"] = True

@@ -2997,6 +2997,12 @@ async def _list_resources(client, tools: McpToolList, url: str) -> None:
     tools.complete = True
 
 
+async def list_model_resources(client, url: str) -> Optional[list[dict]]:
+    tools = McpToolList()
+    await _list_resources(client, tools, url)
+    return tools.resources
+
+
 _EMPTY_INPUT_SCHEMA = {"type": "object", "properties": {}}
 
 

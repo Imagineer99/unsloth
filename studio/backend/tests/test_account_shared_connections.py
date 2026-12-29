@@ -148,6 +148,46 @@ def listed(account):
     return response.json()
 
 
+def test_context_windows_follow_model_visibility_and_only_the_owner_can_change_them(monkeypatch):
+    from core.coding_connections import provider_snapshot
+
+    allow_only(monkeypatch, "public")
+    windows = {"public": 8192, "private": 65536}
+    target = owner_connection(models = list(windows))
+    url = f"/providers/{target}"
+    with client_for(OWNER) as owner, client_for(ALICE) as alice:
+        assert (
+            owner.post(
+                "/providers/",
+                json = {
+                    "provider_type": "openai",
+                    "display_name": "Hosted",
+                    "models": ["public"],
+                    "context_windows": {"public": 8192},
+                },
+            ).status_code
+            == 400
+        )
+        assert (
+            owner.put(url, json = {"context_windows": windows}).json()["context_windows"] == windows
+        )
+        assert owner.put(url, json = {"display_name": "Renamed"}).json()["context_windows"] == windows
+        assert alice.get("/providers/").json()[0]["context_windows"] == {"public": 8192}
+        assert alice.put(url, json = {"context_windows": {}}).status_code == 403
+        [provider] = run_as(ALICE, provider_snapshot, "http://127.0.0.1:8902", "session")
+        assert [(m["id"], m["context_length"]) for m in provider["models"]] == [("public", 8192)]
+        for invalid in (True, 0, "8192", -2, 1.5):
+            assert owner.put(url, json = {"context_windows": {"public": invalid}}).status_code == 422
+        assert owner.put(url, json = {"context_windows": {"other": 123}}).status_code == 400
+        assert owner.put(url, json = {"context_windows": {"private": 65536}}).status_code == 200
+        [provider] = run_as(OWNER, provider_snapshot, "http://127.0.0.1:8902", "session")
+        assert {m["id"]: m["context_length"] for m in provider["models"]} == {
+            "public": None,
+            "private": 65536,
+        }
+        assert owner.put(url, json = {"models": ["public"]}).json()["context_windows"] == {}
+
+
 def test_a_shared_connection_reaches_every_account_with_the_owner_key():
     provider_id = owner_connection()
     for account in (ALICE, BOB):

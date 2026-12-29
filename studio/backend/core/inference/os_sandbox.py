@@ -201,6 +201,8 @@ class ToolLaunchPlan:
     # Network only via a per-call proxy refusing metadata and local addresses; unhonoured if unsupported.
     egress_proxy: bool = False
     egress_gate: Any = None
+    # Coding commands need the checkout, whereas inference tools also use model storage.
+    share_model_storage: bool = True
     # Approved by the user for this launch only, vetted by tools.py; a backend never infers them.
     approved_read_paths: tuple[str, ...] = ()
     approved_write_paths: tuple[str, ...] = ()

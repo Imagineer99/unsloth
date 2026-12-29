@@ -854,10 +854,13 @@ def _run_llama_phase(
 ) -> dict:
     """pin_release_tag installs that exact release instead of re-resolving "latest"."""
     backend = None
+    primary_marked = False
     marked = []
     model_was_active = False
     snapshot = None
     mtmd_guard = ExitStack()
+    coding_guard = ExitStack()
+
     runtime_replaced = False
     # The installer can exit 0 after keeping the old tree, so compare tags afterwards.
     prior_marker = read_install_marker(_find_binary())
@@ -872,18 +875,30 @@ def _run_llama_phase(
             )
             backend = None
 
+        from core.inference import model_slots
+        from core.inference.llama_keepwarm import coding_model_mutation
+
+        # A protected kept server must veto the swap before we unload the primary.
+        action = "Updating the llama.cpp runtime"
+        for slot in [*model_slots.slots, *model_slots.stuck]:
+            if slot.llama.is_active or getattr(slot.llama, "is_loaded", False):
+                coding_guard.enter_context(coding_model_mutation(slot = slot, action = action))
         if backend is not None:
+            # Outside the best-effort unload below: a protection refusal must abort the
+            # runtime-tree replacement, not become a swallowed coordination failure.
+            # Keep the fence through installation and flag cleanup so a hold cannot be
+            # published in the unload-to-swap gap, even if ordinary teardown failed.
+            coding_guard.enter_context(coding_model_mutation(backend, action = action))
             try:
                 with backend._serial_load_lock:
                     backend._llama_update_in_progress = True
+                    primary_marked = True
                     if getattr(backend, "is_active", False):
                         model_was_active = True
                         snapshot = _capture_reload_snapshot(backend)
                         backend.unload_model()
             except Exception as exc:
                 logger.debug("llama update: load coordination failed", error = str(exc))
-        from core.inference import model_slots
-
         # Each kept model's in-flight load drains under its own lock.
         for slot in list(model_slots.slots):
             with slot.llama._serial_load_lock:
@@ -1141,18 +1156,21 @@ def _run_llama_phase(
             raise _LlamaPhaseError(str(exc), reload_required = True) from exc
         raise
     finally:
-        mtmd_guard.close()
-        # A kept non-GGUF slot stays loaded; its llama backend must not stay refused after the update.
-        for llama in (backend, *marked):
-            if llama is not None:
-                try:
-                    llama._llama_update_in_progress = False
-                    if runtime_replaced:
-                        llama._hip_graphs_off_dirs.clear()
-                        llama._cuda_graphs_off = llama.cuda_hang_stopped = None
-                        llama._ctx_checkpoints_off_keys.clear()
-                except Exception:  # pragma: no cover - defensive
-                    pass
+        with coding_guard:
+            try:
+                mtmd_guard.close()
+            finally:
+                # A kept non-GGUF slot stays loaded; its llama backend must not stay refused after the update.
+                for llama in (backend if primary_marked else None, *marked):
+                    if llama is not None:
+                        try:
+                            llama._llama_update_in_progress = False
+                            if runtime_replaced:
+                                llama._hip_graphs_off_dirs.clear()
+                                llama._cuda_graphs_off = llama.cuda_hang_stopped = None
+                                llama._ctx_checkpoints_off_keys.clear()
+                        except Exception:  # pragma: no cover - defensive
+                            pass
 
 
 def _block_mtmd_sidecar(stack: ExitStack) -> bool:

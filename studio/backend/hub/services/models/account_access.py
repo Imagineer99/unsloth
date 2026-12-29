@@ -903,6 +903,11 @@ def shared_connection_view(row: dict) -> dict | None:
         from routes.providers import cached_catalog_models
         models = list(provider_default_models(provider_type, cached_catalog_models()))
     view["models"] = [model for model in models if connection_model_allowed(model)]
+    view["context_windows"] = {
+        model: window
+        for model, window in (row.get("context_windows") or {}).items()
+        if model in view["models"]
+    }
     view["available_models"] = [
         model for model in row.get("available_models") or [] if model in view["models"]
     ]

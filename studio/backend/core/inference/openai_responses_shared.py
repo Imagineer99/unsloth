@@ -8,11 +8,11 @@ from __future__ import annotations
 from typing import Any
 
 
-def _normalize_schema_node(schema: Any) -> Any:
+def _normalize_schema_node(schema: Any, omit: frozenset[str]) -> Any:
     if not isinstance(schema, dict):
         return schema
 
-    normalized = dict(schema)
+    normalized = {key: value for key, value in schema.items() if key not in omit}
     for key in (
         "additionalProperties",
         "additionalItems",
@@ -30,14 +30,14 @@ def _normalize_schema_node(schema: Any) -> Any:
         if key in normalized:
             value = normalized[key]
             if key == "items" and isinstance(value, list):
-                normalized[key] = [_normalize_schema_node(item) for item in value]
+                normalized[key] = [_normalize_schema_node(item, omit) for item in value]
             else:
-                normalized[key] = _normalize_schema_node(value)
+                normalized[key] = _normalize_schema_node(value, omit)
 
     for key in ("allOf", "anyOf", "oneOf", "prefixItems"):
         value = normalized.get(key)
         if isinstance(value, list):
-            normalized[key] = [_normalize_schema_node(item) for item in value]
+            normalized[key] = [_normalize_schema_node(item, omit) for item in value]
 
     for key in (
         "$defs",
@@ -50,7 +50,7 @@ def _normalize_schema_node(schema: Any) -> Any:
         value = normalized.get(key)
         if isinstance(value, dict):
             normalized[key] = {
-                name: _normalize_schema_node(subschema) for name, subschema in value.items()
+                name: _normalize_schema_node(subschema, omit) for name, subschema in value.items()
             }
 
     schema_type = normalized.get("type")
@@ -60,11 +60,11 @@ def _normalize_schema_node(schema: Any) -> Any:
     return normalized
 
 
-def normalize_function_schema(schema: Any) -> dict[str, Any]:
+def normalize_function_schema(schema: Any, *, omit: frozenset[str] = frozenset()) -> dict[str, Any]:
     """Ensure every object schema has properties, including nested combinators."""
     if not isinstance(schema, dict):
         return {"type": "object", "properties": {}}
-    return _normalize_schema_node(schema)
+    return _normalize_schema_node(schema, omit)
 
 
 def responses_function_call(call_id: str, name: str, arguments: str) -> dict[str, Any]:

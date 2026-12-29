@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+import asyncio
+import json
+import socket
+
+import anyio
+import pytest
+
+from auth import storage as auth_storage
+from core.coding_capabilities import shared_http_server, write_catalog
+from core.inference import skills
+from storage import mcp_servers_db
+from utils.paths import auth_db_path
+
+
+@pytest.fixture(autouse = True)
+def isolated_studio(tmp_path, monkeypatch):
+    # The out-of-process bridge must see the same saved credentials as Studio.
+    monkeypatch.setenv("UNSLOTH_STUDIO_HOME", str(tmp_path))
+    monkeypatch.setattr(auth_storage, "DB_PATH", auth_db_path())
+    monkeypatch.setattr(auth_storage, "_credential_encryption_key_cache", None)
+    monkeypatch.setattr(skills, "_owner_home", lambda: tmp_path)
+    monkeypatch.delenv("UNSLOTH_STUDIO_SKILLS_HOME", raising = False)
+
+
+def test_host_catalog_tracks_settings_without_copying_secrets(tmp_path):
+    skills.create_skill("deploy", "Deployment", "Inspect the release.")
+    mcp_servers_db.create_server(
+        "remote", "Remote", "https://example.org/mcp", '{"Authorization":"private"}'
+    )
+    mcp_servers_db.create_server("oauth", "OAuth", "https://example.org/auth", use_oauth = True)
+    mcp_servers_db.create_server("stdio", "Local", "python example.py")
+
+    path = tmp_path / "host.json"
+    write_catalog(path)
+    data = json.loads(path.read_bytes())
+    assert list(data["mcpServers"]) == ["studio-remote"]
+    assert data["agentSkillDirectories"] == [str(tmp_path / ".agents/skills/deploy")]
+    assert "private" not in path.read_text() and "example.org" not in path.read_text()
+
+    skills.set_skill_enabled("deploy", False)
+    mcp_servers_db.update_server("remote", {"is_enabled": False})
+    write_catalog(path)
+    assert json.loads(path.read_bytes()) == {"mcpServers": {}, "agentSkillDirectories": []}
+
+
+@pytest.mark.parametrize("blocked", [{"refused": "Sign in again"}, {"pending_setup": True}])
+def test_incomplete_or_unreadable_server_is_not_shared(blocked):
+    assert not shared_http_server({"url": "https://example.org/mcp", "is_enabled": True, **blocked})
+
+
+@pytest.mark.asyncio
+async def test_saved_http_tool_round_trip_and_revocation(tmp_path):
+    import uvicorn
+    from fastmcp import Client, FastMCP
+    from fastmcp.client.transports import StdioTransport
+    from fastmcp.server.dependencies import get_http_headers
+    from mcp.shared.exceptions import MCPError
+
+    remote = FastMCP("fixture")
+
+    @remote.tool
+    def twice(n: int) -> int:
+        assert get_http_headers()["x-fixture-key"] == "test-only"
+        return 2 * n
+
+    @remote.tool(meta = {"ui": {"visibility": ["app"]}})
+    def app_only() -> str:
+        return "for the MCP app"
+
+    @remote.tool
+    def disabled() -> str:
+        return "disabled in Studio"
+
+    @remote.resource("demo://fixture/readme")
+    def readme() -> str:
+        return "Shared information"
+
+    @remote.resource("ui://fixture/widget")
+    def widget() -> str:
+        return "App-only content"
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(remote.http_app(), log_level = "warning"))
+        serving = asyncio.create_task(server.serve(sockets = [listener]))
+        try:
+            with anyio.fail_after(30):
+                while not server.started:
+                    if serving.done():
+                        await serving
+                        raise AssertionError("MCP fixture stopped before startup")
+                    await asyncio.sleep(0.01)
+                mcp_servers_db.create_server(
+                    "fixture",
+                    "Fixture",
+                    f"http://127.0.0.1:{port}/mcp",
+                    headers_json = '{"x-fixture-key":"test-only"}',
+                    disabled_tools_json = '["disabled"]',
+                )
+                catalog = tmp_path / "catalog.json"
+                write_catalog(catalog)
+                definition = json.loads(catalog.read_bytes())["mcpServers"]["studio-fixture"]
+                async with Client(StdioTransport(**definition, keep_alive = False)) as client:
+                    assert [tool.name for tool in await client.list_tools()] == ["twice"]
+                    assert (await client.call_tool_mcp("app_only", {})).is_error
+                    assert (await client.call_tool_mcp("disabled", {})).is_error
+                    assert [str(resource.uri) for resource in await client.list_resources()] == [
+                        "demo://fixture/readme"
+                    ]
+                    resource = await client.read_resource("demo://fixture/readme")
+                    assert resource[0].text == "Shared information"
+                    with pytest.raises(MCPError):
+                        await client.read_resource("ui://fixture/widget")
+                    result = await client.call_tool_mcp("twice", {"n": 21})
+                    assert not result.is_error and result.content[0].text == "42"
+                    mcp_servers_db.update_server("fixture", {"is_enabled": False})
+                    assert (await client.call_tool_mcp("twice", {"n": 21})).is_error
+        finally:
+            server.should_exit = True
+            await serving

@@ -441,6 +441,7 @@ def test_the_context_window_reaches_the_served_catalog():
         "input": ["text", "image"],
         "context": 128_000,
         "input_tokens": 120_000,
+        "output_tokens": 16_384,
     }
 
 

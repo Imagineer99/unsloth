@@ -28,6 +28,7 @@ from .inventory import (
     render_inventory,
     walk_router,
 )
+from .seed import SENTINEL
 from .support import bearer
 
 ACTORS = ("owner", "right", "wrong", "unauthenticated", "deactivated")
@@ -86,6 +87,11 @@ def test_object_route_account_matrix(case, actor, request):
     accounts = request.getfixturevalue("accounts")
     auth_db = request.getfixturevalue("isolated_auth")
     factory = FACTORIES[case.key]
+    if case.module == "routes.coding":
+        if actor == "owner":
+            boundary = request.getfixturevalue("coding_native_boundary")
+        else:
+            request.getfixturevalue("no_coding_runtime")
     initialize_workspaces(accounts)
     params = seed_resource(factory, accounts["alice"], actor)
     before = snapshot_resource(accounts["alice"])
@@ -93,6 +99,8 @@ def test_object_route_account_matrix(case, actor, request):
         actor
     )
     headers = bearer(username) if username else {}
+    if case.module == "routes.coding":
+        headers["X-Mimir-Runtime-Generation"] = "1"
     if actor == "deactivated":
         with closing(sqlite3.connect(auth_db.DB_PATH)) as conn:
             conn.execute("UPDATE auth_user SET is_active=0 WHERE username='alice'")
@@ -115,7 +123,7 @@ def test_object_route_account_matrix(case, actor, request):
         response.status_code,
         response.text,
     )
-    if actor == "right":
+    if actor == "right" and case.module != "routes.coding":
         if factory.fragment:
             assert factory.fragment in response.text
     else:
@@ -124,12 +132,25 @@ def test_object_route_account_matrix(case, actor, request):
             assert factory.absent not in response.text, response.text
         if factory.name == "api-key":
             assert len(auth_db.list_api_keys("alice")) == 1
+    if case.module == "routes.coding":
+        if actor == "owner":
+            boundary.assert_owner_response(case.key, response)
+        else:
+            assert SENTINEL not in response.text
+            if actor in ("right", "wrong"):
+                assert response.headers["X-Mimir-Access-Revoked"] == "true"
+                assert response.headers["Cache-Control"] == "no-store"
 
 
 @pytest.mark.parametrize(
     "case", [case for case in OBJECT_ROUTES if case.key in FACTORIES], ids = lambda case: case.key
 )
-def test_owner_can_still_use_own_resource(case, accounts):
+def test_owner_can_still_use_own_resource(case, request):
+    if case.module == "routes.coding":
+        accounts = request.getfixturevalue("single_owner_accounts")
+        boundary = request.getfixturevalue("coding_native_boundary")
+    else:
+        accounts = request.getfixturevalue("accounts")
     initialize_workspaces(accounts)
     factory = FACTORIES[case.key]
     params = seed_resource(factory, accounts["unsloth"])
@@ -139,11 +160,16 @@ def test_owner_can_still_use_own_resource(case, accounts):
         response = client.request(
             case.method,
             "/matrix" + format_path(case.path, params),
-            headers = bearer("unsloth"),
+            headers = {
+                **bearer("unsloth"),
+                **({"X-Mimir-Runtime-Generation": "1"} if case.module == "routes.coding" else {}),
+            },
             params = factory.query,
             json = factory.body,
         )
     assert response.status_code in (factory.self_expected or (factory.success,)), response.text
+    if case.module == "routes.coding":
+        boundary.assert_owner_response(case.key, response)
 
 
 def test_first_database_use_in_each_account_initializes_its_schema(accounts):

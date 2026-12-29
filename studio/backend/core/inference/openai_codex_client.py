@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, AsyncGenerator, Awaitable, Callable
 from urllib.parse import urlparse
 
+import anyio
 import httpx
 
 from core.inference.cloud_compaction import (
@@ -43,6 +44,7 @@ from core.inference.openai_codex_auth import (
     CodexReauthorizationRequired,
 )
 from core.inference.openai_responses_shared import (
+    normalize_function_schema,
     responses_function_call,
     responses_function_output,
     responses_function_tools,
@@ -762,8 +764,13 @@ async def _stream_response(
     """Open a streaming response while allowing pre-header cancellation."""
     context = client.stream("POST", url, headers = headers, json = body, **options)
     if cancel_event is None:
-        async with context as response:
-            yield response
+        with anyio.CancelScope() as scope:
+            async with context as response:
+                try:
+                    yield response
+                finally:
+                    # Request cancellation must let httpx return the connection to its pool.
+                    scope.shield = True
         return
     if cancel_event.is_set():
         yield None
@@ -935,6 +942,121 @@ async def _validated_stream_response(
     raise CodexTransportError("Could not reach ChatGPT Codex.")
 
 
+# The Codex tool compiler rejects these schema keywords. Tool argument validation
+# still runs against each tool's original schema at its execution owner.
+_CODEX_UNSUPPORTED_KEYWORDS = frozenset(
+    {
+        "uniqueItems",
+        "contains",
+        "minContains",
+        "maxContains",
+        "propertyNames",
+        "dependentRequired",
+        "dependentSchemas",
+        "dependencies",
+        "not",
+        "if",
+        "then",
+        "else",
+        "unevaluatedProperties",
+        "unevaluatedItems",
+        "$dynamicRef",
+        "$dynamicAnchor",
+    }
+)
+
+
+def _response_headers(
+    token: str, account_id: str, affinity: str, request_id: str
+) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {token}",
+        "chatgpt-account-id": account_id,
+        "originator": OPENAI_CODEX_ORIGINATOR,
+        "User-Agent": OPENAI_CODEX_USER_AGENT,
+        "OpenAI-Beta": "responses=experimental",
+        "Accept": "text/event-stream",
+        "Content-Type": "application/json",
+        "session-id": affinity,
+        "x-client-request-id": request_id,
+    }
+
+
+@asynccontextmanager
+async def open_coding_responses(provider_id: str, payload: dict[str, Any], *, account_id: str):
+    """Keep Responses items and SSE events native end to end. Studio owns OAuth."""
+    conversation = payload.get("prompt_cache_key") or secrets.token_urlsafe(24)
+    affinity = hashlib.sha256(f"{provider_id}\0{account_id}\0{conversation}".encode()).hexdigest()[
+        :48
+    ]
+    body = {
+        key: payload[key]
+        for key in ("model", "input", "reasoning", "text", "tool_choice", "service_tier")
+        if key in payload
+    }
+    body.update(
+        instructions = "Follow the developer instructions in the input.",
+        include = ["reasoning.encrypted_content"],
+        store = False,
+        stream = True,
+        parallel_tool_calls = True,
+        prompt_cache_key = affinity,
+    )
+    if "tools" in payload:
+        tools = payload["tools"]
+        if not isinstance(tools, list) or any(
+            not isinstance(tool, dict) or tool.get("type") != "function" for tool in tools
+        ):
+            raise CodexTransportError("Coding tools must be functions.", status = 400)
+        body["tools"] = [
+            {
+                **tool,
+                "parameters": normalize_function_schema(
+                    tool.get("parameters"), omit = _CODEX_UNSUPPORTED_KEYWORDS
+                ),
+            }
+            for tool in tools
+        ]
+
+    token, resolved_account = await codex_auth.resolve_access(provider_id)
+    if resolved_account != account_id:
+        raise codex_auth.CodexAuthError("ChatGPT connection changed accounts.")
+
+    async def refresh_access():
+        nonlocal token
+        token, refreshed_account = await codex_auth.resolve_access(
+            provider_id,
+            force_refresh = True,
+            expected_access_token = token,
+        )
+        if refreshed_account != account_id:
+            raise codex_auth.CodexAuthError("ChatGPT connection changed accounts.")
+        return token, refreshed_account
+
+    headers = _response_headers(token, account_id, affinity, secrets.token_hex(16))
+    client = _create_http_client()
+    try:
+        async with _validated_stream_response(
+            client,
+            url = _validated_responses_url(),
+            headers = headers,
+            body = body,
+            cancel_event = None,
+            refresh_access = refresh_access,
+        ) as response:
+            yield response
+    except CodexReauthorizationError as exc:
+        async with codex_auth.provider_oauth_write_guard(provider_id):
+            codex_auth.mark_reauthorization_required(
+                provider_id,
+                expected_access_token = exc.metadata["access_token"],
+            )
+        raise
+    finally:
+        with anyio.CancelScope(shield = True):
+            await client.aclose()
+
+
 class OpenAICodexClient:
     def __init__(
         self,
@@ -1016,17 +1138,7 @@ class OpenAICodexClient:
         if function_tools := responses_function_tools(tools):
             body["tools"] = function_tools
         request_id = hashlib.sha256(f"{affinity}\0{time.time_ns()}".encode()).hexdigest()[:32]
-        headers = {
-            "Authorization": f"Bearer {self._token}",
-            "chatgpt-account-id": self._account_id,
-            "originator": OPENAI_CODEX_ORIGINATOR,
-            "User-Agent": OPENAI_CODEX_USER_AGENT,
-            "OpenAI-Beta": "responses=experimental",
-            "Accept": "text/event-stream",
-            "Content-Type": "application/json",
-            "session-id": affinity,
-            "x-client-request-id": request_id,
-        }
+        headers = _response_headers(self._token, self._account_id, affinity, request_id)
         completion_id = f"chatcmpl-codex-{request_id}"
         emitted_terminal, saw_tool_call = False, False
         output_tokens = 0.0
