@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - 'studio/**'
+      - 'mimir/**/*.py'
       - 'unsloth/**'
       - 'unsloth_cli/**'
       - 'tests/**'
@@ -29,6 +30,7 @@ on:
     branches: [main]
     paths:
       - 'studio/**'
+      - 'mimir/**/*.py'
       - 'unsloth/**'
       - 'unsloth_cli/**'
       - 'tests/**'

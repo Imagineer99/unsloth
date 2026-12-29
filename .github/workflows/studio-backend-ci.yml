@@ -121,6 +121,7 @@ on:
     paths:
       # Main runs all backend workflows; test_push_filters_match_pull_request_filters.py checks filters match.
       - 'studio/**'
+      - 'mimir/**/*.py'
       - 'unsloth/**'
       - 'unsloth_cli/**'
       - 'tests/**'
