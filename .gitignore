@@ -50,6 +50,9 @@ MANIFEST
 pip-log.txt
 pip-delete-this-directory.txt
 
+# Task-owned verification environments, browser binaries and build/test artifacts
+/.verification/
+
 # Unit test / coverage reports
 htmlcov/
 .tox/
@@ -248,6 +251,9 @@ individual_reviews/
 async_task_outputs/
 temp/
 logs/
+# Isolated live coding acceptance includes local credentials and model/runtime state.
+/.scratch/ticket246-live/
+/.scratch/ticket249-combined/
 
 # Audio fixture downloaded by tests/saving/text_to_speech_models at import time.
 Speech_12dB_s16.flac
