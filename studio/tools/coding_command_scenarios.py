@@ -3,8 +3,6 @@
 
 from __future__ import annotations
 
-import json
-import re
 import uuid
 
 from coding_question_scenarios import public_history as read_history

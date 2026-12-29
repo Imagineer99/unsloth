@@ -451,7 +451,7 @@ def run_goal_scenarios(
     action("clear")
     expect(strip).to_have_count(0, timeout = 60000)
     start_goal("Reopen this interrupted goal only after explicit resume")
-    held = provider.request()
+    provider.request()
     shows("running")
     before = native_state()["goal_controls"]["revision"]
     # Release only the browser's SSE view before the acceptance server restart.

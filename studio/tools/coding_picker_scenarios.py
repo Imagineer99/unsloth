@@ -14,15 +14,12 @@ from urllib.parse import urlencode
 from coding_provider_fixture import (
     PICKER_API_A,
     PICKER_API_B,
-    PICKER_API_PLAIN,
     PICKER_LEVELS_A,
     PICKER_LEVELS_B,
     PICKER_MODEL,
-    PICKER_MODEL_LABEL,
     PICKER_PLAIN_MODEL,
     PICKER_PROVIDER_A,
     PICKER_PROVIDER_B,
-    PICKER_PROVIDER_LABEL,
 )
 from coding_ui import opened_id, prompt
 
