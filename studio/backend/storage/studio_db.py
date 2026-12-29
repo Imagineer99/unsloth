@@ -746,6 +746,21 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
         )
         """
     )
+    # A reply's live pages (progress, height, start mark). No trigger: the key covers every way a
+    # message can be deleted, and saving progress must not bump a chat's revision.
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS live_pages (
+            message_id TEXT NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+            page_key TEXT NOT NULL,
+            start_mark INTEGER NOT NULL DEFAULT 0,
+            height INTEGER,
+            data_json TEXT,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (message_id, page_key)
+        ) WITHOUT ROWID
+        """
+    )
     tombstone_schema = """
         CREATE TABLE chat_attachment_tombstones (
             thread_id TEXT NOT NULL REFERENCES chat_threads(id) ON DELETE CASCADE,
@@ -6300,6 +6315,21 @@ def fork_chat_thread(
             """,
             fork_messages,
         )
+        live_rows = conn.execute(
+            """
+            SELECT page.message_id, page.page_key, page.start_mark, page.height,
+                   page.data_json, page.updated_at
+            FROM live_pages page
+            JOIN chat_messages message ON message.id = page.message_id
+            WHERE message.thread_id = ?
+            """,
+            (source_thread_id,),
+        ).fetchall()
+        conn.executemany(
+            "INSERT INTO live_pages (message_id, page_key, start_mark, height, data_json, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            [(id_map[row[0]], *row[1:]) for row in live_rows if row[0] in id_map],
+        )
         conn.executemany(
             """INSERT OR REPLACE INTO chat_usage_links (message_id, usage_id)
                VALUES (?1, COALESCE((SELECT usage_id FROM chat_usage_links WHERE message_id = ?2), ?2))""",
@@ -6715,6 +6745,79 @@ def get_chat_message(thread_id: str, message_id: str) -> Optional[dict]:
             (thread_id, message_id),
         ).fetchone()
         return _chat_message_from_row(row) if row is not None else None
+    finally:
+        conn.close()
+
+
+LIVE_PAGE_DATA_MAX_BYTES = 20_480
+
+
+def encode_live_page_data(data: dict[str, str]) -> str:
+    return json.dumps(data, separators = (",", ":"), ensure_ascii = False)
+
+
+def _live_page_from_row(row: sqlite3.Row) -> dict:
+    return {
+        "messageId": row["message_id"],
+        "pageKey": row["page_key"],
+        "startMark": bool(row["start_mark"]),
+        "height": row["height"],
+        "data": json.loads(row["data_json"]) if row["data_json"] is not None else None,
+    }
+
+
+def list_live_pages(thread_id: str) -> Optional[list[dict]]:
+    conn = get_connection()
+    try:
+        if conn.execute("SELECT 1 FROM chat_threads WHERE id = ?", (thread_id,)).fetchone() is None:
+            return None
+        rows = conn.execute(
+            """
+            SELECT page.* FROM live_pages page
+            JOIN chat_messages message ON message.id = page.message_id
+            WHERE message.thread_id = ?
+            ORDER BY message.created_at ASC, message.id ASC, page.page_key ASC
+            """,
+            (thread_id,),
+        ).fetchall()
+        return [_live_page_from_row(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def save_live_page(
+    thread_id: str, message_id: str, page_key: str, changes: dict[str, Any]
+) -> Optional[dict]:
+    values: dict[str, Any] = {"updated_at": now_ms()}
+    if "startMark" in changes:
+        values["start_mark"] = int(changes["startMark"])
+    if "height" in changes:
+        values["height"] = changes["height"]
+    if "data" in changes:
+        data = changes["data"]
+        values["data_json"] = None if data is None else encode_live_page_data(data)
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        owner = conn.execute(
+            "SELECT 1 FROM chat_messages WHERE id = ? AND thread_id = ?",
+            (message_id, thread_id),
+        ).fetchone()
+        if owner is None:
+            conn.rollback()
+            return None
+        row = conn.execute(
+            f"INSERT INTO live_pages (message_id, page_key, {', '.join(values)}) "
+            f"VALUES (?, ?{', ?' * len(values)}) ON CONFLICT(message_id, page_key) DO UPDATE SET "
+            + ", ".join(f"{column} = excluded.{column}" for column in values)
+            + " RETURNING *",
+            (message_id, page_key, *values.values()),
+        ).fetchone()
+        conn.commit()
+        return _live_page_from_row(row)
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 

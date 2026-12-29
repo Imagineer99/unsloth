@@ -1,0 +1,200 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+
+"""The live replies guide: which prompts it joins, and that no model loses its own prompt to it."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+
+import routes.inference as inference
+import utils.current_date_prompt_settings as date_settings
+from core.inference.external_provider import _ollama_own_prompt
+from models.inference import ChatCompletionRequest, ChatCountTokensRequest
+from utils.live_replies_prompt import fit_live_replies, live_replies_prompt
+
+from .test_current_date_prompt_settings import (
+    _CHATML,
+    _DAY,
+    _DROPS_SYSTEM,
+    _HELLO,
+    _LINE,
+    _QWEN25_LIKE,
+    _REFUSES_SYSTEM,
+)
+
+
+def _guide(pages = None) -> str:
+    return live_replies_prompt(SimpleNamespace(live_replies = True, live_pages = pages))
+
+
+_GUIDE = _guide()
+_OWN = "You are Qwen, a helpful assistant."
+_UNCOPYABLE = _QWEN25_LIKE.replace("{% set sys = 'You", "{% set sys = bos_token + 'You")
+_DATED = f"{_LINE}\n\n{_GUIDE}"
+
+
+@pytest.fixture(autouse = True)
+def dates(monkeypatch):
+    """A fixed day, and the switch for the date."""
+    setting = SimpleNamespace(on = True)
+    monkeypatch.setattr(date_settings, "get_current_date_prompt_enabled", lambda: setting.on)
+    monkeypatch.setattr(date_settings, "_request_local_date", lambda _request: _DAY)
+    monkeypatch.setattr(date_settings, "_server_date", lambda: _DAY)
+    monkeypatch.setattr(inference, "_request_local_date", lambda _request: _DAY)
+    monkeypatch.setattr(inference, "_request_has_api_key", lambda _request: False)
+    return setting
+
+
+@pytest.mark.parametrize("request_type", [ChatCompletionRequest, ChatCountTokensRequest])
+def test_only_a_request_with_the_field_gets_the_guide(request_type):
+    for value, expected in ((None, ""), (False, ""), (True, _GUIDE)):
+        assert live_replies_prompt(request_type(messages = [_HELLO], live_replies = value)) == expected
+    assert live_replies_prompt(request_type(messages = [_HELLO])) == ""
+    alone = request_type(messages = [_HELLO], live_pages = "offline")
+    assert live_replies_prompt(alone, python = True) == ""
+    with pytest.raises(ValidationError):
+        request_type(messages = [_HELLO], live_replies = True, live_pages = "yes")
+
+
+def test_the_guide_names_what_the_page_builder_styles():
+    root = Path(__file__).parents[2] / "frontend/src/features/chat/live"
+    builder = (root / "build-page.ts").read_text(encoding = "utf-8")
+    classes = builder[builder.index("const CLASSES") : builder.index("const WHITE_PAGE")]
+    styled = set(re.findall(r"^  (\w+):", classes, re.M))
+    guide = _guide("offline")
+    named = set(
+        re.findall(r'"(\w+)"', guide[guide.index("These classes") : guide.index("<label>")])
+    )
+    assert named == styled
+    colours = re.search(
+        r"COLOR_NAMES = \[(.*?)\]", (root / "drawing-style.ts").read_text(encoding = "utf-8")
+    )
+    assert set(re.findall(r"var\(--(\w+)\)", guide)) == set(re.findall(r'"(\w+)"', colours[1]))
+
+
+@pytest.fixture
+def local(monkeypatch):
+    model = SimpleNamespace(
+        is_loaded = True, chat_template = _CHATML, chat_template_override = None, extra_args = []
+    )
+    monkeypatch.setattr(inference, "get_llama_cpp_backend", lambda: model)
+    return model
+
+
+def _local(system = "", guide = _GUIDE):
+    return inference._apply_current_date_prompt(system, object(), guide = guide)
+
+
+@pytest.mark.parametrize(
+    "template, extra_args, sent, state",
+    [
+        (_CHATML, [], _DATED, "ready"),
+        (_QWEN25_LIKE, [], f"{_DATED}\n\n{_OWN}", "ready"),
+        (None, [], _DATED, "ready"),
+        (_UNCOPYABLE, [], "", "needs_prompt"),
+        (_CHATML, ["--chat-template", "chatml"], "", "needs_prompt"),
+        (_REFUSES_SYSTEM, [], "", "unsupported"),
+        (_DROPS_SYSTEM, [], "", "unsupported"),
+    ],
+)
+def test_a_local_models_own_prompt_decides(local, template, extra_args, sent, state):
+    local.chat_template, local.extra_args = template, extra_args
+    assert inference._local_own_prompt(_DAY).state == state
+    assert _local() == sent
+    assert _local("Be terse.") == f"{_DATED}\n\nBe terse."
+
+
+def test_without_the_field_a_prompt_is_unchanged(local, dates):
+    for local.chat_template in (_CHATML, _QWEN25_LIKE, _UNCOPYABLE, _REFUSES_SYSTEM):
+        for dates.on in (True, False):
+            for system in ("", "Be terse."):
+                assert _GUIDE not in _local(system, "")
+    dates.on = True
+    assert inference._prepend_current_date_to_messages([_HELLO]) == [
+        {"role": "system", "content": _LINE},
+        _HELLO,
+    ]
+
+
+_NO_PROMPT_TEMPLATE = "{{ .System }}{{ .Prompt }}"
+_OWN_PROMPT_TEMPLATE = (
+    "{{- if .System }}{{ .System }}{{ else }}You are a careful assistant.{{ end }}{{ .Prompt }}"
+)
+
+
+@pytest.mark.parametrize(
+    "template, own",
+    [
+        (_NO_PROMPT_TEMPLATE, ""),
+        (_OWN_PROMPT_TEMPLATE, None),
+        ("{{ if .System }}{{ .System }}{{ else }}Be concise.{{ end }}{{ .Prompt }}", None),
+        ("{{ if not .System }}日本語で答えて{{ end }}{{ .Prompt }}", None),
+        ("{{ if not .System }}<|im_end|>{{ end }}{{ .Prompt }}", ""),
+    ],
+)
+def test_an_ollama_template_says_if_the_model_has_its_own_prompt(template, own):
+    assert _ollama_own_prompt({"template": template}) == own
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "{{ " + " " * 100_000,
+        "{{" * 50_000,
+        '{{ "' + '\\"' * 50_000 + " }}",
+        "{{ if ." + "system" * 20_000 + "! }}",
+        "{{ if eq ." + "system" * 20_000 + " x }}",
+        "{{ if .Tools }}" * 80_000,
+    ],
+    ids = ["spaces", "opens", "quotes", "name", "compare", "nested"],
+)
+def test_a_servers_malformed_template_is_read_without_a_stall(template):
+    started = time.process_time()
+    assert _ollama_own_prompt({"template": template}) == ""
+    assert time.process_time() - started < 2
+
+
+def test_a_model_that_is_taught_no_pages_keeps_the_tool_that_makes_them(monkeypatch):
+    monkeypatch.setattr(inference, "_enabled_agent_skills", lambda: [])
+    for window, has_tool in ((4096, True), (8192, True), (16384, False)):
+        payload = ChatCompletionRequest(
+            messages = [_HELLO],
+            enabled_tools = ["python", "render_html"],
+            live_replies = True,
+            live_pages = "offline",
+        )
+        fit_live_replies(payload, window)
+        tools = asyncio.run(
+            inference._select_request_tools(payload, tools_on = True, mcp_allowed = False)
+        )
+        assert ("render_html" in inference._catalog_names(tools)) is has_tool
+
+
+@pytest.mark.parametrize(
+    "template, system, has_tool",
+    [(_CHATML, None, False), (_REFUSES_SYSTEM, None, True), (_REFUSES_SYSTEM, "Be terse.", False)],
+)
+def test_a_local_model_that_gets_no_guide_keeps_the_tool_that_makes_pages(
+    monkeypatch, local, template, system, has_tool
+):
+    monkeypatch.setattr(inference, "_enabled_agent_skills", lambda: [])
+    local.chat_template = template
+    turns = [{"role": "system", "content": system}] if system else []
+    payload = ChatCompletionRequest(
+        messages = [*turns, _HELLO],
+        enabled_tools = ["python", "render_html"],
+        live_replies = True,
+        live_pages = "offline",
+    )
+    tools = asyncio.run(
+        inference._select_request_tools(payload, tools_on = True, mcp_allowed = False, engine = local)
+    )
+    assert ("render_html" in inference._catalog_names(tools)) is has_tool
