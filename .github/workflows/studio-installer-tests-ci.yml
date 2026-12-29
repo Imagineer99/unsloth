@@ -107,6 +107,7 @@ on:
     branches: [main]
     paths:
       - 'studio/**'
+      - 'mimir/**/*.py'
       - 'unsloth/**'
       - 'unsloth_cli/**'
       - 'tests/**'

@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - 'studio/**'
+      - 'mimir/**/*.py'
       - 'unsloth/**'
       - 'unsloth_cli/**'
       - 'tests/**'
@@ -29,6 +30,7 @@ on:
     branches: [main]
     paths:
       - 'studio/**'
+      - 'mimir/**/*.py'
       - 'unsloth/**'
       - 'unsloth_cli/**'
       - 'tests/**'
@@ -332,6 +334,7 @@ jobs:
             tests/test_formatter_fixed_point.py \
             tests/test_lint_no_parallel_clamp.py \
             tests/test_managed_tools_master_root.py \
+            tests/test_mimir_dev.py \
             tests/test_nf4_hybrid_experts_only.py \
             tests/test_ollama_hermes3_tulu3_template.py \
             tests/test_runtime_text_encoding.py \

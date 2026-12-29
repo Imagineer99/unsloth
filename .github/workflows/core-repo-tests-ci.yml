@@ -305,6 +305,7 @@ jobs:
               --deselect tests/kaggle/test_studio_tabs.py
               --deselect tests/test_cpu_backend_init.py
               --deselect tests/test_managed_tools_master_root.py
+              --deselect tests/test_mimir_dev.py
               --deselect tests/test_windows_no_sentencepiece.py
           # Gloo files d/i/m/s/u run here, rest in distributed-cpu-ci.yml; slow first so light fill other workers.
           - shard: rest-2
