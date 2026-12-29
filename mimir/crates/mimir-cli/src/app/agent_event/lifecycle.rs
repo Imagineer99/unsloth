@@ -64,7 +64,9 @@ impl App {
 
     fn complete_agent_run(&mut self, output: &mimir_agent::AgentOutput) {
         self.subagent_wait_eligible = output.stop_reason == mimir_types::StopReason::EndTurn;
-        if self.state.view.is_cancelling_stream() && self.controller().is_busy() {
+        // The controller may already be idle while the terminal is draining events.
+        // Leave the interruption to request completion or cancellation cleanup.
+        if self.state.view.is_cancelling_stream() {
             return;
         }
         self.finish_agent_turn();

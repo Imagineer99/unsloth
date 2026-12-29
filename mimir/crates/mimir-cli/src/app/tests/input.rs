@@ -7,6 +7,33 @@ use super::super::*;
 use super::support::*;
 
 #[tokio::test]
+async fn escape_still_confirms_the_stop_when_the_controller_has_already_settled() {
+    use crate::runtime::controller::{PromptOutcome, SessionUpdate};
+
+    let mut app = App::new_with_events(EventHandler::new_for_test());
+    app.state.begin_stream();
+    app.state.cancel_stream();
+    // The terminal can read both queued events after the controller becomes idle.
+    let mut output = empty_agent_output();
+    output.stop_reason = StopReason::Cancelled;
+    app.handle_agent_event(Some(SessionEvent::Run(RunEvent::Complete(Box::new(
+        output,
+    )))));
+    let finished = SessionUpdate::Finished(Ok(PromptOutcome {
+        stop_reason: StopReason::Cancelled,
+        interaction: None,
+    }));
+    app.apply_session_update(Ok((None, finished))).await;
+
+    assert!(!app.state.view.is_streaming);
+    assert!(
+        app.state
+            .transcript
+            .ends_with_system("Interrupted. The next message goes on from here.")
+    );
+}
+
+#[tokio::test]
 async fn answered_user_request_becomes_tool_transcript_and_resumes_agent() {
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let mut app = App::new_with_events(EventHandler::new_for_test());
