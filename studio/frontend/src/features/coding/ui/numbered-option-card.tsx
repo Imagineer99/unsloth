@@ -105,8 +105,14 @@ export function NumberedOptionCard({
       } = latest.current;
       const target = event.target;
       if (disabled || event.defaultPrevented || event.isComposing) return;
-      // A focused button answers Enter and Space itself.
-      if (event.key === "Enter" && target instanceof HTMLButtonElement) return;
+      // A native click only picks a question option. Enter confirms it.
+      // Leave unrelated buttons (including the pager) to the browser.
+      if (
+        event.key === "Enter" &&
+        target instanceof HTMLButtonElement &&
+        !target.hasAttribute("data-question-option")
+      )
+        return;
       const typing =
         held ||
         ((target instanceof HTMLTextAreaElement ||
@@ -179,6 +185,11 @@ export function NumberedOptionCard({
                   option.detail ? `${details}-${index}` : undefined
                 }
                 aria-pressed={option.checked}
+                data-question-option={option.checked !== undefined || undefined}
+                onFocus={() => {
+                  // Tab can focus a different answer than the initial highlight.
+                  if (option.checked !== undefined) setSelected(index);
+                }}
                 onClick={() => {
                   setSelected(index);
                   onChoose(option, "pointer");

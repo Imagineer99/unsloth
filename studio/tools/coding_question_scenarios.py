@@ -553,6 +553,25 @@ def run_question_scenarios(
             "Composer-slot wizard paged native single/multiple/freeform questions by Tab/Space/arrow keys, Enter, Back/Next and typing; accepted public input restored after reopen as a quiet answered record, desktop/narrow layouts captured, exact values retained once",
         )
 
+        # Clicking a single choice leaves its button focused. Enter must confirm
+        # that choice once, without requiring a focus change to Submit.
+        card, target = start_question("QUESTION_CLICK_ENTER", "question-click-enter", QUESTION_SET[:1])
+        option = card.get_by_role("button", name = "Careful change", exact = True)
+        count = len(evidence["answer_attempts"])
+        option.click()
+        expect(option).to_be_focused()
+        expect(option).to_have_attribute("aria-pressed", "true")
+        assert len(evidence["answer_attempts"]) == count
+        page.keyboard.press("Enter")
+        expect(card).to_have_count(0, timeout = 10000)
+        answers = [
+            {"question_id": "change", "selected_options": ["Careful change"], "freeform_text": None}
+        ]
+        remember(target, answers)
+        complete(result_request("question-click-enter", answers), "QUESTION_CLICK_ENTER_COMPLETED")
+        assert len(evidence["answer_attempts"]) == count + 1
+        audit()
+
         # Loss BEFORE delivery: fresh view confirms still waiting, retains the
         # draft, and permits only an explicit second user action with a new view.
         questions = freeform_question("What should survive a failed answer delivery?")
