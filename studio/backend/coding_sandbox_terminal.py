@@ -94,6 +94,8 @@ def launch(
     root = checkout(mode, root)
     cwd = os.getcwd()
     safe_env = tools._build_safe_env(root, private_temp_dir = "/tmp")
+    # HOME is the checkout here, so Git would not find who is committing.
+    safe_env |= tools._git_identity_env(command[-1], root)
     if mode == "full" and session == "build":
         # In place, so the command stays in the process group Mimir owns.
         os.dup2(os.open(os.devnull, os.O_RDONLY), 0)

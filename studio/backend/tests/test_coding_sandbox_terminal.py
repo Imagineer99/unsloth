@@ -58,6 +58,28 @@ def test_decisions_use_studio_terminal_policy(mode, command, status):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
+def test_a_commit_carries_the_owners_git_name(tmp_path):
+    home, root = tmp_path / "home", tmp_path / "project"
+    home.mkdir(), root.mkdir()
+    (home / ".gitconfig").write_text("[user]\nname = Maria\nemail = maria@example.com\n")
+    helper = Path(__file__).parents[1] / "coding_sandbox_terminal.py"
+    script = "git init -q && git commit -q --allow-empty -m x && git log --format='%an <%ae>'"
+    done = subprocess.run(
+        [sys.executable, "-I", helper, "full", "exec", "build", root, "/bin/sh", "-c", script],
+        input = b'{"env": {}, "writable": []}',
+        cwd = root,
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(home),
+            "UNSLOTH_STUDIO_HOME": str(tmp_path / "studio"),
+        },
+        capture_output = True,
+        timeout = 120,
+    )
+    assert (done.returncode, done.stdout) == (0, b"Maria <maria@example.com>\n"), done.stderr
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason = "Linux terminal helper")
 def test_full_access_rechecks_the_owner(monkeypatch, tmp_path):
     from fastapi import HTTPException
     import coding_sandbox_terminal as terminal
