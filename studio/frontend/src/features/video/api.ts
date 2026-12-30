@@ -26,7 +26,8 @@ export interface VideoResolvedControl {
 export interface VideoGenerationDefaults {
   steps: number;
   guidance: number;
-  from_lora?: boolean;
+  /** Every clip runs at steps and guidance above, whatever is asked. */
+  fixed_recipe?: boolean;
   num_frames: number;
   fps: number;
   fps_range?: [number, number] | null;
