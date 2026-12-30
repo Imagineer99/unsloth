@@ -10,6 +10,8 @@ const GROUP_CHECK: Duration = Duration::from_millis(5);
 
 #[cfg(target_os = "linux")]
 mod owner_loss;
+#[cfg(target_os = "macos")]
+mod owner_loss_macos;
 
 #[must_use = "keep shell ownership alive through process and output settlement"]
 pub struct ShellOwnership {
@@ -17,6 +19,8 @@ pub struct ShellOwnership {
     protection: owner_loss::Ownership,
     #[cfg(target_os = "macos")]
     group: Option<u32>,
+    #[cfg(target_os = "macos")]
+    protection: owner_loss_macos::Ownership,
 }
 
 #[derive(Clone)]
@@ -93,6 +97,8 @@ impl ShellOwnership {
             if let Some(group) = self.group.filter(|group| process_group_exists(*group)) {
                 terminate_process_group(group).await;
             }
+            #[cfg(target_os = "macos")]
+            self.protection.settle();
             Ok(false)
         }
     }
@@ -111,6 +117,8 @@ pub fn configure_shell_command(
     let ownership = ShellOwnership {
         #[cfg(target_os = "macos")]
         group: None,
+        #[cfg(target_os = "macos")]
+        protection: owner_loss_macos::configure(command)?,
     };
     Ok(ownership)
 }
@@ -247,14 +255,12 @@ mod tests {
             .process_group(0)
             .spawn()
             .unwrap();
-        while process_group_exists(child.id()) {
-            tokio::time::sleep(GROUP_CHECK).await;
-        }
+        child.wait().unwrap();
+        assert!(!process_group_exists(child.id()));
         let start = std::time::Instant::now();
         terminate_process_group(child.id()).await;
         // The forced signal comes only after the whole grace.
         assert!(start.elapsed() < TERMINATION_GRACE);
-        child.wait().unwrap();
     }
 
     #[tokio::test]
