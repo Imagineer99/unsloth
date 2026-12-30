@@ -174,6 +174,7 @@ export const it = {
     modelReady: "{model} è pronto per modificare",
     failedModel: "Impossibile preparare {model}",
     moreModels: "Modifica con tutti i modelli e le impostazioni",
+    getAnother: "Scarica un altro modello",
     thisComputer: "Questo computer",
     connected: "Connesso",
     addReference: "Aggiungi un'immagine di riferimento",
@@ -822,6 +823,7 @@ export const it = {
     ask: "{tool} vuole connettersi a {host}.",
     upload: "{tool} ha inviato {size} a {host} e vuole inviarne altri.",
     page: "Il modello vuole aprire {host}.",
+    pickSites: "Consenti per questo messaggio:",
     allow: "Consenti in questa chat",
     always: "Consenti sempre",
     deny: "Nega",
@@ -2544,9 +2546,16 @@ export const it = {
           "Limiti più piccoli usano meno memoria. Le registrazioni che superano il limite richiedono un limite più alto o la modalità Auto. Si applica a Qwen3-ASR in Voce e Trascrivi.",
         sttContextTokens: "{count} token",
         sttDeviceAuto: "GPU quando disponibile",
+        sttDeviceGpu: "GPU",
         sttDeviceCpu: "RAM della CPU",
         sttDeviceAutoDescription:
-          "Usa la GPU quando c'è, altrimenti la CPU.",
+          "Usa la GPU quando c'è spazio accanto al modello di chat, altrimenti la CPU.",
+        sttDeviceGpuDescription:
+          "Usa sempre la GPU. Se il modello di chat la riempie già, la chat diventa molto più lenta.",
+        sttDeviceBesideChat:
+          "Per ora funziona sulla CPU, perché il modello di chat occupa la memoria della GPU. Scegli GPU per cambiare.",
+        sttDeviceSlowOnCpu:
+          "Questo modello è lento con la CPU e può richiedere più volte la durata della registrazione. Uno più piccolo è molto più veloce.",
         sttDeviceCpuDescription:
           "Tieni il modello nella RAM di sistema. La trascrizione è più lenta, ma non usa memoria GPU.",
         sttModelSearchPlaceholder: "Cerca un modello",
@@ -2777,6 +2786,7 @@ export const it = {
         datasetsDescription: "Preparare Datasets e le sue dipendenze per le anteprime e l'elaborazione.",
         mediaLabel: "Modelli di immagini e video",
         mediaDescription: "Preparare Diffusers e le dipendenze condivise dei modelli.",
+        mediaAutomatic: "Attivo automaticamente perché negli ultimi 14 giorni è stato caricato un modello di immagini o video.",
         advanced: "Avanzate",
         quantizationLabel: "Controlli preliminari della quantizzazione delle immagini",
         quantizationDescription: "Verificare la compatibilità prima del primo caricamento di un modello di immagini quantizzato. Può aumentare brevemente l'uso di RAM.",
@@ -2854,7 +2864,7 @@ export const it = {
         keepKv:
           "Mantieni il contesto della chat tra gli scaricamenti",
         keepKvDescription:
-          "Salva la cache KV prima dello scaricamento dalla memoria per inattività, o prima che un modello di immagini o video occupi la GPU, così le chat riprese non rileggono la cronologia. Fino a 10 GB su disco.",
+          "Salva la cache KV prima dello scaricamento dalla memoria per inattività, o prima che un modello di immagini o video occupi la GPU, così le chat riprese non rileggono la cronologia. Fino a 32 GB su disco.",
         keepKvKeywords: "kv cache contesto cambio riprendere immagini video",
         apiOnly: "Scarica solo i modelli caricati dall'API",
         apiOnlyDescription:
@@ -3179,19 +3189,20 @@ export const it = {
       fullInstall: {
         label: "Tipo di installazione",
         description:
-          "Solo chat (GGUF). L'installazione completa aggiunge addestramento, esportazione, video, modelli safetensors e altre funzionalità di generazione di immagini.",
+          "Installazione leggera (GGUF). L'installazione completa aggiunge addestramento, esportazione, video, modelli safetensors e altre funzionalità di generazione di immagini.",
         descriptionMlx:
-          "Solo chat (GGUF/MLX). L'installazione completa aggiunge addestramento, esportazione, video, modelli safetensors e altre funzionalità di generazione di immagini.",
+          "Installazione leggera (GGUF/MLX). L'installazione completa aggiunge addestramento, esportazione, video, modelli safetensors e altre funzionalità di generazione di immagini.",
         descriptionCpu:
-          "Solo chat (GGUF). Non è stata trovata una GPU supportata, quindi l'installazione completa aggiunge l'addestramento sulla CPU.",
+          "Installazione leggera (GGUF). Non è stata trovata una GPU supportata, quindi l'installazione completa aggiunge l'addestramento sulla CPU.",
         action: "Passa all'installazione completa",
         confirmTitle: "Passare all'installazione completa?",
         confirmDescription:
-          "Questa installazione solo chat esegue modelli GGUF. L'installazione completa aggiunge PyTorch per la GPU di questa macchina, abilitando addestramento, esportazione, video, modelli safetensors e altre funzionalità di generazione di immagini. Scarica diversi gigabyte (almeno 5 GB di spazio su disco) e riavvia il server. Le chat, i modelli e le impostazioni vengono mantenuti. L'operazione può richiedere alcuni minuti.",
+          "Questa installazione leggera esegue modelli GGUF. L'installazione completa aggiunge PyTorch per la GPU di questa macchina, abilitando addestramento, esportazione, video, modelli safetensors e altre funzionalità di generazione di immagini. Scarica diversi gigabyte (almeno 5 GB di spazio su disco) e riavvia il server. Le chat, i modelli e le impostazioni vengono mantenuti. L'operazione può richiedere alcuni minuti.",
         confirmDescriptionMlx:
-          "Questa installazione solo chat esegue modelli GGUF/MLX. L'installazione completa aggiunge PyTorch per la GPU di questa macchina, abilitando addestramento, esportazione, video, modelli safetensors e altre funzionalità di generazione di immagini. Scarica diversi gigabyte (almeno 5 GB di spazio su disco) e riavvia il server. Le chat, i modelli e le impostazioni vengono mantenuti. L'operazione può richiedere alcuni minuti.",
+          "Questa installazione leggera esegue modelli GGUF/MLX. L'installazione completa aggiunge PyTorch per la GPU di questa macchina, abilitando addestramento, esportazione, video, modelli safetensors e altre funzionalità di generazione di immagini. Scarica diversi gigabyte (almeno 5 GB di spazio su disco) e riavvia il server. Le chat, i modelli e le impostazioni vengono mantenuti. L'operazione può richiedere alcuni minuti.",
         confirmDescriptionCpu:
-          "Questa installazione solo chat esegue modelli GGUF. Su questa macchina non è stata trovata una GPU supportata, quindi l'installazione completa aggiunge PyTorch per la CPU, abilitando l'addestramento sulla CPU. L'addestramento su CPU è molto più lento che su GPU. Richiede almeno 5 GB di spazio su disco e riavvia il server. Le chat, i modelli e le impostazioni vengono mantenuti. L'operazione può richiedere alcuni minuti.",
+          "Questa installazione leggera esegue modelli GGUF. Su questa macchina non è stata trovata una GPU supportata, quindi l'installazione completa aggiunge PyTorch per la CPU, abilitando l'addestramento sulla CPU. L'addestramento su CPU è molto più lento che su GPU. Richiede almeno 5 GB di spazio su disco e riavvia il server. Le chat, i modelli e le impostazioni vengono mantenuti. L'operazione può richiedere alcuni minuti.",
+        runCommand: "Chiudi Unsloth, poi esegui questo comando sul computer in cui è installato:",
         confirmAction: "Aggiorna",
         keywords:
           "full install upgrade tipo di installazione installazione completa aggiorna solo chat chat only gguf add training addestramento addestrare train fine-tune pytorch torch esportazione video generazione di immagini safetensors",
@@ -3204,8 +3215,6 @@ export const it = {
         confirmTitle: "Riparare questa installazione?",
         confirmDescription:
           "Arresta il server e riesegue il programma di installazione, che reinstalla PyTorch per la GPU di questa macchina. Le chat e le impostazioni vengono mantenute. L'operazione può richiedere alcuni minuti.",
-        confirmDescriptionChatOnly:
-          "Arresta il server e riesegue il programma di installazione. Questa è un'installazione solo chat, quindi il programma di installazione la porta anche all'installazione completa con PyTorch, diversi gigabyte in totale. Le chat e le impostazioni vengono mantenute. L'operazione può richiedere alcuni minuti.",
         confirmAction: "Ripara ora",
         recommendedTorch:
           "Riparazione consigliata: questa installazione ha PyTorch {torch}, precedente al {managedTorch} gestito su cui sono supportate le GPU serie RTX 50.",
@@ -6675,6 +6684,11 @@ export const it = {
       knowledgeBaseHint: "Documenti che le nuove chat consultano prima di rispondere.",
       noKnowledgeBase: "Nessuna",
       missingKnowledgeBase: "Una base di conoscenza che non esiste più",
+      folder: "Cartella",
+      folderHint: "Le nuove chat condividono i file, le fonti e la cartella di lavoro di questo progetto.",
+      noFolder: "Nessuna",
+      newFolder: "Nuova cartella",
+      missingFolder: "Una cartella che non esiste più",
       replyLanguage: "Lingua delle risposte",
       replyLanguageHint: "Lascia vuoto per rispondere nella lingua di ogni messaggio.",
       replyLanguagePlaceholder: "Ad esempio: spagnolo",
@@ -7923,6 +7937,11 @@ export const it = {
     notOnModelScopeBody: "{model} non è disponibile su ModelScope, quindi non è stato possibile eseguire i controlli di sicurezza e non può essere caricato da lì. Imposta Hugging Face come origine dei modelli nelle Impostazioni per usarlo.",
     checksFailedTitle: "Impossibile eseguire i controlli di sicurezza",
     checksFailedBody: "Impossibile leggere {model} da {source}: i controlli di sicurezza non sono stati completati e non può essere caricato. Controlla la connessione e il token, poi riprova. {note}",
+    ggufTitle: "Questo file del modello è stato segnalato",
+    ggufBlockedTitle: "File del modello bloccato",
+    ggufBody: "{model} contiene qualcosa che un normale file di modello non ha. {note}",
+    ggufBlockedNote: "Può far sì che il modello ti dia comandi che scaricano o avviano programmi dannosi, quindi non può essere caricato. Per usare questo modello, imposta un tuo modello di chat.",
+    loadAnyway: "Carica comunque",
     enableAndContinue: "Abilita e continua",
   },
   tour: {
@@ -7963,7 +7982,7 @@ export const it = {
     checking: "Verifica in corso...",
     installPrompt: "Per installare Unsloth, fai clic su Inizia.",
     getStarted: "Inizia",
-    chatOnly: "Solo chat: installazione più leggera, senza addestramento",
+    includeTraining: "Installa anche l'addestramento (circa 5 GB). Puoi aggiungerlo in seguito.",
     installLocation: "Percorso di installazione:",
     changeLocation: "Cambia",
     useDefaultLocation: "Usa predefinito",
@@ -8003,6 +8022,7 @@ export const it = {
         "Download di PyTorch e delle sue librerie per la GPU di questo computer. Potrebbe richiedere diversi minuti.",
       wontTakeLong: "Non ci vorrà molto.",
       upgradeFailed: "Impossibile passare all’installazione completa",
+      keepCurrent: "Continua a usare Unsloth senza",
       updateFailed: "Aggiornamento non riuscito",
     },
     closing: "Chiusura di Unsloth Desktop...",
@@ -8261,6 +8281,7 @@ export const it = {
       ram: "{size} GB di RAM",
       chat: "Chat",
       train: "Addestramento",
+      trainLater: "Addestramento (aggiungibile dopo)",
       image: "Immagini",
       video: "Video",
     },
@@ -8416,6 +8437,8 @@ export const it = {
         "Un passaggio del confronto non è riuscito; i messaggi rimanenti non sono stati inviati.",
       queueProgress: "Messaggio {current} / {total}",
       queuePausedDescription: "Non è stato possibile inviare il messaggio successivo. Riprendi la coda per riprovare.",
+      messageNotSent: "Messaggio non inviato",
+      documentFailedDescription: "Non è stato possibile elaborare {name}. Puoi comunque inviare il messaggio senza questo file.",
       messageNotQueued: "Il messaggio non è stato messo in coda",
       messageNotQueuedDescription: "La chat o le impostazioni sono cambiate. Invialo di nuovo.",
       queueStartFailed: "Impossibile avviare la coda dei messaggi",
@@ -9539,6 +9562,7 @@ export const it = {
       noModels: "Nessun modello",
       ggufMlxOnly: "Questo dispositivo esegue solo modelli GGUF e MLX.",
       ggufOnly: "Questo dispositivo esegue solo modelli GGUF.",
+      needsFullInstall: "Questa installazione esegue modelli GGUF. I modelli Safetensors richiedono l'installazione completa.",
     },
     connections: {
       fallbackName: "Fornitore",
@@ -9686,6 +9710,9 @@ export const it = {
       updating: "Aggiornamento…",
     },
     deleteImpact: {
+      localCounting: "Verifica dei file che appartengono a questo modello…",
+      localFiles: "File che verranno eliminati: {count} ({size})",
+      localKept: "Non fa parte di questo modello, resta nella cartella: {names}",
       namesPair: "{first} e {second}",
       namesMore: "{first}, {second} e altri {count}",
       blocked: "Si tratta di risorse condivise ancora necessarie a {models}, quindi non possono ancora essere rimosse. Elimina prima quei modelli.",

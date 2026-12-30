@@ -26,6 +26,7 @@ import { dismissCarveoutAdviceForModel, showCarveoutAdvice } from "@/features/ig
 import { consumeNativePathToken } from "@/features/native-intents/api";
 // eslint-disable-next-line no-restricted-imports
 import { checkDiskSpace } from "@/features/settings/low-disk-check";
+import type { GgufReviewResponse } from "@/features/security";
 import { formatApiErrorBody, readFastApiError } from "@/lib/format-fastapi-error";
 import {
   type ModelRuntime,
@@ -97,6 +98,7 @@ export type OwnChatHistoryWrite = {
 
 const CHAT_REVISION_HEADER = "X-Unsloth-Chat-Revision";
 const CHAT_SOURCE_HEADER = "X-Unsloth-Chat-Source";
+const CHAT_AFTER_HEADER = "X-Unsloth-Chat-After";
 const ownChatHistoryWriteListeners = new Set<
   (write: OwnChatHistoryWrite) => void
 >();
@@ -405,6 +407,19 @@ export class LoadModelError extends Error {
   }
 }
 
+function ggufReviewOf(detail: unknown): GgufReviewResponse | null {
+  const review = detail as Partial<GgufReviewResponse> | null | undefined;
+  return (review?.error_kind === "gguf_review_required" ||
+    review?.error_kind === "gguf_blocked") &&
+    Array.isArray(review.findings)
+    ? (review as GgufReviewResponse)
+    : null;
+}
+
+export const isChatNotArchived = (error: unknown): boolean =>
+  error instanceof LoadModelError &&
+  (error.detail as { code?: unknown } | null)?.code === "chat_not_archived";
+
 /** Only the two padded routes may pass `paddedLabel`: elsewhere truncation is valid. */
 async function parseJsonOrThrow<T>(
   response: Response,
@@ -456,8 +471,16 @@ function isApiMonitorEntry(
 }
 
 // Reject truncated 2xx here: callers merge in a React state updater, where a throw replaces the page.
-export async function getApiMonitor(): Promise<ApiMonitorResponse> {
-  const response = await authFetch("/api/inference/monitor");
+export async function getApiMonitor(
+  windowSeconds?: number,
+  since?: number,
+): Promise<ApiMonitorResponse> {
+  const params = new URLSearchParams();
+  if (windowSeconds) params.set("window_seconds", String(windowSeconds));
+  if (since != null) params.set("since", String(since));
+  const response = await authFetch(
+    `/api/inference/monitor${params.size ? `?${params}` : ""}`,
+  );
   const snapshot = await parseJsonOrThrow<ApiMonitorResponse | null>(response);
   if (!Array.isArray(snapshot?.entries) || !snapshot.entries.every(isApiMonitorEntry)) {
     throw new Error("Invalid API monitor response");
@@ -539,13 +562,26 @@ export async function loadModel(
       // the download manager's disk check, so check here (throttled).
       void checkDiskSpace();
       try {
-        const response = await authFetch("/api/inference/load", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(wireLoadRequest(payload, preparedToken.token)),
-          signal: options?.signal,
+        const load = async () => {
+          const response = await authFetch("/api/inference/load", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(wireLoadRequest(payload, preparedToken.token)),
+            signal: options?.signal,
+          });
+          return parseJsonOrThrow<LoadModelResponse>(response, "Model load");
+        };
+        const loaded = await load().catch(async (error: unknown) => {
+          const review = error instanceof LoadModelError ? ggufReviewOf(error.detail) : null;
+          if (!review) throw error;
+          const { confirmGgufReview, ggufNotLoadedMessage } = await import("@/features/security");
+          if (await confirmGgufReview(review)) return load();
+          throw new LoadModelError(
+            ggufNotLoadedMessage(review.model_name),
+            (error as LoadModelError).status,
+            review,
+          );
         });
-        const loaded = await parseJsonOrThrow<LoadModelResponse>(response, "Model load");
         showCarveoutAdvice(loaded.carveout_advice, loaded.model, payload.model_path);
         showLoadWarning(loaded.memory_warning);
         return loaded;
@@ -713,16 +749,32 @@ export async function resolveToolConfirmation(
     (!fullAccess || parsed.full_access_granted === true);
 }
 
+export async function sitesToAsk(hosts: string[]): Promise<string[]> {
+  const response = await authFetch("/api/inference/network-sites", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ hosts }),
+  });
+  return (await parseJsonOrThrow<{ sites: string[] }>(response)).sites;
+}
+
 export async function resolveNetworkRequest(
   sessionId: string,
   requestId: string,
   decision: "allow" | "always" | "deny",
   clicked = false,
+  sourceMessageId?: string,
 ): Promise<boolean> {
   const response = await authFetch("/api/inference/network-decision", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ session_id: sessionId, request_id: requestId, decision, clicked }),
+    body: JSON.stringify({
+      session_id: sessionId,
+      request_id: requestId,
+      decision,
+      clicked,
+      source_message_id: sourceMessageId,
+    }),
   });
   if (response.status === 404) throw new ToolApprovalGoneError();
   return (await parseJsonOrThrow<{ resolved?: boolean }>(response)).resolved === true;
@@ -738,6 +790,7 @@ export interface CachedGgufRepo {
   task?: string | null;
   audio_type?: string | null;
   audio_workflows?: string[] | null;
+  audio_tools?: string[] | null;
   umbrella_folder?: boolean;
   has_variant_state?: boolean;
   partial?: boolean;
@@ -832,6 +885,8 @@ export async function getLoadProgress(): Promise<LoadProgressResponse> {
 export interface LocalModelInfo {
   is_strata_ple?: boolean;
   id: string;
+  /** Tells the rows of a folder with two formats apart; they share path and id. */
+  inventory_id?: string | null;
   display_name: string;
   path: string;
   source: "models_dir" | "hf_cache" | "lmstudio" | "omlx" | "ollama" | "hermes" | "custom";
@@ -843,6 +898,7 @@ export interface LocalModelInfo {
   task?: string | null;
   audio_type?: string | null;
   audio_workflows?: string[] | null;
+  audio_tools?: string[] | null;
 }
 
 interface LocalModelListResponse {
@@ -892,6 +948,7 @@ export interface CachedModelRepo {
   task?: string | null;
   audio_type?: string | null;
   audio_workflows?: string[] | null;
+  audio_tools?: string[] | null;
   /** Incomplete: if treated as downloaded, a click re-downloads it all. */
   partial?: boolean;
   partial_resumable?: boolean;
@@ -1440,7 +1497,7 @@ export async function getThreadForkCounts(
 /** Returns thread ids whose sandbox still holds files. */
 export async function deleteChatThreads(
   threadIds: string[],
-  args: { deleteFiles?: boolean } = {},
+  args: { deleteFiles?: boolean; archivedOnly?: boolean } = {},
 ): Promise<string[]> {
   if (threadIds.length === 0) return [];
   const response = await threadWriteFetch(
@@ -1448,7 +1505,11 @@ export async function deleteChatThreads(
     {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids: threadIds, delete_files: !!args.deleteFiles }),
+      body: JSON.stringify({
+        ids: threadIds,
+        delete_files: !!args.deleteFiles,
+        archived_only: !!args.archivedOnly,
+      }),
     },
     threadIds,
   );
@@ -1676,6 +1737,7 @@ export async function getNetChanges(
 
 export type SaveChatProjectOptions = {
   reuseExisting?: boolean;
+  serverPath?: string;
 };
 
 export async function saveChatProject(
@@ -1689,7 +1751,8 @@ export async function saveChatProject(
     body: JSON.stringify({
       ...project,
       ...(nativePathLease ? { nativePathLease } : {}),
-      ...(nativePathLease && options.reuseExisting ? { reuseExisting: true } : {}),
+      ...(options.reuseExisting ? { reuseExisting: true } : {}),
+      ...(options.serverPath ? { serverPath: options.serverPath } : {}),
     }),
   });
   const saved = await parseJsonOrThrow<ProjectRecord>(response);
@@ -1842,6 +1905,11 @@ function keepHeld(threadId: string, messages: HeldMessages, session: number): vo
 
 async function parseMessagesPage<T extends MessagesPage>(response: Response): Promise<T> {
   const page = await parseJsonOrThrow<T>(response);
+  if (page == null) {
+    throw Object.assign(new Error("The chat history response was incomplete."), {
+      unslothTransportFailure: true,
+    });
+  }
   const revision = response.headers?.get(CHAT_REVISION_HEADER);
   const source = response.headers?.get(CHAT_SOURCE_HEADER);
   if (source && revision && Number.isSafeInteger(Number(revision))) {
@@ -1850,11 +1918,38 @@ async function parseMessagesPage<T extends MessagesPage>(response: Response): Pr
   return page;
 }
 
-async function fetchMessagesPage(threadId: string, query: string): Promise<MessagesPage | null> {
-  const response = await authFetch(
-    `/api/chat/threads/${encodeURIComponent(threadId)}/messages${query}`,
-  );
+async function fetchAllMessages(threadId: string): Promise<MessagesPage | null> {
+  const response = await authFetch(`/api/chat/threads/${encodeURIComponent(threadId)}/messages`);
   return response.status === 404 ? null : parseMessagesPage<MessagesPage>(response);
+}
+
+/** Null: no such chat, or not on this server. */
+async function* messagePages(threadId: string): AsyncGenerator<MessagesPage | null> {
+  const url = `/api/chat/threads/${encodeURIComponent(threadId)}/messages`;
+  const askAfter = (after: string) =>
+    authFetch(`${url}:after`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ after, pageBytes: MESSAGES_PAGE_BYTES }),
+    });
+  let asked = authFetch(`${url}?pageBytes=${MESSAGES_PAGE_BYTES}`);
+  for (;;) {
+    const response = await asked;
+    // 405: the page's own catch-all GET route matches the address.
+    if (response.status === 404 || response.status === 405) {
+      yield null;
+      return;
+    }
+    const after = response.headers?.get(CHAT_AFTER_HEADER);
+    const next = after ? askAfter(decodeURIComponent(after)) : undefined;
+    // This page may fail before anyone waits for the next one.
+    next?.catch(() => undefined);
+    const page = await parseMessagesPage<MessagesPage>(response);
+    yield page;
+    const last = page.messages.at(-1);
+    if (!page.more || !last) return;
+    asked = next ?? askAfter(last.id);
+  }
 }
 
 async function readChangedMessages(threadId: string, messages: HeldMessages): Promise<MessagesRead | null> {
@@ -1894,27 +1989,22 @@ async function readMessages(threadId: string): Promise<MessagesRead> {
     }
   }
   heldByThread.delete(threadId);
-  const query = `?pageBytes=${MESSAGES_PAGE_BYTES}`;
-  let page = await fetchMessagesPage(threadId, query);
-  // An older server ignores the query and sends everything, without `more`.
-  if (!page?.more) return page ?? { messages: [] };
-  const { at } = page;
   const messages: HeldMessages = new Map();
-  let last = "";
+  let first: MessagesPage | undefined;
   let same = true;
-  for (;;) {
+  for await (const page of messagePages(threadId)) {
+    if (!page) return (first && (await fetchAllMessages(threadId))) ?? { messages: [] };
+    // An older server ignores the query and sends everything, without `more`.
+    if (!first && !page.more) return page;
+    first ??= page;
     hold(messages, page);
-    last = page.messages.at(-1)?.id ?? last;
-    if (!page.more) break;
-    page = await fetchMessagesPage(threadId, `${query}&after=${encodeURIComponent(last)}`);
-    if (!page) return { messages: [] };
-    same &&= at !== undefined && page.at?.revision === at.revision;
+    same &&= first.at !== undefined && page.at?.revision === first.at.revision;
   }
   const read = same
-    ? { messages: Array.from(messages.values(), ({ message }) => message), at }
+    ? { messages: Array.from(messages.values(), ({ message }) => message), at: first?.at }
     : await readChangedMessages(threadId, messages);
   if (read) keepHeld(threadId, messages, session);
-  return read ?? (await fetchMessagesPage(threadId, "")) ?? { messages: [] };
+  return read ?? (await fetchAllMessages(threadId)) ?? { messages: [] };
 }
 
 export async function listChatMessages(
