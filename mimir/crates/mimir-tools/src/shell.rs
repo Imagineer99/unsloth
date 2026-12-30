@@ -3259,6 +3259,42 @@ mod tests {
         assert!(result.content.contains("\n1000\n"), "{}", result.content);
     }
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn powershell_writes_the_last_table_and_no_byte_order_mark() {
+        let ctx = test_ctx("powershell-output");
+        for (command, exit_code, wanted) in [
+            ("pwd", 0, "Path"),
+            (
+                "[pscustomobject]@{fruit='apple'; count=7}; 'end'",
+                0,
+                "apple",
+            ),
+            (
+                "[pscustomobject]@{fruit='apple'}; nosuchprogram",
+                1,
+                "apple",
+            ),
+            (
+                "[pscustomobject]@{fruit='apple'}; cmd /c exit 3",
+                3,
+                "apple",
+            ),
+            ("'pear' | findstr /b pear", 0, "pear"),
+        ] {
+            let result = ShellTool
+                .execute(serde_json::json!({"command": command}), &ctx)
+                .await;
+            assert_eq!(
+                result.metadata.as_ref().unwrap()["exitCode"],
+                exit_code,
+                "{}",
+                result.content
+            );
+            assert!(result.content.contains(wanted), "{}", result.content);
+        }
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn terminate_reports_authoritative_terminal_state() {

@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 
 const STATE_VERSION: u8 = 1;
 const RAW_ENV_BEGIN: &str = "__MIMIR_ENV_BEGIN__";
-const POWERSHELL_UTF8_PREFIX: &str = "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}\ntry { $OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}\n";
+/// Without a byte order mark, which would reach every program that reads a pipe.
+const POWERSHELL_UTF8_PREFIX: &str = "try { [Console]::OutputEncoding = [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}\ntry { $OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch {}\n";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -301,6 +302,7 @@ exit $__mimir_exit"#
 
 fn wrap_powershell(command: &str) -> String {
     // Snapshot errors when LASTEXITCODE is written, so earlier handled errors cannot taint a final native exit.
+    // `exit` would drop a table that is not written yet, as the one of `pwd`.
     format!(
         r"{POWERSHELL_UTF8_PREFIX}$__mimir_state_file = [string]$env:{STATE_FILE_ENV}
 Remove-Item Env:{STATE_FILE_ENV} -ErrorAction SilentlyContinue
@@ -341,7 +343,7 @@ $__mimir_state = [ordered]@{{ version = 1; cwd = (Get-Location).ProviderPath; en
 $__mimir_json = $__mimir_state | ConvertTo-Json -Compress -Depth 6
 $__mimir_b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($__mimir_json)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
 [System.IO.File]::WriteAllText($__mimir_state_file, $__mimir_b64, [System.Text.UTF8Encoding]::new($false))
-exit $__mimir_exit"
+$Host.SetShouldExit($__mimir_exit)"
     )
 }
 
