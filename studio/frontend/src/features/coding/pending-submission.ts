@@ -7,7 +7,7 @@ import {
   BROWSER_ACCOUNT_FENCE_KEY,
   CODING_IMAGES_DATABASE,
 } from "../../lib/account-transition.ts";
-import { sha256Hex } from "../../lib/sha256.ts";
+import { sha256Hex } from "../chat/utils/chat-attachment-events.ts";
 import type { CodingImage, CodingInput } from "./input.ts";
 
 /** Digest of one exact image payload, so a retry can prove it resends the original. */

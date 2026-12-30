@@ -176,6 +176,7 @@ export const zhTW = {
     modelReady: "{model} 已可用於編輯",
     failedModel: "無法準備 {model}",
     moreModels: "使用所有模型和設定編輯",
+    getAnother: "下載其他模型",
     thisComputer: "這部電腦",
     connected: "已連線",
     addReference: "新增參考圖片",
@@ -859,6 +860,7 @@ export const zhTW = {
     ask: "{tool} 想要連線到 {host}。",
     upload: "{tool} 已向 {host} 傳送 {size}，並想繼續傳送。",
     page: "模型想要開啟 {host}。",
+    pickSites: "允許此訊息存取：",
     allow: "在此對話中允許",
     always: "一律允許",
     deny: "拒絕",
@@ -2878,8 +2880,13 @@ export const zhTW = {
           "較小的上限使用較少記憶體。無法容納的錄音需要較高的上限或自動。適用於「語音」與「轉錄」中的 Qwen3-ASR。",
         sttContextTokens: "{count} 個 token",
         sttDeviceAuto: "有 GPU 時使用 GPU",
+        sttDeviceGpu: "GPU",
         sttDeviceCpu: "CPU RAM",
-        sttDeviceAutoDescription: "有 GPU 時使用 GPU，否則使用 CPU。",
+        sttDeviceAutoDescription: "聊天模型之外還有空間時使用 GPU，否則使用 CPU。",
+        sttDeviceGpuDescription: "一律使用 GPU。如果聊天模型已占滿 GPU，聊天會明顯變慢。",
+        sttDeviceBesideChat: "聊天模型正在使用 GPU 記憶體，因此目前在 CPU 上執行。選擇 GPU 可變更。",
+        sttDeviceSlowOnCpu:
+          "此模型在 CPU 上較慢，所需時間可能是錄音長度的數倍。較小的模型快得多。",
         sttDeviceCpuDescription:
           "將模型保留在系統 RAM 中。轉錄速度較慢，但不會使用 GPU 記憶體。",
         sttModelSearchPlaceholder: "搜尋 HF 上的任何模型",
@@ -3094,6 +3101,7 @@ export const zhTW = {
         datasetsDescription: "準備 Datasets 及其相依套件，以供預覽和處理使用。",
         mediaLabel: "圖片與影片模型",
         mediaDescription: "準備 Diffusers 及模型共用的相依套件。",
+        mediaAutomatic: "過去 14 天內載入過圖片或影片模型，因此已自動開啟。",
         advanced: "進階",
         quantizationLabel: "圖片量化預先檢查",
         quantizationDescription: "在首次載入量化圖片模型前檢查支援情況。可能短暫增加 RAM 用量。",
@@ -3166,7 +3174,7 @@ export const zhTW = {
         idleUnsaved: "尚未儲存。",
         keepKv: "卸載後保留聊天上下文",
         keepKvDescription:
-          "在閒置卸載前，或在圖片或影片模型佔用 GPU 前儲存 KV 快取，讓恢復的聊天不必重新讀取記錄。最多佔用 10 GB 磁碟空間。",
+          "在閒置卸載前，或在圖片或影片模型佔用 GPU 前儲存 KV 快取，讓恢復的聊天不必重新讀取記錄。最多佔用 32 GB 磁碟空間。",
         keepKvKeywords:
           "KV 快取 上下文 交換 恢復 圖片 影片 kv cache context swap resume image video",
         apiOnly: "只卸載由 API 載入的模型",
@@ -3485,19 +3493,20 @@ export const zhTW = {
       fullInstall: {
         label: "安裝類型",
         description:
-          "僅聊天（GGUF）。完整安裝會加入訓練、匯出、影片、safetensors 模型及更多圖片生成功能。",
+          "輕量安裝（GGUF）。完整安裝會加入訓練、匯出、影片、safetensors 模型及更多圖片生成功能。",
         descriptionMlx:
-          "僅聊天（GGUF/MLX）。完整安裝會加入訓練、匯出、影片、safetensors 模型及更多圖片生成功能。",
+          "輕量安裝（GGUF/MLX）。完整安裝會加入訓練、匯出、影片、safetensors 模型及更多圖片生成功能。",
         descriptionCpu:
-          "僅聊天（GGUF）。找不到支援的 GPU，因此完整安裝會加入 CPU 訓練。",
+          "輕量安裝（GGUF）。找不到支援的 GPU，因此完整安裝會加入 CPU 訓練。",
         action: "升級為完整安裝",
         confirmTitle: "要升級為完整安裝嗎？",
         confirmDescription:
-          "此「僅聊天」安裝可執行 GGUF 模型。完整安裝會為這台電腦的 GPU 加入 PyTorch，以啟用訓練、匯出、影片、safetensors 模型及更多圖片生成功能。這會下載數 GB 的資料（至少需要 5 GB 磁碟空間）並重新啟動伺服器。聊天、模型和設定都會保留。此程序可能需要幾分鐘。",
+          "此輕量安裝可執行 GGUF 模型。完整安裝會為這台電腦的 GPU 加入 PyTorch，以啟用訓練、匯出、影片、safetensors 模型及更多圖片生成功能。這會下載數 GB 的資料（至少需要 5 GB 磁碟空間）並重新啟動伺服器。聊天、模型和設定都會保留。此程序可能需要幾分鐘。",
         confirmDescriptionMlx:
-          "此「僅聊天」安裝可執行 GGUF/MLX 模型。完整安裝會為這台電腦的 GPU 加入 PyTorch，以啟用訓練、匯出、影片、safetensors 模型及更多圖片生成功能。這會下載數 GB 的資料（至少需要 5 GB 磁碟空間）並重新啟動伺服器。聊天、模型和設定都會保留。此程序可能需要幾分鐘。",
+          "此輕量安裝可執行 GGUF/MLX 模型。完整安裝會為這台電腦的 GPU 加入 PyTorch，以啟用訓練、匯出、影片、safetensors 模型及更多圖片生成功能。這會下載數 GB 的資料（至少需要 5 GB 磁碟空間）並重新啟動伺服器。聊天、模型和設定都會保留。此程序可能需要幾分鐘。",
         confirmDescriptionCpu:
-          "此「僅聊天」安裝可執行 GGUF 模型。這台電腦找不到支援的 GPU，因此完整安裝會加入 CPU 版的 PyTorch，以啟用 CPU 訓練。CPU 訓練比 GPU 訓練慢得多。這需要至少 5 GB 磁碟空間，並會重新啟動伺服器。聊天、模型和設定都會保留。此程序可能需要幾分鐘。",
+          "此輕量安裝可執行 GGUF 模型。這台電腦找不到支援的 GPU，因此完整安裝會加入 CPU 版的 PyTorch，以啟用 CPU 訓練。CPU 訓練比 GPU 訓練慢得多。這需要至少 5 GB 磁碟空間，並會重新啟動伺服器。聊天、模型和設定都會保留。此程序可能需要幾分鐘。",
+        runCommand: "結束 Unsloth，然後在安裝它的電腦上執行：",
         confirmAction: "升級",
         keywords:
           "完整安裝 升級 安裝類型 僅聊天 gguf 加入訓練 訓練 微調 pytorch torch 匯出 影片 圖片生成 safetensors full install upgrade chat only training fine-tune export video image generation",
@@ -3510,8 +3519,6 @@ export const zhTW = {
         confirmTitle: "要修復此安裝嗎？",
         confirmDescription:
           "停止伺服器並重新執行安裝程式，這會為這台電腦的 GPU 重新安裝最新支援版本的 PyTorch。聊天和設定都會保留。此程序可能需要幾分鐘。",
-        confirmDescriptionChatOnly:
-          "停止伺服器並重新執行安裝程式。由於這是「僅聊天」安裝，安裝程式也會將其升級為含 PyTorch 的完整安裝，總共需要下載數 GB 的資料。聊天和設定都會保留。此程序可能需要幾分鐘。",
         confirmAction: "立即修復",
         recommendedTorch:
           "建議修復：此安裝的 PyTorch {torch} 早於受管理的 {managedTorch}，而 RTX 50 系列 GPU 需要該版本才受支援。",
@@ -6681,6 +6688,11 @@ export const zhTW = {
       knowledgeBaseHint: "新聊天在回答前會搜尋的文件。",
       noKnowledgeBase: "無",
       missingKnowledgeBase: "已不存在的知識庫",
+      folder: "資料夾",
+      folderHint: "新聊天共用此專案的檔案、來源和工作資料夾。",
+      noFolder: "無",
+      newFolder: "新增資料夾",
+      missingFolder: "已不存在的資料夾",
       replyLanguage: "回覆語言",
       replyLanguageHint: "留空則以每則訊息的語言回覆。",
       replyLanguagePlaceholder: "例如：西班牙文",
@@ -7939,6 +7951,11 @@ export const zhTW = {
     notOnModelScopeBody: "{model} 在 ModelScope 上無法使用,因此無法執行安全檢查,也無法從該來源載入。請在設定中將模型來源切換為 Hugging Face 後使用。",
     checksFailedTitle: "無法執行安全檢查",
     checksFailedBody: "無法從 {source} 讀取 {model},因此安全檢查未能完成,也無法載入。請檢查網路連線和權杖後重試。{note}",
+    ggufTitle: "此模型檔案被標記為可疑",
+    ggufBlockedTitle: "模型檔案已封鎖",
+    ggufBody: "{model} 包含一般模型檔案不會有的內容。{note}",
+    ggufBlockedNote: "它可能讓模型給出下載或啟動有害程式的指令，因此無法載入。若要使用此模型，請為它設定您自己的聊天範本。",
+    loadAnyway: "仍要載入",
     enableAndContinue: "啟用並繼續",
   },
   tour: {
@@ -7978,7 +7995,7 @@ export const zhTW = {
     checking: "正在檢查…",
     installPrompt: "若要安裝 Unsloth，請按一下「開始使用」。",
     getStarted: "開始使用",
-    chatOnly: "僅聊天：安裝較小，不含訓練功能",
+    includeTraining: "同時安裝訓練功能（約 5 GB），也可以稍後再加入。",
     installLocation: "安裝位置：",
     changeLocation: "變更",
     useDefaultLocation: "使用預設值",
@@ -8017,6 +8034,7 @@ export const zhTW = {
         "正在為這台電腦的 GPU 下載 PyTorch 及其程式庫。這可能需要數分鐘。",
       wontTakeLong: "很快就好。",
       upgradeFailed: "無法升級為完整安裝",
+      keepCurrent: "暫不加入，繼續使用 Unsloth",
       updateFailed: "更新失敗",
     },
     closing: "正在關閉 Unsloth Desktop…",
@@ -8272,6 +8290,7 @@ export const zhTW = {
       ram: "{size} GB 記憶體",
       chat: "聊天",
       train: "訓練",
+      trainLater: "訓練（可稍後加入）",
       image: "圖像生成",
       video: "影片生成",
     },
@@ -8420,6 +8439,8 @@ export const zhTW = {
       queueStoppedDescription: "某個比較步驟失敗，其餘提示詞未傳送。",
       queueProgress: "提示詞 {current} / {total}",
       queuePausedDescription: "無法傳送下一則提示詞。請繼續佇列以重試。",
+      messageNotSent: "訊息未傳送",
+      documentFailedDescription: "無法處理 {name}。你仍可以不附上此檔案傳送。",
       messageNotQueued: "訊息未加入佇列",
       messageNotQueuedDescription: "聊天或設定已變更。請重新傳送。",
       queueStartFailed: "無法啟動提示詞佇列",
@@ -9496,6 +9517,7 @@ export const zhTW = {
       noModels: "沒有模型",
       ggufMlxOnly: "此裝置只能執行 GGUF 和 MLX 模型。",
       ggufOnly: "此裝置只能執行 GGUF 模型。",
+      needsFullInstall: "此安裝可執行 GGUF 模型。Safetensors 模型需要完整安裝。",
     },
     connections: {
       fallbackName: "供應商",
@@ -9643,6 +9665,9 @@ export const zhTW = {
       updating: "正在更新…",
     },
     deleteImpact: {
+      localCounting: "正在檢查哪些檔案屬於此模型…",
+      localFiles: "將刪除的檔案：{count} 個（{size}）",
+      localKept: "不屬於此模型，會留在資料夾中：{names}",
       namesPair: "{first} 和 {second}",
       namesMore: "{first}、{second} 及其他 {count} 個",
       blocked: "這些是 {models} 仍需要的共用資源，因此暫時無法移除。請先刪除那些模型。",

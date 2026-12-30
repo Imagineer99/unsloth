@@ -177,6 +177,7 @@ export const ko = {
     modelReady: "{model} 편집 준비 완료",
     failedModel: "{model} 준비에 실패했습니다",
     moreModels: "모든 모델과 설정으로 편집",
+    getAnother: "다른 모델 다운로드",
     thisComputer: "이 컴퓨터",
     connected: "연결됨",
     addReference: "참조 이미지 추가",
@@ -825,6 +826,7 @@ export const ko = {
     ask: "{tool}이(가) {host}에 연결하려고 합니다.",
     upload: "{tool}이(가) {host}에 {size}를 보냈으며 더 보내려고 합니다.",
     page: "모델이 {host}을(를) 열려고 합니다.",
+    pickSites: "이 메시지에서 허용:",
     allow: "이 채팅에서 허용",
     always: "항상 허용",
     deny: "거부",
@@ -2804,9 +2806,15 @@ export const ko = {
           "한도가 작을수록 메모리를 적게 사용합니다. 한도를 초과하는 녹음은 한도를 높이거나 ‘자동’을 선택해야 합니다. ‘음성’과 ‘받아쓰기’에서 사용하는 Qwen3-ASR에 적용됩니다.",
         sttContextTokens: "{count} 토큰",
         sttDeviceAuto: "GPU(사용 가능할 때)",
+        sttDeviceGpu: "GPU",
         sttDeviceCpu: "CPU RAM",
-        sttDeviceAutoDescription:
-          "GPU가 있으면 GPU를, 없으면 CPU를 사용합니다.",
+        sttDeviceAutoDescription: "채팅 모델 옆에 여유가 있으면 GPU를, 없으면 CPU를 사용합니다.",
+        sttDeviceGpuDescription:
+          "항상 GPU를 사용합니다. 채팅 모델이 이미 GPU를 채우고 있으면 채팅이 훨씬 느려집니다.",
+        sttDeviceBesideChat:
+          "채팅 모델이 GPU 메모리를 사용 중이라 지금은 CPU에서 실행됩니다. 바꾸려면 GPU를 선택하세요.",
+        sttDeviceSlowOnCpu:
+          "이 모델은 CPU에서 느려서 녹음 길이의 몇 배가 걸릴 수 있습니다. 더 작은 모델이 훨씬 빠릅니다.",
         sttDeviceCpuDescription:
           "모델을 시스템 RAM에 유지합니다. 변환은 느리지만 GPU 메모리를 쓰지 않습니다.",
         sttModelSearchPlaceholder: "모델 검색",
@@ -3029,6 +3037,7 @@ export const ko = {
         datasetsDescription: "미리보기와 처리에 사용할 Datasets 및 관련 의존성을 준비합니다.",
         mediaLabel: "이미지 및 동영상 모델",
         mediaDescription: "Diffusers와 모델 간 공유 의존성을 준비합니다.",
+        mediaAutomatic: "최근 14일 이내에 이미지 또는 동영상 모델이 로드되어 자동으로 켜졌습니다.",
         advanced: "고급",
         quantizationLabel: "이미지 양자화 사전 검사",
         quantizationDescription: "양자화된 이미지 모델을 처음 로드하기 전에 지원 여부를 확인합니다. RAM 사용량이 잠시 늘어날 수 있습니다.",
@@ -3098,7 +3107,7 @@ export const ko = {
           "API 요청에 지정된 GGUF 모델이 아직 다운로드되어 있지 않으면 해당 모델을 자동으로 다운로드합니다. 이 기능을 사용하면 API 키를 가진 사용자가 디스크 공간과 네트워크 대역폭을 사용할 수 있습니다.",
         keepKv: "해제 후에도 채팅 컨텍스트 유지",
         keepKvDescription:
-          "유휴 해제 전이나 이미지 또는 동영상 모델이 GPU를 사용하기 전에 KV 캐시를 저장해, 이어서 하는 채팅이 기록을 다시 읽지 않도록 합니다. 디스크를 최대 10GB 사용합니다.",
+          "유휴 해제 전이나 이미지 또는 동영상 모델이 GPU를 사용하기 전에 KV 캐시를 저장해, 이어서 하는 채팅이 기록을 다시 읽지 않도록 합니다. 디스크를 최대 32GB 사용합니다.",
         keepKvKeywords: "kv 캐시 컨텍스트 전환 이어서 이미지 동영상",
         apiOnly: "API가 불러온 모델만 해제",
         apiOnlyDescription:
@@ -3388,19 +3397,20 @@ export const ko = {
       fullInstall: {
         label: "설치 유형",
         description:
-          "채팅 전용(GGUF). 전체 설치에는 학습, 내보내기, 동영상, safetensors 모델, 더 많은 이미지 생성 기능이 추가됩니다.",
+          "가벼운 설치(GGUF). 전체 설치에는 학습, 내보내기, 동영상, safetensors 모델, 더 많은 이미지 생성 기능이 추가됩니다.",
         descriptionMlx:
-          "채팅 전용(GGUF/MLX). 전체 설치에는 학습, 내보내기, 동영상, safetensors 모델, 더 많은 이미지 생성 기능이 추가됩니다.",
+          "가벼운 설치(GGUF/MLX). 전체 설치에는 학습, 내보내기, 동영상, safetensors 모델, 더 많은 이미지 생성 기능이 추가됩니다.",
         descriptionCpu:
-          "채팅 전용(GGUF). 지원되는 GPU가 없어 전체 설치에는 CPU 학습이 추가됩니다.",
+          "가벼운 설치(GGUF). 지원되는 GPU가 없어 전체 설치에는 CPU 학습이 추가됩니다.",
         action: "전체 설치로 업그레이드",
         confirmTitle: "전체 설치로 업그레이드할까요?",
         confirmDescription:
-          "이 채팅 전용 설치는 GGUF 모델을 실행합니다. 전체 설치는 이 컴퓨터의 GPU에 맞는 PyTorch를 추가하여 학습, 내보내기, 동영상, safetensors 모델, 더 많은 이미지 생성 기능을 사용할 수 있게 합니다. 수 GB(디스크 공간 5GB 이상)를 다운로드하고 서버를 다시 시작합니다. 채팅, 모델, 설정은 유지됩니다. 몇 분 정도 걸릴 수 있습니다.",
+          "이 가벼운 설치는 GGUF 모델을 실행합니다. 전체 설치는 이 컴퓨터의 GPU에 맞는 PyTorch를 추가하여 학습, 내보내기, 동영상, safetensors 모델, 더 많은 이미지 생성 기능을 사용할 수 있게 합니다. 수 GB(디스크 공간 5GB 이상)를 다운로드하고 서버를 다시 시작합니다. 채팅, 모델, 설정은 유지됩니다. 몇 분 정도 걸릴 수 있습니다.",
         confirmDescriptionMlx:
-          "이 채팅 전용 설치는 GGUF/MLX 모델을 실행합니다. 전체 설치는 이 컴퓨터의 GPU에 맞는 PyTorch를 추가하여 학습, 내보내기, 동영상, safetensors 모델, 더 많은 이미지 생성 기능을 사용할 수 있게 합니다. 수 GB(디스크 공간 5GB 이상)를 다운로드하고 서버를 다시 시작합니다. 채팅, 모델, 설정은 유지됩니다. 몇 분 정도 걸릴 수 있습니다.",
+          "이 가벼운 설치는 GGUF/MLX 모델을 실행합니다. 전체 설치는 이 컴퓨터의 GPU에 맞는 PyTorch를 추가하여 학습, 내보내기, 동영상, safetensors 모델, 더 많은 이미지 생성 기능을 사용할 수 있게 합니다. 수 GB(디스크 공간 5GB 이상)를 다운로드하고 서버를 다시 시작합니다. 채팅, 모델, 설정은 유지됩니다. 몇 분 정도 걸릴 수 있습니다.",
         confirmDescriptionCpu:
-          "이 채팅 전용 설치는 GGUF 모델을 실행합니다. 이 컴퓨터에서 지원되는 GPU를 찾지 못했으므로 전체 설치는 CPU용 PyTorch를 추가하여 CPU에서 학습할 수 있게 합니다. CPU 학습은 GPU 학습보다 훨씬 느립니다. 디스크 공간이 5GB 이상 필요하며 서버를 다시 시작합니다. 채팅, 모델, 설정은 유지됩니다. 몇 분 정도 걸릴 수 있습니다.",
+          "이 가벼운 설치는 GGUF 모델을 실행합니다. 이 컴퓨터에서 지원되는 GPU를 찾지 못했으므로 전체 설치는 CPU용 PyTorch를 추가하여 CPU에서 학습할 수 있게 합니다. CPU 학습은 GPU 학습보다 훨씬 느립니다. 디스크 공간이 5GB 이상 필요하며 서버를 다시 시작합니다. 채팅, 모델, 설정은 유지됩니다. 몇 분 정도 걸릴 수 있습니다.",
+        runCommand: "Unsloth를 종료한 다음 설치된 컴퓨터에서 다음 명령을 실행하세요:",
         confirmAction: "업그레이드",
         keywords:
           "full install upgrade 설치 유형 전체 설치 업그레이드 채팅 전용 chat only gguf add training 학습 훈련 train fine-tune pytorch torch 내보내기 동영상 이미지 생성 safetensors",
@@ -3413,8 +3423,6 @@ export const ko = {
         confirmTitle: "이 설치를 복구할까요?",
         confirmDescription:
           "서버를 중지하고 설치 프로그램을 다시 실행하여 이 컴퓨터의 GPU에 맞는 PyTorch를 다시 설치합니다. 채팅과 설정은 유지됩니다. 몇 분 정도 걸릴 수 있습니다.",
-        confirmDescriptionChatOnly:
-          "서버를 중지하고 설치 프로그램을 다시 실행합니다. 이 설치는 채팅 전용이므로 설치 프로그램이 PyTorch를 포함한 전체 설치로도 업그레이드합니다(총 수 GB). 채팅과 설정은 유지됩니다. 몇 분 정도 걸릴 수 있습니다.",
         confirmAction: "지금 복구",
         recommendedTorch:
           "복구 권장: 이 설치의 PyTorch {torch}는 RTX 50 시리즈 GPU가 지원되는 관리형 {managedTorch}보다 오래되었습니다.",
@@ -6607,6 +6615,11 @@ export const ko = {
       knowledgeBaseHint: "새 채팅이 답변하기 전에 검색하는 문서입니다.",
       noKnowledgeBase: "없음",
       missingKnowledgeBase: "더 이상 존재하지 않는 지식 베이스",
+      folder: "폴더",
+      folderHint: "새 채팅이 이 프로젝트의 파일, 소스, 작업 폴더를 함께 사용합니다.",
+      noFolder: "없음",
+      newFolder: "새 폴더",
+      missingFolder: "더 이상 존재하지 않는 폴더",
       replyLanguage: "답변 언어",
       replyLanguageHint: "비워 두면 각 메시지의 언어로 답변합니다.",
       replyLanguagePlaceholder: "예: 스페인어",
@@ -7856,6 +7869,11 @@ export const ko = {
     notOnModelScopeBody: "{model}은(는) ModelScope에서 사용할 수 없어 보안 검사를 실행하지 못했고 그곳에서 로드할 수도 없습니다. 설정에서 모델 소스를 Hugging Face로 전환하세요.",
     checksFailedTitle: "보안 검사를 실행할 수 없습니다",
     checksFailedBody: "{source}에서 {model}을(를) 읽지 못해 보안 검사를 완료할 수 없었으며 로드할 수 없습니다. 연결과 토큰을 확인한 후 다시 시도하세요. {note}",
+    ggufTitle: "이 모델 파일에서 문제가 발견되었습니다",
+    ggufBlockedTitle: "모델 파일 차단됨",
+    ggufBody: "{model}에 일반 모델 파일에는 없는 내용이 있습니다. {note}",
+    ggufBlockedNote: "모델이 유해한 프로그램을 다운로드하거나 실행하는 명령을 알려 줄 수 있어 불러올 수 없습니다. 이 모델을 사용하려면 직접 만든 채팅 템플릿을 설정하세요.",
+    loadAnyway: "그래도 불러오기",
     enableAndContinue: "사용 설정 후 계속",
   },
   tour: {
@@ -7896,7 +7914,7 @@ export const ko = {
     checking: "확인 중...",
     installPrompt: "Unsloth를 설치하려면 시작하기를 클릭하세요.",
     getStarted: "시작하기",
-    chatOnly: "채팅 전용: 더 작은 설치 용량, 학습 기능 없음",
+    includeTraining: "학습 기능도 설치(약 5 GB). 나중에 추가할 수 있습니다.",
     installLocation: "설치 위치:",
     changeLocation: "변경",
     useDefaultLocation: "기본값 사용",
@@ -7936,6 +7954,7 @@ export const ko = {
         "이 컴퓨터의 GPU에 맞는 PyTorch와 라이브러리를 다운로드하는 중입니다. 몇 분 정도 걸릴 수 있습니다.",
       wontTakeLong: "금방 끝납니다.",
       upgradeFailed: "전체 설치로 업그레이드할 수 없습니다",
+      keepCurrent: "추가하지 않고 Unsloth 계속 사용",
       updateFailed: "업데이트 실패",
     },
     closing: "Unsloth Desktop을 닫는 중...",
@@ -8192,6 +8211,7 @@ export const ko = {
       ram: "RAM {size}GB",
       chat: "채팅",
       train: "학습",
+      trainLater: "학습(나중에 추가)",
       image: "이미지 생성",
       video: "동영상 생성",
     },
@@ -8340,6 +8360,8 @@ export const ko = {
       queueStoppedDescription: "비교 단계가 실패해 남은 프롬프트는 보내지 않았습니다.",
       queueProgress: "프롬프트 {current} / {total}",
       queuePausedDescription: "다음 메시지를 보내지 못했습니다. 대기열을 재개하여 다시 시도하세요.",
+      messageNotSent: "메시지를 보내지 않았습니다",
+      documentFailedDescription: "{name}을(를) 처리하지 못했습니다. 이 파일 없이도 보낼 수 있습니다.",
       messageNotQueued: "메시지가 대기열에 추가되지 않았습니다",
       messageNotQueuedDescription: "채팅 또는 설정이 변경되었습니다. 다시 보내세요.",
       queueStartFailed: "메시지 대기열을 시작하지 못했습니다",
@@ -9428,6 +9450,7 @@ export const ko = {
       noModels: "모델 없음",
       ggufMlxOnly: "이 기기에서는 GGUF 및 MLX 모델만 실행할 수 있습니다.",
       ggufOnly: "이 기기에서는 GGUF 모델만 실행할 수 있습니다.",
+      needsFullInstall: "이 설치는 GGUF 모델을 실행합니다. Safetensors 모델에는 전체 설치가 필요합니다.",
     },
     connections: {
       fallbackName: "제공업체",
@@ -9575,6 +9598,9 @@ export const ko = {
       updating: "업데이트하는 중…",
     },
     deleteImpact: {
+      localCounting: "이 모델에 속한 파일을 확인하는 중…",
+      localFiles: "삭제될 파일: {count}개 ({size})",
+      localKept: "이 모델의 파일이 아니므로 폴더에 남습니다: {names}",
       namesPair: "{first} 및 {second}",
       namesMore: "{first}, {second} 외 {count}개",
       blocked: "{models}에서 아직 필요한 공유 자산이므로 지금은 제거할 수 없습니다. 먼저 해당 모델을 삭제하세요.",

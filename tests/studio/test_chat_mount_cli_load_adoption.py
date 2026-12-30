@@ -256,6 +256,8 @@ def _build_harness(run_dir: Path) -> None:
     displaced = DISPLACED.read_text(encoding = "utf-8")
     assert "export function isDisplacedChatSelection(" in displaced
     assert "\nimport " not in displaced
+    file_access = _between(source, "const fileAccessByLoad =", "type PendingReplacementRollback =")
+    assert "function rememberFileAccess(" in file_access
     poll = _between(source, "const CLI_LOAD_POLL_IDLE_MS", "function parseTrailingEpoch(")
     assert "async function waitForServerModel(" in poll
     sync = _between(
@@ -288,6 +290,8 @@ def _build_harness(run_dir: Path) -> None:
         + "\n"
         + gate
         + "\n"
+        + file_access
+        + "export { rememberFileAccess };\n"
         + poll
         + "\n"
         + sync
@@ -297,7 +301,7 @@ def _build_harness(run_dir: Path) -> None:
     )
 
 
-def _run(script_body: str) -> dict:
+def _run(script_body: str, fails: bool = False) -> dict:
     _require_node()
     TEMP.mkdir(parents = True, exist_ok = True)
     # Own directory per invocation: a shared file lets one runner read another's rewrite.
@@ -311,6 +315,7 @@ def _run(script_body: str) -> dict:
           EVENTS,
           beginServerModelWait,
           refresh,
+          rememberFileAccess,
           setScenario,
           setStoreState,
           storeState,
@@ -388,7 +393,11 @@ def _run(script_body: str) -> dict:
     )
     assert completed.returncode == 0, f"stderr: {completed.stderr}\nstdout: {completed.stdout}"
     last = [line for line in completed.stdout.strip().splitlines() if line.strip()][-1]
-    return json.loads(last)
+    out = json.loads(last)
+    errors = [event for event in out["events"] if event["kind"] == "modelsError"]
+    # Such as "X is not defined": the hook uses a name that _build_harness does not copy yet.
+    assert fails or not errors, f"the refresh failed: {errors}"
+    return out
 
 
 MOUNT = """
@@ -565,6 +574,28 @@ def test_mount_still_adopts_a_settled_model_with_no_load_in_flight():
     assert [event["kind"] for event in out["events"]].count("status") == 1
 
 
+@pytest.mark.parametrize(
+    "load_id, token, expires", [("picked", "file-token", 123), ("other-window", None, None)]
+)
+def test_mount_gives_back_the_file_access_of_the_load_it_adopts(load_id, token, expires):
+    """Reload needs the token of the file that this window picked, and never another load's."""
+    out = _run(
+        """
+        rememberFileAccess("picked", "file-token", 123);
+        setScenario({
+          models: [{ id: "%(incoming)s" }],
+          status: () => ({ ...SETTLED_ON_INCOMING, native_load_id: "%(load_id)s" }),
+        });
+        """
+        % {"incoming": INCOMING, "load_id": load_id}
+        + MOUNT
+        + "        await mount;\n"
+    )
+    assert out["checkpoint"] == INCOMING
+    patches = [e["patch"] for e in out["events"] if e["kind"] == "setState"]
+    assert {"activeNativePathToken": token, "activeNativePathExpiresAtMs": expires} in patches
+
+
 def test_a_failing_lora_scan_takes_the_model_list_with_it():
     """The three reads share one Promise.all, so a LoRA failure also skips setModels."""
     out = _run(
@@ -577,10 +608,13 @@ def test_a_failing_lora_scan_takes_the_model_list_with_it():
         setStoreState(emptyStore());
         await refresh({ includeLoras: true });
         """
-        % {"outgoing": OUTGOING}
+        % {"outgoing": OUTGOING},
+        fails = True,
     )
     assert out["models"] == []
-    assert [event["kind"] for event in out["events"]].count("modelsError") == 1
+    assert [e["message"] for e in out["events"] if e["kind"] == "modelsError"] == [
+        "lora scan failed"
+    ]
 
 
 def test_the_mount_refresh_does_not_wait_on_the_lora_inventory():

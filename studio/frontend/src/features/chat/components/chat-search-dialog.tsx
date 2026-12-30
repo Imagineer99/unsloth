@@ -183,6 +183,7 @@ interface MenuEntry {
 }
 
 const SEARCH_SURFACE = ".chat-search-surface";
+const NO_CHATS: ChatSearchItem[] = [];
 
 /** A workspace can supply its own conversations while keeping the same
  * shortcut, matching, keyboard selection and modal focus behavior. */
@@ -252,11 +253,6 @@ function SearchDialog({ scope, catalog = EMPTY_CATALOG }: {
   const deferredQuery = useDeferredValue(query);
   // The deferred value must not hold a previous filter over a reopened dialog.
   const activeQuery = query === "" ? "" : deferredQuery;
-  const unloadedIds = useMemo(
-    () => isOpen ? items.flatMap((item) => item.unloadedThreadIds ?? []) : [],
-    [isOpen, items],
-  );
-  const unloaded = useUnloadedChatMatches(query, unloadedIds);
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const actionsFor = useChatRowActionsStore((s) => s.actionsFor);
@@ -332,6 +328,7 @@ function SearchDialog({ scope, catalog = EMPTY_CATALOG }: {
         : item;
     });
   }, [items, t]);
+  const unloaded = useUnloadedChatMatches(query, isOpen ? chats : NO_CHATS);
 
   const rowsByKind = useMemo<Record<Exclude<ChatSearchKind, "chats">, Row[]>>(() => {
     const newestChat = new Map<string, number>();

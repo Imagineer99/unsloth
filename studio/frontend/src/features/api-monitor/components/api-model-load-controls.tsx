@@ -283,7 +283,7 @@ export const ApiModelLoadControls = steady(function ApiModelLoadControls({
     (!(runtimeVariant && activeGgufVariant) ||
       ggufVariantsMatch(runtimeVariant, activeGgufVariant));
 
-  const pickerSource = useMemo<ComposerModelPickerSource>(
+  const closedSource = useMemo<ComposerModelPickerSource>(
     () => ({
       models,
       loraModels,
@@ -304,7 +304,7 @@ export const ApiModelLoadControls = steady(function ApiModelLoadControls({
         }
       },
       externalConnections: NO_CONNECTIONS,
-      open: selectorOpen && !unloading,
+      open: false,
       onOpenChange: setSelectorOpen,
       configRequest,
       onConfigRequestAdopted: onConfigRequestAdopted ?? (() => undefined),
@@ -338,8 +338,6 @@ export const ApiModelLoadControls = steady(function ApiModelLoadControls({
       busy,
       handleEject,
       onEjectAll,
-      selectorOpen,
-      unloading,
       configRequest,
       onConfigRequestAdopted,
       refreshLocalModels,
@@ -354,6 +352,10 @@ export const ApiModelLoadControls = steady(function ApiModelLoadControls({
       effectiveModel,
       activeGgufVariant,
     ],
+  );
+  const pickerSource = useMemo(
+    () => ({ ...closedSource, open: selectorOpen && !unloading }),
+    [closedSource, selectorOpen, unloading],
   );
 
   return (
