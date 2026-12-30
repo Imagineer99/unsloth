@@ -7,7 +7,7 @@ permissions:
 jobs:
   chromium:
     if: github.repository == 'Imagineer99/unsloth'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       BASE: e827e5afa8c298e4ea1c87c31df55f0e8f7a9539
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 5
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
@@ -26,8 +26,8 @@ jobs:
           python-version: '3.14'
       - name: Install test dependencies
         run: |
-          test "$(git rev-parse HEAD^)" = "$CANDIDATE"
-          test "$(git rev-parse HEAD^^)" = "$BASE"
+          test "$(git rev-parse "$CANDIDATE")" = "$CANDIDATE"
+          test "$(git rev-parse "$CANDIDATE"^)" = "$BASE"
           python -m pip install -q -r .github/reset-check/requirements.txt
           python -m playwright install chromium
       - name: Compare Settings reset against SQLite after real backup restore
