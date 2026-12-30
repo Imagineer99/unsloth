@@ -1113,6 +1113,8 @@ async fn studio_local_image_submission_uses_protected_vision_after_loading() {
             let (runtime, attachment) = server.controller(directory.path()).await;
             let controller = &attachment.controller;
             let session = runtime.current("local-boundary").unwrap();
+            let mut view = controller.open_view(api::ViewDetail::Full).unwrap();
+            view.next().await.unwrap();
             assert_eq!(controller.input_context().unwrap().1, !loaded_vision);
             let mut png = std::io::Cursor::new(Vec::new());
             image::DynamicImage::new_rgb8(1, 1)
@@ -1155,10 +1157,18 @@ async fn studio_local_image_submission_uses_protected_vision_after_loading() {
                 let error = completion.outcome().await.unwrap().unwrap_err();
                 assert!(error.to_string().contains("does not accept image input"));
                 assert!(server.evidence.lock().unwrap().inference.is_empty());
+                let completed = loop {
+                    if let api::ViewItem::Completed(value) = view.next().await.unwrap().item {
+                        break value;
+                    }
+                };
+                assert_eq!(completed.request_id, request);
+                assert_eq!(completed.stop_reason, "image_unsupported");
             }
             assert_eq!(controller.input_context().unwrap().1, loaded_vision);
             assert!(server.studio.protection("local-boundary").is_none());
             assert_eq!(server.evidence.lock().unwrap().releases.len(), 1);
+            drop(view);
             drop(session);
             attachment.release().await.unwrap();
             runtime.shutdown().await.unwrap();
