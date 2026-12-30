@@ -393,7 +393,7 @@ def _escapes(path: str, cwd: str) -> bool:
         for name in path.split("/")
     ]
     resolved = os.path.normpath(os.path.join(cwd, "/".join(names)))
-    return resolved != cwd and not resolved.startswith(cwd.rstrip("/") + "/")
+    return resolved != cwd and not resolved.startswith(cwd.rstrip(os.sep) + os.sep)
 
 
 def _outside(parts: list[_Part], cwd: str) -> bool | None:

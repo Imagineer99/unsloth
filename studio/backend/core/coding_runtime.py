@@ -15,6 +15,7 @@ import logging
 import os
 import secrets
 import struct
+import subprocess
 import sys
 from pathlib import Path
 import tempfile
@@ -121,6 +122,18 @@ def _studio_origin(request) -> str | None:
             "UNSLOTH_MIMIR_STUDIO_URL must be a plain loopback address such as http://127.0.0.1:8888.",
         )
     return origin.rstrip("/")
+
+
+def _hand_over(fd: int) -> tuple[int, dict[str, Any]]:
+    """The number a child knows this descriptor by, and the spawn options that give it to that child only."""
+    if sys.platform != "win32":
+        return fd, {"pass_fds": (fd,)}
+    import msvcrt
+
+    handle = msvcrt.get_osfhandle(fd)
+    os.set_handle_inheritable(handle, True)
+    startup = subprocess.STARTUPINFO(lpAttributeList = {"handle_list": [handle]})
+    return handle, {"startupinfo": startup}
 
 
 class CodingRuntime:
@@ -303,7 +316,7 @@ class CodingRuntime:
         """Point Mimir's Studio-local provider at this server's listening socket.
 
         The origin comes from the socket (or UNSLOTH_MIMIR_STUDIO_URL), never the
-        Host header. The pipe bootstrap is POSIX-only; other hosts still run Coding.
+        Host header.
         """
         origin = _studio_origin(request)
         if not origin:
@@ -311,7 +324,7 @@ class CodingRuntime:
         if not current_account().is_signed_in_owner:
             raise CodingRuntimeError("denied", "Sign in to Studio to use Code.")
         self._connection_origin = origin
-        if os.name != "posix" or os.environ.get("UNSLOTH_MIMIR_LOCAL_SERVING") == "0":
+        if os.environ.get("UNSLOTH_MIMIR_LOCAL_SERVING") == "0":
             return
         # Setup, process publication and shutdown share one linearization lock.
         async with self._start_lock:
@@ -430,6 +443,7 @@ class CodingRuntime:
                     )
                     environment["MIMIR_HOST_CONFIG"] = str(catalog)
                 read_fd = write_fd = None
+                handover: dict[str, Any] = {}
                 try:
                     if self.local_serving is not None:
                         bootstrap = json.dumps(
@@ -443,7 +457,12 @@ class CodingRuntime:
                         read_fd, write_fd = os.pipe()
                         # Fit an atomic write before spawning; no buffered writer
                         # or credential-bearing environment survives into Mimir.
-                        if len(bootstrap) > min(4096, os.fpathconf(write_fd, "PC_PIPE_BUF")):
+                        atomic = (
+                            os.fpathconf(write_fd, "PC_PIPE_BUF")
+                            if hasattr(os, "fpathconf")
+                            else 4096
+                        )
+                        if len(bootstrap) > min(4096, atomic):
                             raise CodingRuntimeError(
                                 "invalid",
                                 "Coding couldn't pass Studio's local model settings to its coding agent.",
@@ -452,7 +471,8 @@ class CodingRuntime:
                             raise OSError("Incomplete private bootstrap write")
                         os.close(write_fd)
                         write_fd = None
-                        environment["MIMIR_STUDIO_LOCAL_FD"] = str(read_fd)
+                        descriptor, handover = _hand_over(read_fd)
+                        environment["MIMIR_STUDIO_LOCAL_FD"] = str(descriptor)
                     self.process = await asyncio.create_subprocess_exec(
                         self.executable,
                         "plugin",
@@ -463,7 +483,7 @@ class CodingRuntime:
                         stderr = asyncio.subprocess.PIPE,
                         limit = MAX_FRAME + 4,
                         env = environment,
-                        pass_fds = (read_fd,) if read_fd is not None else (),
+                        **handover,
                     )
                 finally:
                     # Native consumes/closes its transferred copy before plugins
