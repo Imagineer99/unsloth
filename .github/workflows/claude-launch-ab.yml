@@ -1,0 +1,45 @@
+# Disposable repro workflow. Delete after validation.
+
+name: "Windows Claude launcher A/B"
+
+on:
+  push:
+    branches:
+      - "fix/claude-launch-ab-28377-nq8gsa"
+
+permissions:
+  contents: read
+
+jobs:
+  repro:
+    name: "Targeted repro"
+    runs-on: "windows-latest"
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.13"
+
+      - name: "Verify pinned revisions and compile harmless probe"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'e827e5afa8c298e4ea1c87c31df55f0e8f7a9539'
+          $head = 'cac877ae13081e967b81dbb21ced236ce878ed94'
+          if ((git rev-parse HEAD~1) -ne $head -or (git rev-parse HEAD~2) -ne $base) { throw 'Unexpected revisions' }
+          Write-Host "Main $base | Candidate $head"
+          python -c "import pathlib,subprocess,sys; [pathlib.Path(name+'.py').write_bytes(subprocess.check_output(['git','show',ref+':studio/backend/utils/claude_desktop.py'])) for name,ref in zip(['before','after'],sys.argv[1:])]" $base $head
+          if ($LASTEXITCODE) { throw 'Cannot extract launchers' }
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe LauncherProbe.cs
+          if ($LASTEXITCODE) { throw 'Probe compilation failed' }
+
+      - name: "Confirm negative baseline and fixed launcher outcomes"
+        shell: pwsh
+        run: |
+          python -u native_ab.py
+
