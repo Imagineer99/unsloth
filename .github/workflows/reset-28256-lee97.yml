@@ -1,0 +1,51 @@
+name: Reset after restore 28256 A-B
+on:
+  push:
+    branches: [fix/reset-28256-e827-lee97]
+permissions:
+  contents: read
+jobs:
+  chromium:
+    if: github.repository == 'Imagineer99/unsloth'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BASE: e827e5afa8c298e4ea1c87c31df55f0e8f7a9539
+      CANDIDATE: 205635dcf164d75591c42562de48bac6c4ba220e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - name: Install test dependencies
+        run: |
+          test "$(git rev-parse HEAD^)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^^)" = "$BASE"
+          python -m pip install -q -r .github/reset-check/requirements.txt
+          python -m playwright install chromium
+      - name: Compare Settings reset against SQLite after real backup restore
+        run: |
+          for side in base candidate; do
+            sha=$BASE
+            if [ "$side" = candidate ]; then sha=$CANDIDATE; fi
+            echo "Testing $side $sha"
+            git worktree add --detach "$RUNNER_TEMP/$side" "$sha"
+            root="$RUNNER_TEMP/$side"
+            cp .github/reset-check/review.* "$root/studio/frontend/"
+            (
+              cd "$root/studio/frontend"
+              npm ci --ignore-scripts --no-audit --no-fund
+              if [ "$side" = candidate ]; then
+                node --test tests/general-settings-token-sync.test.ts tests/device-settings-sync.test.ts
+              fi
+              node review.mjs > "$RUNNER_TEMP/$side-build.log"
+            )
+            UNSLOTH_STUDIO_HOME="$RUNNER_TEMP/home-$side" PYTHONPATH="$root/studio/backend:$root/studio/backend/tests" python -u .github/reset-check/check.py "$root" dist "$side"
+          done
