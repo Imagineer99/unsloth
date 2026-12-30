@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { loadSavedPage, savedPages } from "../src/features/chat/live/python-page.ts";
+
+const VERSION = "a".repeat(64);
+const PAGE = { sessionId: "chat", file: "beam.html", version: VERSION };
+
+test("only a block that holds nothing but a file name means a saved page", () => {
+  const result = { text: "", images: [], sessionId: "chat", files: [{ name: "beam.html", size: 1, version: VERSION }] };
+  const messages = [{ id: "m0", metadata: {}, parts: [{ type: "tool-call", toolName: "python", result }] }];
+  for (const source of ["<p>beam.html</p>", "beam", "beam.html\nother.html", "https://example.com/beam.html", "notes.txt"]) {
+    assert.equal(savedPages(source, messages, "m0", 1), null, source);
+  }
+  for (const source of [" beam.html \n", "./beam.html", "/mnt/data/beam.html", "C:\\work\\beam.html", "sandbox:/beam.html"]) {
+    assert.deepEqual(savedPages(source, messages, "m0", 1), [PAGE], source);
+  }
+});
+
+test("an exact path beats a recent basename, and ambiguous aliases aren't guessed", () => {
+  const messages = ["one", "two"].map((id) => ({
+    id,
+    parts: [{
+      type: "tool-call", toolName: "python",
+      result: { text: "", images: [], sessionId: "chat", files: [{ name: id + "/index.html", size: 1, version: VERSION }] },
+    }],
+  }));
+  assert.deepEqual(savedPages("./one/index.html", messages, "two", 1), [{ ...PAGE, file: "one/index.html" }]);
+  assert.deepEqual(savedPages("index.html", messages, "two", 1), [{ sessionId: "chat", file: "index.html" }]);
+});
+
+test("a listed project page stays in its original folder", () => {
+  const result = { text: "", images: [], sessionId: "project-p", folder: 3, files: [{ name: "beam.html", version: VERSION }] };
+  const messages = [{ id: "m", parts: [{ type: "tool-call", toolName: "python", result }] }];
+  assert.deepEqual(savedPages("beam.html", messages, "m", 1), [{ ...PAGE, sessionId: "project-p@3" }]);
+});
+
+test("a page is loaded in its version, or not at all", async () => {
+  const asked: string[] = [];
+  const answer = (status: number) => async (address: string) => {
+    asked.push(new URL(address, "http://studio").search);
+    return new Response("<p>one</p>", { status });
+  };
+  assert.deepEqual(await loadSavedPage([PAGE], answer(200)), { ...PAGE, source: "<p>one</p>" });
+  assert.ok(asked[0].includes(`version=${VERSION}`), asked[0]);
+  assert.equal(await loadSavedPage([PAGE], answer(404)), "fileMissing");
+});

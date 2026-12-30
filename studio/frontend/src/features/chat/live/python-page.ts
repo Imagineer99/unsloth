@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
+
+import {
+  SANDBOX_FILE_TOOLS,
+  SANDBOX_RUN_TOOLS,
+  type SandboxFile,
+  folderSession,
+  isSandboxToolResult,
+  replySandboxSession,
+} from "../../../components/assistant-ui/sandbox-files.ts";
+import { embedSandboxImages } from "../../../components/assistant-ui/sandbox-html-images.ts";
+import type { SandboxHtmlTarget } from "../../../components/assistant-ui/sandbox-html-open.ts";
+import { findLiveFences } from "./live-fences.ts";
+import { fileNameOf, pageFileName } from "./live-text.ts";
+
+export type SavedPage = SandboxHtmlTarget & { version?: string };
+export type LoadedPage = SavedPage & { source: string };
+export type PageFault = "fileMissing" | "fileTooLarge" | "failed";
+
+export type MessageWithFiles = Parameters<typeof replySandboxSession>[0] & { id: string };
+
+const VERSION_RE = /^[0-9a-f]{64}$/;
+const KEY_LENGTH = 24;
+const PICTURES_MS = 10_000;
+
+function listedFiles(part: unknown): SavedPage[] {
+  const { toolName, result } = part as { toolName?: unknown; result?: unknown };
+  if (typeof toolName !== "string" || !SANDBOX_FILE_TOOLS.has(toolName) || !isSandboxToolResult(result)) return [];
+  const sessionId = folderSession(result);
+  const { files } = result as { files?: SandboxFile[] | null };
+  return (files ?? []).map(({ name, version = "" }) =>
+    VERSION_RE.test(version) ? { sessionId, file: name, version } : { sessionId, file: name },
+  );
+}
+
+export function savedPages(
+  source: string,
+  messages: readonly MessageWithFiles[],
+  messageId: string,
+  partIndex: number,
+): SavedPage[] | null {
+  const named = pageFileName(source);
+  if (named === null) return null;
+  const at = messages.findIndex(({ id }) => id === messageId);
+  if (at === -1) return [];
+  const path = named
+    .split(/[\\/]/)
+    .filter((part) => part && part !== ".")
+    .join("/");
+  const before = messages[at].parts.slice(0, partIndex);
+  const current = before.flatMap(listedFiles).reverse();
+  const own = current.find(({ file }) => file === path);
+  if (own) return [own];
+  const sessionId = replySandboxSession(messages[at]);
+  const now = sessionId === undefined ? [] : [{ sessionId, file: path }];
+  const previous = messages.slice(0, at).flatMap(({ parts }) => parts.flatMap(listedFiles)).reverse();
+  let earlier = previous.find(({ file }) => file === path);
+  if (!earlier) {
+    const name = fileNameOf(path);
+    const matches = [...current, ...previous].filter(({ file }) => fileNameOf(file) === name);
+    const newest = matches[0];
+    if (!newest) return sessionId && name !== path ? [...now, { sessionId, file: name }] : now;
+    if (matches.some(({ file }) => file !== newest.file)) return now;
+    if (current.includes(newest)) return [newest];
+    earlier = newest;
+  }
+  const unlisted = before.some((part) => {
+    const { toolName } = part as { toolName?: unknown };
+    return typeof toolName === "string" && SANDBOX_RUN_TOOLS.has(toolName) && listedFiles(part).length === 0;
+  });
+  return unlisted ? [...now, earlier] : [earlier];
+}
+
+export function savedPageKey(page: SavedPage | undefined): string | null {
+  return page?.version?.slice(0, KEY_LENGTH) ?? null;
+}
+
+export function showsPage(
+  parts: readonly { type: string; text?: string }[],
+  file: string,
+  pages?: boolean,
+): boolean {
+  const changes = parts.flatMap(listedFiles).filter((page) => page.file === file);
+  const version = changes.pop()?.version;
+  const isLast = (page: SavedPage) => !page.version || !version || page.version === version;
+  return parts.some(
+    ({ type, text }, index) =>
+      type === "text" &&
+      findLiveFences(text ?? "", pages).some(
+        ({ kind, source }) =>
+          kind === "page" &&
+          savedPages(source, [{ id: "", parts }], "", index)?.some((page) => page.file === file && isLast(page)),
+      ),
+  );
+}
+
+export async function loadSavedPage(
+  pages: readonly SavedPage[],
+  fetchFile: (address: string) => Promise<Response>,
+): Promise<LoadedPage | PageFault> {
+  try {
+    for (const page of pages) {
+      const { sessionId, file, version } = page;
+      const query = new URLSearchParams({ session_id: sessionId, filename: file, ...(version && { version }) });
+      const response = await fetchFile(`/api/inference/sandbox-page?${query}`);
+      if (response.ok) return { ...page, source: await response.text() };
+      if (response.status === 413) return "fileTooLarge";
+      if (response.status !== 404 && response.status !== 403) return "failed";
+    }
+    return "fileMissing";
+  } catch {
+    return "failed";
+  }
+}
+
+export function withPictures(
+  source: string,
+  target: SandboxHtmlTarget,
+  fetchFile: typeof fetch,
+  signal?: AbortSignal,
+): Promise<string> {
+  return embedSandboxImages(source, target, fetchFile, { signal, deadlineMs: PICTURES_MS }).catch(() => source);
+}

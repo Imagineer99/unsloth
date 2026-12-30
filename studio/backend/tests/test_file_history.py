@@ -2108,6 +2108,16 @@ def test_a_file_is_not_put_back_over_another_spelling_the_user_made(chat):
     assert (workdir / "Notes.md").read_text(encoding = "utf-8") == "by hand\n"
 
 
+def test_a_stored_page_version_is_read_only_from_its_own_folder(chat, tmp_path):
+    workdir, history = chat
+    file_history.set_turn("chat-1", "u1")
+    _edit("page.html", "", "<p>one</p>\n")
+    _edit("page.html", "one", "two")
+    digest = hashlib.sha256(b"<p>one</p>\n").hexdigest()
+    assert history.read_version(str(workdir), "page.html", digest) == b"<p>one</p>\n"
+    assert history.read_version(str(tmp_path), "page.html", digest) is None
+
+
 def _use_zlib(monkeypatch, compress):
     monkeypatch.setattr(file_history, "_zstd", None, raising = False)
     monkeypatch.setattr(
