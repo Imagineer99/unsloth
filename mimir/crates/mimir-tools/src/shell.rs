@@ -3101,6 +3101,9 @@ mod tests {
         let workspace = tempfile::tempdir().expect("workspace");
         let destination = workspace.path().join("nested");
         std::fs::create_dir(&destination).expect("nested directory");
+        let destination = destination
+            .canonicalize()
+            .expect("canonical nested directory");
         let mut ctx = test_ctx("native-shell-state");
         ctx.working_dir = workspace.path().to_path_buf();
         let first = ShellTool
