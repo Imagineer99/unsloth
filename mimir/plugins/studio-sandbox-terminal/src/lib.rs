@@ -604,13 +604,14 @@ impl Terminal {
         else {
             return ai::ToolPreExecutionOutcome::Continue(input);
         };
-        let mut mode = self.permissions.mode();
-        if matches!(mode, Mode::Off | Mode::Full) && planning(context).await {
-            mode = Mode::Auto;
+        let mode = self.permissions.mode();
+        let mut arguments = vec![mode.argument()];
+        if planning(context).await {
+            arguments.push("plan".into());
         }
         let request = serde_json::to_string(&call).expect("a call serializes");
         let (check, said) = match &self.mcp {
-            Some(runner) => runner.check(context, request, &[mode.argument()]).await,
+            Some(runner) => runner.check(context, request, &arguments).await,
             None => (None, String::new()),
         };
         mcp_outcome(verdict(mode, check), &said, input)

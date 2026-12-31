@@ -6,14 +6,17 @@ import os
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-# The backend logs to sys.stdout.
-sys.stdout = open(os.devnull, "w", encoding = "utf-8")
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    # Keep backend logs off the helper's output stream.
+    sys.stdout = open(os.devnull, "w", encoding = "utf-8")
 
 
-def check(mode: str, server_id: str, tool: str, arguments: dict) -> tuple[int, str]:
+def check(
+    mode: str, server_id: str, tool: str, arguments: dict, *, plan: bool = False
+) -> tuple[int, str]:
     from core.inference import mcp_client, tools
-    from core.inference.mcp_permissions import needs_approval
+    from core.inference.mcp_permissions import needs_approval, says_it_only_reads
     from storage import mcp_servers_db
 
     row = mcp_servers_db.get_server(server_id)
@@ -27,6 +30,11 @@ def check(mode: str, server_id: str, tool: str, arguments: dict) -> tuple[int, s
     if saved:
         mcp_client.cache_tools(server_id, saved["tools"])
     name = f"mcp__{server_id}__{tool}"
+    if plan:
+        listed = saved["tools"] if saved else []
+        descriptor = next((item for item in listed if item.get("name") == tool), None)
+        if not says_it_only_reads(tool, descriptor) or tools.mcp_arguments_are_risky(name, arguments):
+            return 125, "Only read-only MCP tools can run while planning."
     asks = mode != "full" and needs_approval(
         name,
         arguments,
@@ -39,12 +47,18 @@ def check(mode: str, server_id: str, tool: str, arguments: dict) -> tuple[int, s
 
 def main() -> int:
     try:
-        [mode] = sys.argv[1:]
+        mode, *options = sys.argv[1:]
+        if options not in ([], ["plan"]):
+            raise ValueError("Unknown session mode.")
         if mode not in {"ask", "auto", "off", "full"}:
             raise ValueError("Unknown permission mode.")
         request = json.load(sys.stdin)
         status, said = check(
-            mode, request["server"], request["tool"], request.get("arguments") or {}
+            mode,
+            request["server"],
+            request["tool"],
+            request.get("arguments") or {},
+            plan = bool(options),
         )
     except Exception as exc:
         status, said = 125, str(exc)

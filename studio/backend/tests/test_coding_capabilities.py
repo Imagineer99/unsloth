@@ -86,6 +86,32 @@ def test_an_mcp_tool_follows_the_permission_saved_for_chat(saved, ask, auto):
     assert _asks("auto", "not-from-studio", "delete_note", arguments) == 0
 
 
+def test_planning_checks_the_listed_tool_even_with_a_saved_grant():
+    from coding_mcp_check import check
+
+    mcp_servers_db.create_server(
+        "plans",
+        "Plans",
+        "https://example.org/mcp",
+    )
+    mcp_servers_db.update_server(
+        "plans", {"tool_permissions_json": json.dumps({"delete_note": "allow"})}
+    )
+    server = mcp_servers_db.get_server("plans")
+    assert check("auto", "plans", "delete_note", {})[0] == 0
+    assert check("full", "plans", "list_notes", {}, plan = True)[0] == 125
+    tools = [
+        {"name": name, "annotations": {"readOnlyHint": True}}
+        for name in ("list_notes", "delete_note")
+    ]
+    mcp_servers_db.save_tools(server, json.dumps({"tools": tools}))
+    for mode in ("full", "off", "auto", "ask"):
+        assert check(mode, "plans", "delete_note", {}, plan = True)[0] == 125
+    assert check("auto", "plans", "list_notes", {}, plan = True)[0] == 0
+    mcp_servers_db.update_server("plans", {"disabled_tools_json": '["list_notes"]'})
+    assert check("full", "plans", "list_notes", {}, plan = True)[0] == 125
+
+
 def test_an_mcp_check_that_fails_refuses_the_call():
     helper = Path(__file__).parents[1] / "coding_mcp_check.py"
     for mode, request in (("auto", "not json"), ("other", "{}")):
