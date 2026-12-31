@@ -442,6 +442,8 @@ def run_recovery_scenarios(
         "title", str(uncertain_project)
     )
     prompt(page).fill("RECOVERY_UNCONFIRMED_OPENING_TEXT_NOT_SENT")
+    # The landing prompt accepts text before the new project is ready to send.
+    expect(page.get_by_role("button", name = "Send", exact = True)).to_be_enabled(timeout = 60000)
     with page.expect_request(
         lambda request: request.url == create_url and request.method == "POST", timeout = 60000
     ) as creating:
