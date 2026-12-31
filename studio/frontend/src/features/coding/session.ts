@@ -175,7 +175,7 @@ export function createCodingSession(
   function switchDraft(next: string) {
     const currentKey = state.active ? `chat:${state.active.id}` : landingKey(state.project);
     if (currentKey === next) return state.draft;
-    if (hasInput()) drafts.set(currentKey, state.draft);
+    if (hasInput() || state.draft.hasPendingInput()) drafts.set(currentKey, state.draft);
     const draft = drafts.get(next);
     drafts.delete(next);
     return draft ?? createInputDraft();

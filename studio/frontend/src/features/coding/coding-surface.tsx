@@ -40,7 +40,7 @@ import { ProjectOverlapDialog } from "./project-overlap-dialog";
 import { CodingRecoveryControls } from "./recovery-controls";
 import { useCodingPanel } from "./panel-controller";
 import { StatusCard, useStatusCardPinned } from "./status-card";
-import { codingRunAdapter } from "./run-runtime";
+import { codingRunAdapter, retryCodingDraft } from "./run-runtime";
 import {
   type CodingRun,
   type CodingRunState,
@@ -77,9 +77,11 @@ const alert =
 function StatusNotices({
   state,
   run,
+  draft,
   canAct,
 }: {
   state: CodingRunState;
+  draft: CodingInputDraft;
   run: ReturnType<typeof createCodingRun> | null;
   canAct: boolean;
 }) {
@@ -214,7 +216,7 @@ function StatusNotices({
                 state.stopping || state.storageError || state.reconcilingAction,
               )
             }
-            onClick={() => void run?.retrySubmission()}
+            onClick={() => run && void retryCodingDraft(run, draft)}
           >
             Retry
           </Button>
@@ -296,6 +298,9 @@ export function CodingSurface({
     run?.subscribe ?? (() => () => {}),
     run?.getSnapshot ?? (() => null),
   );
+  const unsent = useSyncExternalStore(draft.subscribe, draft.getUnsent);
+  // A reopened view may still own the durable retry for the same send.
+  const recovery = state?.uncertainSubmission ? null : state?.rejectedSubmission ?? unsent;
   const { refreshGit } = useCodingPanel();
   const requestId = state?.native?.active_request;
   const priorRequest = useRef(requestId);
@@ -690,15 +695,16 @@ export function CodingSurface({
                       className="flex flex-col gap-1 text-xs empty:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       data-testid="coding-event-status"
                     >
-                      {state.rejectedSubmission && (
+                      {recovery && (
                         <CodingUnsentDraft
-                          input={state.rejectedSubmission}
+                          input={recovery}
                           draft={draft}
                           canEdit={canEdit}
                           onRestore={() => run?.clearRejectedSubmission()}
                         />
                       )}
                       <StatusNotices
+                        draft={draft}
                         state={state}
                         run={run}
                         canAct={!sendBlocked}

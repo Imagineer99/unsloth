@@ -573,8 +573,10 @@ pre-admission rejection; read/write/readback/cleanup failures disable sending.
 If storage fails before HTTP, the eagerly-cleared assistant-ui composer text is
 retained separately as a **known-unsent draft**, not a transcript row or uncertain
 submission. A selectable, read-only `coding-unsent-draft` field in the transcript lets the user copy it
-before leaving/reopening. This draft is in-memory only because storage failed;
-nothing is sent or retried automatically.
+or restore it when the composer is empty. A known-unsent prompt stays in memory
+with its source chat across sidebar switches, including when a project check
+finishes after leaving. The next explicit Send or Retry takes over the recovery slot for that chat.
+A page reload drops it. Switching chats never sends or retries it.
 
 During a send, the transcript shows the outgoing message while awaiting its native row. Delivery uncertainty appears below it with Retry only after an unconfirmed response.
 

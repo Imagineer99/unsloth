@@ -272,6 +272,10 @@ export function createInputDraft() {
     reading: [],
     attachmentErrors: [],
   };
+  // This chat may be parked before a send finishes checking the project.
+  // Keep recovery separate from the editable prompt and its automatic first send.
+  let sending: symbol | null = null;
+  let unsent: CodingInput | null = null;
   const listeners = new Set<(insertedText?: string) => void>();
   const publish = (next: InputDraft, insertedText?: string) => {
     state = next;
@@ -279,6 +283,25 @@ export function createInputDraft() {
   };
   return {
     getSnapshot: () => state,
+    getUnsent: () => unsent,
+    hasPendingInput: () => Boolean(sending || unsent),
+    beginSubmission() {
+      // A new Send or explicit Retry takes ownership from any detached view.
+      const attempt = Symbol();
+      sending = attempt;
+      if (unsent) {
+        unsent = null;
+        publish(state);
+      }
+      return (rejected: CodingInput | null) => {
+        if (sending !== attempt) return;
+        sending = null;
+        if (rejected) {
+          unsent = rejected;
+          publish(state);
+        }
+      };
+    },
     subscribe(listener: (insertedText?: string) => void) {
       listeners.add(listener);
       return () => {
@@ -433,6 +456,7 @@ export function createInputDraft() {
       publish({ ...state, text: "", mentions: [], images: [] });
     },
     restore(input: CodingInput) {
+      if (unsent === input) unsent = null;
       const decoder = new TextDecoder();
       const bytes = new TextEncoder().encode(input.text);
       const offsets = (mention: { start: number; end: number }) => ({

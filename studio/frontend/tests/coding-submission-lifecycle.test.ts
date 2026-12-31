@@ -223,6 +223,7 @@ test("a delayed HTTP acceptance of A never clears the newer draft B", async () =
   const textB = draftB(draft);
   h.release(true);
   await sending;
+  assert.equal(draft.getUnsent(), null);
   assert.deepEqual(h.calls[0].images, [
     { mime_type: "image/png", data: btoa("image-a") },
   ]);
@@ -566,6 +567,119 @@ function sessionApi(
     }),
   };
 }
+for (const beforeReturn of [true, false]) {
+  test(`a detached project check restores rich input only in its chat (settled before return: ${beforeReturn})`, async () => {
+    const session = createCodingSession(sessionApi(async () => ({ id: "new", cwd: "/saved" })), { memory: null });
+    await session.openConversation("conversation");
+    const draft = session.getSnapshot().draft;
+    const h = await harness();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    h.api.checkOverlap = async () => {
+      await gate;
+      return { cwd: "/project", conversations: [] };
+    };
+    const text = draftB(draft);
+    const input = { text, ...draft.input(text) };
+    const sending = runRuntime.submitCodingDraft(h.run, text, draft);
+    assert.equal(draft.getSnapshot().text, "");
+    assert.equal(draft.getUnsent(), null);
+    await session.openConversation("other");
+    h.run.detach();
+    assert.equal(session.getSnapshot().draft.getUnsent(), null);
+    if (beforeReturn) {
+      release();
+      await sending;
+    }
+    await session.openConversation("conversation");
+    const reopened = session.getSnapshot().draft;
+    assert.equal(session.getSnapshot().autoSend, false);
+    if (!beforeReturn) {
+      reopened.syncText("A newer draft");
+      release();
+      await sending;
+      assert.equal(reopened.getSnapshot().text, "A newer draft");
+      reopened.clear();
+    }
+    assert.deepEqual(h.calls, []);
+    const unsent = reopened.getUnsent();
+    assert.ok(unsent);
+    assert.deepEqual(unsent, input);
+    reopened.restore(unsent);
+    assert.deepEqual({ text: reopened.getSnapshot().text, ...reopened.input(text) }, input);
+    assert.equal(reopened.getUnsent(), null);
+    assert.equal(reopened.hasPendingInput(), false);
+  });
+}
+
+test("a late refusal cannot restore input into a cleared account or deleted chat", async () => {
+  for (const clear of ["account", "chat"]) {
+    const session = createCodingSession(sessionApi(async () => ({ id: "new", cwd: "/saved" })), { memory: null });
+    await session.openConversation("saved");
+    const finish = session.getSnapshot().draft.beginSubmission();
+    session.startNew();
+    if (clear === "account") session.clearAccount();
+    else await session.deleteChat("saved", { removeWorktree: false, discard: false });
+    finish({ text: "private" });
+    await session.openConversation("saved");
+    assert.equal(session.getSnapshot().draft.getUnsent(), null);
+  }
+});
+
+test("refusals from overlapping views keep the most recent failed send", () => {
+  for (const olderFirst of [true, false]) {
+    const draft = createInputDraft();
+    const first = draft.beginSubmission();
+    const second = draft.beginSubmission();
+    if (olderFirst) first({ text: "older" });
+    const latest = { text: "newer" };
+    second(latest);
+    assert.equal(draft.getUnsent(), latest);
+    draft.restore(latest);
+    if (!olderFirst) first({ text: "older" });
+    assert.equal(draft.getUnsent(), null, "a late refusal cannot resurrect the old input");
+    assert.equal(draft.getSnapshot().text, "newer");
+  }
+});
+
+test("a successful Retry owns recovery even if a detached refusal arrives late", async () => {
+  for (const beforeRetry of [true, false]) {
+    const h = await harness();
+    const draft = createInputDraft();
+    const finish = draft.beginSubmission();
+    h.holdSubmissions();
+    const first = h.run.send("retry once");
+    await until(() => h.calls.length === 1);
+    h.release(false);
+    await first;
+    if (beforeRetry) finish({ text: "retry once" });
+    const retry = runRuntime.retryCodingDraft(h.run, draft);
+    await until(() => h.calls.length === 2);
+    assert.equal(draft.getUnsent(), null);
+    h.release(true);
+    await retry;
+    if (!beforeRetry) finish({ text: "retry once" });
+    assert.equal(h.calls[0].key, h.calls[1].key);
+    assert.equal(h.run.getSnapshot().uncertainSubmission, null);
+    assert.equal(draft.getUnsent(), null);
+    h.run.detach();
+  }
+});
+
+test("losing the HTTP response never offers an unconfirmed prompt as unsent", async () => {
+  const h = await harness();
+  h.holdSubmissions();
+  const draft = createInputDraft();
+  const sending = runRuntime.submitCodingDraft(h.run, "once", draft);
+  await until(() => h.calls.length === 1);
+  h.run.detach();
+  h.release(false);
+  await sending;
+  assert.equal(h.run.getSnapshot().uncertainSubmission?.text, "once");
+  assert.equal(draft.getUnsent(), null);
+  assert.equal(h.calls.length, 1);
+});
+
 const landingProps = (draft: CodingInputDraft) => ({
   conversationId: null,
   run: null,
@@ -692,6 +806,7 @@ test("a send consumes its rich input at once; rejection keeps that exact input r
     { name: "explorer", start: 5, end: 14 },
   ]);
   assert.equal(rejected.images?.length, 1);
+  assert.equal(draft.getUnsent(), rejected);
   const restored = createInputDraft();
   restored.restore(rejected);
   assert.deepEqual(restored.input(text), {

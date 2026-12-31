@@ -19,6 +19,24 @@ import {
   transcriptWindow,
 } from "./transcript-model.ts";
 
+/** Only the run can distinguish a refusal from a lost acknowledgement. */
+function trackSubmission(run: CodingRun, draft: CodingInputDraft) {
+  const finish = draft.beginSubmission();
+  return () => {
+    const { rejectedSubmission, uncertainSubmission } = run.getSnapshot();
+    finish(uncertainSubmission ? null : rejectedSubmission ?? null);
+  };
+}
+
+export async function retryCodingDraft(run: CodingRun, draft: CodingInputDraft) {
+  const finish = trackSubmission(run, draft);
+  try {
+    await run.retrySubmission();
+  } finally {
+    finish();
+  }
+}
+
 /** Consume only the submitted draft before yielding. Slash commands leave
  * images attached for the next prompt, including when sent from the busy toolbar. */
 export async function submitCodingDraft(
@@ -26,6 +44,7 @@ export async function submitCodingDraft(
 ) {
   const command = parseCodingCommand(text);
   const extras = command ? undefined : draft?.input(text);
+  const finish = !command && draft ? trackSubmission(run, draft) : undefined;
   if (command) draft?.syncText("");
   else draft?.clear();
   try {
@@ -44,6 +63,8 @@ export async function submitCodingDraft(
     await run.send(text, extras, delivery);
   } catch (reason) {
     run.retainUnsent({ text, ...extras }, reason);
+  } finally {
+    finish?.();
   }
 }
 

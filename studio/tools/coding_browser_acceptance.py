@@ -753,7 +753,7 @@ def main() -> None:
                         )
                     elif args.workload == "inputs":
                         input_scenarios(
-                            page, context, base, provider, first, report, scenario, snapshot
+                            page, context, base, provider, first, second_id, report, scenario, snapshot
                         )
                     elif args.workload == "inputs-live":
                         live_input_scenario(page, context, base, first, report, scenario, snapshot)

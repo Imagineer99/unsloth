@@ -17,7 +17,7 @@ import struct
 import zlib
 
 from coding_picker_scenarios import picker_trigger
-from coding_ui import expand_tool, opened_id, unfold_activity, prompt as code_prompt
+from coding_ui import expand_tool, open_saved, opened_id, unfold_activity, prompt as code_prompt
 
 SKILL_NAME = "project-visual"
 SKILL_SENTINEL = "TICKET242_SKILL_BODY_SENTINEL"
@@ -63,7 +63,7 @@ def prepare_input_project(project: Path, *, live: bool = False) -> None:
     )
 
 
-def input_scenarios(page, context, base, provider, project, report, scenario, snapshot):
+def input_scenarios(page, context, base, provider, project, second_id, report, scenario, snapshot):
     from playwright.sync_api import expect
 
     conversation = opened_id(page)
@@ -288,6 +288,13 @@ def input_scenarios(page, context, base, provider, project, report, scenario, sn
     )
     send.click()
     expect(page.get_by_test_id("coding-input-recovery")).to_contain_text("Not sent")
+    open_saved(page, base, second_id)
+    expect(page.get_by_test_id("coding-input-recovery")).to_have_count(0)
+    expect(prompt).to_have_value("")
+    open_saved(page, base, conversation)
+    expect(page.get_by_test_id("coding-unsent-draft")).to_have_value("Retain this rejected visual input")
+    expect(prompt).to_have_value("")
+    provider.assert_no_request()
     page.get_by_test_id("coding-input-recovery").get_by_role(
         "button", name = "Restore input", exact = True
     ).click()
