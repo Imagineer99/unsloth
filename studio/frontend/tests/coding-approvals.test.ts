@@ -347,6 +347,30 @@ test("Open in panel finds the existing line for a replacement or insertion, with
   assert.equal(editPreview({ kind: "write", content: "x" }, null).line, null);
 });
 
+test("warn only when the loaded file lacks the proposed original text", () => {
+  const change = {
+    kind: "replace" as const,
+    before: '"indent": 4',
+    after: '"indent": 2',
+    everywhere: false,
+  };
+  const missing = editPreview(change, '{"indent": 2}');
+  assert.equal(missing.missingOriginal, true);
+  assert.equal(missing.line, null);
+  assert.equal(missing.rows.some((row) => row.text === change.before), true);
+  assert.equal(editPreview(change, "").missingOriginal, true);
+  assert.equal(editPreview(change, null).missingOriginal, false);
+  assert.equal(editPreview(change, change.before).missingOriginal, false);
+  const repeated = [change.before, change.before].join("\n");
+  assert.equal(editPreview(change, repeated).missingOriginal, false);
+  assert.equal(editPreview({ ...change, everywhere: true }, repeated).missingOriginal, false);
+  assert.equal(editPreview({ ...change, before: "" }, "text").missingOriginal, false);
+  assert.equal(editPreview({ kind: "write", content: "new" }, null).missingOriginal, false);
+  for (const [before, file] of [["a\nb", "a\r\nb"], ["a\r\nb", "a\nb"]]) {
+    assert.equal(editPreview({ ...change, before }, file).missingOriginal, false);
+  }
+});
+
 test("approval previews and panel links share one project-relative path", () => {
   assert.equal(editFilePath("/repo", "./src/index.ts"), "src/index.ts");
   assert.equal(editFilePath("/repo/", "/repo/src/index.ts"), "src/index.ts");

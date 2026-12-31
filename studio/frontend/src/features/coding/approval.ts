@@ -271,9 +271,14 @@ export function editPreview(change: EditChange, file: string | null) {
     const rows = lines(change.content).map((text, index) => ({
       kind: "context" as const, text, line: index + 1,
     }));
-    return { rows, counts, line: null, firstChange: -1 };
+    return { rows, counts, line: null, firstChange: -1, missingOriginal: false };
   }
-  const start = file === null ? null : editStartLine(file, change.before);
+  // The native editor normalizes CRLF. A repeated match has no unique
+  // line to open, but the proposed original still exists in the file.
+  const current = file?.replaceAll("\r\n", "\n") ?? null;
+  const before = change.before.replaceAll("\r\n", "\n");
+  const start = current === null ? null : editStartLine(current, before);
+  const missingOriginal = current !== null && start === null && !current.includes(before);
   const rows: (DiffLine & { line?: number })[] = start === null ? diff : numberDiff(diff, start);
   const firstChange = diff.findIndex((row) => row.kind !== "context" && row.text.trim() !== "");
   const offset = diff.findIndex((row) => row.kind !== "context");
@@ -281,5 +286,5 @@ export function editPreview(change: EditChange, file: string | null) {
   const line = start === null || offset < 0
     ? null
     : start + Math.min(offset, lines(change.before).length - 1);
-  return { rows, counts, line, firstChange };
+  return { rows, counts, line, firstChange, missingOriginal };
 }

@@ -214,7 +214,16 @@ function ApprovalDecision({
         label={approval.kind === "edit" ? "Edit approval" : "Command approval"}
         body={
           approval.kind === "edit" ? (
-            preview && <MiniDiff preview={preview} write={approval.change.kind === "write"} />
+            preview && (
+              <>
+                {preview.missingOriginal && (
+                  <p role="status" className="mx-1.5 text-ui-12 text-coding-amber-text">
+                    The text to replace has no exact match in the current file.
+                  </p>
+                )}
+                <MiniDiff preview={preview} write={approval.change.kind === "write"} />
+              </>
+            )
           ) : (
             <ApprovalBody approval={approval} destructive={destructive} project={project} />
           )
