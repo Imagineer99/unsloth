@@ -796,6 +796,33 @@ def run_question_scenarios(
             "Deliberate waiting reopen rejected old subscription; Stop targeted the exact native request, eventual cancelled state cleared active/pending question, stale answer rejected, no continuation or accepted stopped draft",
         )
 
+        # Going back puts focus on the heading. Enter must carry the typed
+        # answer without adding the first suggested choice.
+        card, target = start_question("QUESTION_BACK", "question-back", QUESTION_SET[:2])
+        custom = card.get_by_label(
+            QUESTION_SET[0]["prompt"] + " — Additional or custom answer", exact = True
+        )
+        custom.fill("Use a separate branch instead")
+        custom.press("Enter")
+        checks = card.get_by_role("button", name = "Unit checks", exact = True)
+        checks.click()
+        checks.press("Escape")
+        expect(custom).to_have_value("Use a separate branch instead")
+        expect(card.get_by_role("heading", name = QUESTION_SET[0]["prompt"])).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(checks).to_have_attribute("aria-pressed", "true")
+        answers = [
+            {
+                "question_id": "change",
+                "selected_options": [],
+                "freeform_text": "Use a separate branch instead",
+            },
+            {"question_id": "checks", "selected_options": ["Unit checks"], "freeform_text": None},
+        ]
+        send(card, target, answers)
+        complete(result_request("question-back", answers), "QUESTION_BACK_COMPLETED")
+        audit()
+
         # One real rendered/native answer crosses all former independent field
         # caps without replacing native ownership or the total frame budget.
         long_id = "notes_" + "x" * 128

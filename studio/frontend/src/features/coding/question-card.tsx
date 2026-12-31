@@ -224,7 +224,7 @@ export function useQuestionWizard({
     )
       return;
     // Buttons act on their own Enter/Space; none of them submits a form.
-    if (target instanceof HTMLButtonElement) return;
+    if (target instanceof HTMLButtonElement && event.key !== "Escape") return;
     // Digits, and Enter on an empty answer, reach the option card first.
     const typed =
       target instanceof HTMLTextAreaElement && target.value.length > 0;
@@ -341,6 +341,8 @@ export function QuestionPrompt({
           0,
           options.findIndex((option) => option.checked),
         )}
+        // Paging restores focus to the heading. A typed answer still owns Enter.
+        typing={!answer.selected_options.length && Boolean(answer.freeform_text?.trim())}
         disabled={!wizard.editable}
         onChoose={(option, via) =>
           via === "enter"
