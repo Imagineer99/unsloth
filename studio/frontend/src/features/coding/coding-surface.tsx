@@ -40,7 +40,7 @@ import { ProjectOverlapDialog } from "./project-overlap-dialog";
 import { CodingRecoveryControls } from "./recovery-controls";
 import { useCodingPanel } from "./panel-controller";
 import { StatusCard, useStatusCardPinned } from "./status-card";
-import { codingRunAdapter, retryCodingDraft } from "./run-runtime";
+import { codingRunAdapter, resolveCodingOverlap, retryCodingDraft } from "./run-runtime";
 import {
   type CodingRun,
   type CodingRunState,
@@ -581,8 +581,8 @@ export function CodingSurface({
             state.uncertainCommand ||
             state.storageError,
         )}
-        onContinue={() => void run?.continueOverlap()}
-        onCancel={() => run?.cancelOverlap()}
+        onContinue={() => run && void resolveCodingOverlap(run, draft, true)}
+        onCancel={() => run && void resolveCodingOverlap(run, draft, false)}
         onCloseFocus={() =>
           requestAnimationFrame(() => {
             const input = promptInput.current;

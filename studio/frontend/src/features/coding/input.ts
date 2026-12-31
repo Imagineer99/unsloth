@@ -276,6 +276,7 @@ export function createInputDraft() {
   // Keep recovery separate from the editable prompt and its automatic first send.
   let sending: symbol | null = null;
   let unsent: CodingInput | null = null;
+  let refusedKey: string | undefined;
   const listeners = new Set<(insertedText?: string) => void>();
   const publish = (next: InputDraft, insertedText?: string) => {
     state = next;
@@ -288,18 +289,26 @@ export function createInputDraft() {
     beginSubmission() {
       // A new Send or explicit Retry takes ownership from any detached view.
       const attempt = Symbol();
+      const previous = unsent;
+      const previousKey = refusedKey;
       sending = attempt;
+      refusedKey = undefined;
       if (unsent) {
         unsent = null;
         publish(state);
       }
-      return (rejected: CodingInput | null) => {
-        if (sending !== attempt) return;
-        sending = null;
-        if (rejected) {
-          unsent = rejected;
-          publish(state);
-        }
+      return {
+        current: () => sending === attempt,
+        imagesFor: (key: string) => key === previousKey ? previous?.images : undefined,
+        finish(rejected: CodingInput | null, key?: string) {
+          if (sending !== attempt) return;
+          sending = null;
+          if (rejected) {
+            unsent = rejected;
+            refusedKey = key;
+            publish(state);
+          }
+        },
       };
     },
     subscribe(listener: (insertedText?: string) => void) {

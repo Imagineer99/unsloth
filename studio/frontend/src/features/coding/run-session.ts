@@ -24,7 +24,7 @@ import { applyTextDelta, type TextDelta } from "./live-rows.ts";
 import { createViewNotifications } from "./view-notifications.ts";
 import { codingRowSize } from "./file-changes.ts";
 import { promptResumesGoal } from "./workspace-model.ts";
-import type { CodingImage, CodingInput, CodingInputExtras, FollowUpDelivery } from "./input.ts";
+import type { CodingImage, CodingInput, CodingInputDraft, CodingInputExtras, FollowUpDelivery } from "./input.ts";
 import { type CodingConfigurationChange, studioConnectionBlockedReason } from "./model-selection.ts";
 import { type PendingCommand, pendingCommandStore } from "./pending-command.ts";
 import {
@@ -60,6 +60,8 @@ import type {
   ProjectOverlap,
   RunApi,
 } from "./run-types.ts";
+
+type SubmissionAttempt = ReturnType<CodingInputDraft["beginSubmission"]>;
 
 export interface QuestionAnswerForm {
   target: AnswerTarget;
@@ -1147,6 +1149,7 @@ export function createCodingRun(
   async function submit(
     input: CodingInput,
     key: string,
+    attempt?: SubmissionAttempt,
     overlapConfirmed = false,
     shown = state.terminalPermissions ?? null,
     route = state.native?.configuration,
@@ -1304,6 +1307,9 @@ export function createCodingRun(
       return true;
     } catch (reason) {
       if (state.acceptedSubmissionKey === key) return true;
+      // Retry reuses the delivery key. A refusal of an older HTTP attempt
+      // cannot clear the newer attempt's pending record or image bytes.
+      if (attempt && !attempt.current()) return false;
       if (needsReopen(reason)) {
         requireRuntimeReopen();
         update({
@@ -1325,6 +1331,7 @@ export function createCodingRun(
           rejectedSubmission: input,
           error: errorText(reason),
         });
+        if (!state.uncertainSubmission) attempt?.finish(input, key);
         return false;
       } else if (state.uncertainSubmission?.key === key) {
         update({
@@ -1996,7 +2003,7 @@ export function createCodingRun(
         return false;
       }
     },
-    async send(text: string, extras: CodingInputExtras = {}, delivery?: FollowUpDelivery) {
+    async send(text: string, extras: CodingInputExtras = {}, delivery?: FollowUpDelivery, attempt?: SubmissionAttempt) {
       if (!text.trim()) return false;
       const command = parseCodingCommand(text);
       if (command) return executeCommand(command.name, command.tail);
@@ -2079,9 +2086,9 @@ export function createCodingRun(
         update({ overlapWarning: { key, ...input, route, overlap } });
         return false;
       }
-      return await submit(input, key, false, shown, route);
+      return await submit(input, key, attempt, false, shown, route);
     },
-    async continueOverlap() {
+    async continueOverlap(attempt?: SubmissionAttempt) {
       const warning = state.overlapWarning;
       if (
         !warning ||
@@ -2101,7 +2108,7 @@ export function createCodingRun(
         return false;
       const { key, overlap: _overlap, route, ...input } = warning;
       update({ overlapWarning: null });
-      return await submit(input, key, true, undefined, route);
+      return await submit(input, key, attempt, true, undefined, route);
     },
     cancelOverlap() {
       const warning = state.overlapWarning;
@@ -2114,13 +2121,17 @@ export function createCodingRun(
         error: null,
       });
     },
-    async retrySubmission() {
+    async retrySubmission(attempt?: SubmissionAttempt) {
       const pending = state.uncertainSubmission;
       if (!pending) return false;
       let images: CodingImage[] | undefined;
       try {
-        // Exactly the original bytes, verified by digest, or no retry at all.
-        images = await pendingStore.images(pending);
+        // A detached refusal may have already removed the durable image.
+        // Only reuse bytes from this exact key that still match its manifest.
+        const retained = attempt?.imagesFor(pending.key);
+        images = retained && (await sameImages(pending, retained))
+          ? retained
+          : await pendingStore.images(pending);
       } catch (reason) {
         update({ error: errorText(reason) });
         return false;
@@ -2128,6 +2139,7 @@ export function createCodingRun(
       return await submit(
         { ...pendingInput(pending), ...(images ? { images } : {}) },
         pending.key,
+        attempt,
       );
     },
     clearRejectedSubmission() {

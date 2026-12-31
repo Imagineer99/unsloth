@@ -80,7 +80,7 @@ const native = (
 });
 
 async function harness(
-  options: { images?: PendingImageStore; keys?: string[] } = {},
+  options: { images?: PendingImageStore; keys?: string[]; storage?: pendingSubmission.SubmissionStorage } = {},
 ) {
   const calls: { key: string; text: string; images?: unknown }[] = [];
   let deliver!: (value: unknown) => Promise<void>;
@@ -150,7 +150,7 @@ async function harness(
       );
     },
   };
-  const storage = memorySubmissionStorage();
+  const storage = options.storage ?? memorySubmissionStorage();
   const run = createCodingRun(
     "conversation",
     api,
@@ -616,7 +616,7 @@ test("a late refusal cannot restore input into a cleared account or deleted chat
   for (const clear of ["account", "chat"]) {
     const session = createCodingSession(sessionApi(async () => ({ id: "new", cwd: "/saved" })), { memory: null });
     await session.openConversation("saved");
-    const finish = session.getSnapshot().draft.beginSubmission();
+    const { finish } = session.getSnapshot().draft.beginSubmission();
     session.startNew();
     if (clear === "account") session.clearAccount();
     else await session.deleteChat("saved", { removeWorktree: false, discard: false });
@@ -629,8 +629,8 @@ test("a late refusal cannot restore input into a cleared account or deleted chat
 test("refusals from overlapping views keep the most recent failed send", () => {
   for (const olderFirst of [true, false]) {
     const draft = createInputDraft();
-    const first = draft.beginSubmission();
-    const second = draft.beginSubmission();
+    const { finish: first } = draft.beginSubmission();
+    const { finish: second } = draft.beginSubmission();
     if (olderFirst) first({ text: "older" });
     const latest = { text: "newer" };
     second(latest);
@@ -646,7 +646,7 @@ test("a successful Retry owns recovery even if a detached refusal arrives late",
   for (const beforeRetry of [true, false]) {
     const h = await harness();
     const draft = createInputDraft();
-    const finish = draft.beginSubmission();
+    const { finish } = draft.beginSubmission();
     h.holdSubmissions();
     const first = h.run.send("retry once");
     await until(() => h.calls.length === 1);
@@ -663,6 +663,71 @@ test("a successful Retry owns recovery even if a detached refusal arrives late",
     assert.equal(h.run.getSnapshot().uncertainSubmission, null);
     assert.equal(draft.getUnsent(), null);
     h.run.detach();
+  }
+});
+
+for (const timing of ["before retry", "after retry loss", "image changed"] as const) {
+  test(`a detached refusal preserves exact retry ownership: ${timing}`, async () => {
+    const images = memoryImageStorage();
+    const first = await harness({ images });
+    const draft = createInputDraft();
+    draft.addImages([image("original")]);
+    let refuse!: () => void;
+    first.api.submit = () => new Promise((_, reject) => {
+      refuse = () => reject(Object.assign(new Error("Refused"), { admissionRejected: true }));
+    });
+    const sending = runRuntime.submitCodingDraft(first.run, "look", draft);
+    await until(() => Boolean(refuse));
+    first.run.detach();
+    const reopened = await harness({ images, storage: first.storage });
+    const pending = reopened.run.getSnapshot().uncertainSubmission!;
+    assert.equal(pending.key, "key-a");
+    if (timing === "after retry loss") {
+      reopened.holdSubmissions();
+      const retry = runRuntime.retryCodingDraft(reopened.run, draft);
+      await until(() => reopened.calls.length === 1);
+      reopened.release(false);
+      await retry;
+      refuse();
+      await sending;
+      const stored = pendingSubmission.pendingSubmissionStore("conversation", () => first.storage, () => images);
+      assert.equal(stored.load()?.key, pending.key);
+      assert.deepEqual(await stored.images(pending), reopened.calls[0].images);
+      assert.equal(draft.getUnsent(), null);
+    } else {
+      refuse();
+      await sending;
+      assert.equal(images.values.size, 0);
+      const original = draft.getUnsent()!.images!;
+      if (timing === "image changed") original[0].data = btoa("different");
+      await runRuntime.retryCodingDraft(reopened.run, draft);
+      if (timing === "image changed") {
+        assert.deepEqual(reopened.calls, []);
+        assert.equal(reopened.run.getSnapshot().uncertainSubmission?.key, pending.key);
+      } else {
+        assert.deepEqual(reopened.calls, [{
+          key: pending.key, text: "look", images: [{ mime_type: "image/png", data: btoa("original") }],
+        }]);
+        assert.equal(draft.getUnsent(), null);
+      }
+    }
+    reopened.run.detach();
+  });
+}
+
+test("overlap cancellation and refusal preserve the original prompt for the next view", async () => {
+  for (const proceed of [false, true]) {
+    const h = await harness();
+    h.api.checkOverlap = async () => ({ cwd: "/project", conversations: [{ id: "other" }] });
+    h.api.submit = async () => {
+      throw Object.assign(new Error("Refused"), { admissionRejected: true });
+    };
+    const draft = createInputDraft();
+    await runRuntime.submitCodingDraft(h.run, "overlap", draft);
+    assert.ok(h.run.getSnapshot().overlapWarning);
+    await runRuntime.resolveCodingOverlap(h.run, draft, proceed);
+    h.run.detach();
+    assert.equal(draft.getUnsent()?.text, "overlap");
   }
 });
 
