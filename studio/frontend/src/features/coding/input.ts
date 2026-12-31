@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright 2026-present the Unsloth AI Inc. team. All rights reserved. See /studio/LICENSE.AGPL-3.0
 
+import type { NativeAnswer } from "./run-types.ts";
 import { createRequestId } from "../../lib/request-id.ts";
 
 /** Browser feedback bounds. Studio and the plugin validate independently. */
@@ -278,6 +279,9 @@ export function createInputDraft() {
     for (const listener of listeners) listener(insertedText);
   };
   return {
+    // Park unsent replies with their chat, outside the prompt payload. Never
+    // retain a subscription, approval action or submission status here.
+    replyDrafts: new Map<string, { answers: NativeAnswer[]; page: number }>(),
     getSnapshot: () => state,
     subscribe(listener: (insertedText?: string) => void) {
       listeners.add(listener);

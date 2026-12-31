@@ -285,7 +285,12 @@ export function CodingSurface({
       conversationId,
       createCodingRunApi(conversationGeneration),
       undefined,
-      { onRuntimeLost, projectTerminal: Boolean(cwd), disabledProviders: () => useExternalProvidersStore.getState().disabledProviders },
+      {
+        onRuntimeLost,
+        projectTerminal: Boolean(cwd),
+        disabledProviders: () => useExternalProvidersStore.getState().disabledProviders,
+        replyDrafts: draft.replyDrafts,
+      },
     );
   });
   useEffect(() => {

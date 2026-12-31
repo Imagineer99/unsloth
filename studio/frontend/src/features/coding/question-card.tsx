@@ -15,7 +15,6 @@ import {
   useId,
   useLayoutEffect,
   useRef,
-  useState,
 } from "react";
 import { createPortal } from "react-dom";
 import type { DecisionProps, DecisionView } from "./composer-decisions";
@@ -87,10 +86,7 @@ export function useQuestionWizard({
   onReleaseFocus: (questionId: string) => void;
 }): QuestionWizard | null {
   const prefix = useId();
-  const identity = form?.target.user_request_id ?? null;
-  // Paging belongs to one exact question, across reconnects (new subscriptions).
-  const [paging, setPaging] = useState({ identity, page: 0 });
-  const page = paging.identity === identity ? paging.page : 0;
+  const page = form?.page ?? 0;
   const questions = form?.question.questions ?? [];
   const index = Math.min(page, Math.max(0, questions.length - 1));
   const question = questions[index];
@@ -185,10 +181,7 @@ export function useQuestionWizard({
     );
   const go = (next: number) => {
     cancelAdvance();
-    setPaging({
-      identity,
-      page: Math.max(0, Math.min(questions.length - 1, next)),
-    });
+    run.showQuestionPage(form.target, Math.max(0, Math.min(questions.length - 1, next)));
   };
   const advance = () => {
     cancelAdvance();
@@ -210,7 +203,7 @@ export function useQuestionWizard({
       cancelAdvance();
       advanceTimer.current = setTimeout(() => {
         advanceTimer.current = null;
-        setPaging({ identity, page: index + 1 });
+        run.showQuestionPage(form.target, index + 1);
       }, AUTO_ADVANCE_MS);
     }
   };

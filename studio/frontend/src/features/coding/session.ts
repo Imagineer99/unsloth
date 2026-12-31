@@ -170,7 +170,7 @@ export function createCodingSession(
   const landingKey = (cwd: string | null) => `new:${cwd ?? ""}`;
   const hasInput = () => {
     const { text, images, reading } = state.draft.getSnapshot();
-    return Boolean(text || images.length || reading.length);
+    return Boolean(text || images.length || reading.length || state.draft.replyDrafts.size);
   };
   function switchDraft(next: string) {
     const currentKey = state.active ? `chat:${state.active.id}` : landingKey(state.project);

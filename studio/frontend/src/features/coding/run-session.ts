@@ -24,7 +24,7 @@ import { applyTextDelta, type TextDelta } from "./live-rows.ts";
 import { createViewNotifications } from "./view-notifications.ts";
 import { codingRowSize } from "./file-changes.ts";
 import { promptResumesGoal } from "./workspace-model.ts";
-import type { CodingImage, CodingInput, CodingInputExtras, FollowUpDelivery } from "./input.ts";
+import type { CodingImage, CodingInput, CodingInputDraft, CodingInputExtras, FollowUpDelivery } from "./input.ts";
 import { type CodingConfigurationChange, studioConnectionBlockedReason } from "./model-selection.ts";
 import { type PendingCommand, pendingCommandStore } from "./pending-command.ts";
 import {
@@ -65,6 +65,7 @@ export interface QuestionAnswerForm {
   target: AnswerTarget;
   question: NativeUserRequest;
   answers: NativeAnswer[];
+  page?: number;
   status:
     | "waiting"
     | "submitting"
@@ -155,6 +156,7 @@ export function createCodingRun(
     onRuntimeLost?: () => void;
     disabledProviders?: () => readonly { id: string }[];
     projectTerminal?: boolean;
+    replyDrafts?: CodingInputDraft["replyDrafts"];
   } = {},
 ) {
   const pendingStore = pendingSubmissionStore(
@@ -281,9 +283,25 @@ export function createCodingRun(
         sameQuestion(form.target, target) ? { ...form, ...patch } : form,
       ),
     });
+  const drafts = options.replyDrafts;
+  function editReply(target: AnswerTarget, change: { answers: NativeAnswer[] } | { page: number }) {
+    const form = state.answerForms.find((item) => sameTarget(item.target, target));
+    if (!answerable(target) || !form || !["waiting", "error"].includes(form.status)) return;
+    const answers = "answers" in change ? change.answers : form.answers;
+    const page = "page" in change ? change.page : form.page ?? 0;
+    // A tool decision is an action. Only its unsent explanation is a draft.
+    const decision = form.question.approval && answers.some((answer) => answer.selected_options.length);
+    if (!decision && answers.some((answer) => answer.freeform_text || answer.selected_options.length))
+      drafts?.set(target.user_request_id, { answers, page });
+    else drafts?.delete(target.user_request_id);
+    updateAnswer(target, "answers" in change ? { ...change, error: null } : change);
+  }
   const reconcileAnswers = (freshCapture = false, deferred = false) => {
     if (state.connection !== "connected" || !subscription) return;
     const listed = state.native?.user_requests ?? [];
+    if (drafts && state.native)
+      for (const id of drafts.keys())
+        if (!listed.some((item) => item.id === id)) drafts.delete(id);
     const request = state.native?.active_request;
     const mainSettled =
       !request ||
@@ -354,11 +372,13 @@ export function createCodingRun(
       };
     });
     for (const question of pending)
-      if (!forms.some((form) => form.target.user_request_id === question.id))
+      if (!forms.some((form) => form.target.user_request_id === question.id)) {
+        const draft = drafts?.get(question.id);
         forms.push({
           target: { subscription: view, user_request_id: question.id },
           question,
-          answers: question.questions.map((item) => ({
+          page: draft?.page ?? 0,
+          answers: draft?.answers ?? question.questions.map((item) => ({
             question_id: item.id,
             selected_options: [],
             freeform_text: null,
@@ -366,6 +386,7 @@ export function createCodingRun(
           status: "waiting",
           error: null,
         });
+      }
     // Bounded, ephemeral drafts, not a history store: every pending one and the last few others.
     forms = forms.filter(
       (form, index) => pendingFor(form) || index >= forms.length - 8,
@@ -1680,16 +1701,10 @@ export function createCodingRun(
       if (sent === false) update({ continuationRequested: null });
     },
     editAnswer(target: AnswerTarget, answers: NativeAnswer[]) {
-      const form = state.answerForms.find((item) =>
-        sameTarget(item.target, target),
-      );
-      if (
-        !answerable(target) ||
-        !form ||
-        !["waiting", "error"].includes(form.status)
-      )
-        return;
-      updateAnswer(target, { answers, error: null });
+      editReply(target, { answers });
+    },
+    showQuestionPage(target: AnswerTarget, page: number) {
+      editReply(target, { page });
     },
     showRequest(id: string) {
       update({ shownRequest: id });
@@ -1719,6 +1734,7 @@ export function createCodingRun(
           throw new Error(
             "Studio couldn't confirm your answer arrived.",
           );
+        drafts?.delete(target.user_request_id);
         updateAnswer(target, { status: "accepted", error: null });
       } catch (reason) {
         if (current !== incarnation) return;

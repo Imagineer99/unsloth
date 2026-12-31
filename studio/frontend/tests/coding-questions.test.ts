@@ -73,7 +73,7 @@ const answers: NativeAnswer[] = [
     freeform_text: "Keep this draft",
   },
 ];
-function harness() {
+function harness(replyDrafts = new Map<string, { answers: NativeAnswer[]; page: number }>()) {
   let deliver!: (view: unknown) => Promise<void>;
   let failWatch!: (reason: unknown) => void;
   let generation = 0;
@@ -142,6 +142,7 @@ function harness() {
   };
   const run = createCodingRun("conversation", api, () => "key", {
     storage: () => memorySubmissionStorage(),
+    replyDrafts,
   });
   run.connect();
   const event = (event: unknown) =>
@@ -245,6 +246,37 @@ test("rendered question controls and submission preserve long native IDs, labels
     assert.equal(h.run.getSnapshot().answerForms[0].status, "accepted");
   } finally {
     h.run.detach();
+  }
+});
+
+test("a reopened chat restores only a still-pending reply and never submits it", async () => {
+  const drafts = new Map<string, { answers: NativeAnswer[]; page: number }>();
+  const state = waiting();
+  state.user_requests[0].questions.push({
+    id: "note", prompt: "Anything else?", allow_multiple: false, options: [],
+  });
+  const input = [...answers, { question_id: "note", selected_options: [], freeform_text: "Details" }];
+  const first = harness(drafts);
+  await first.start(state);
+  const target = currentTarget(first.run);
+  first.run.editAnswer(target, input);
+  first.run.showQuestionPage(target, 1);
+  first.run.detach();
+
+  const next = harness(drafts);
+  try {
+    await next.start(state);
+    const form = next.run.getSnapshot().answerForms[0];
+    assert.deepEqual(form.answers, input);
+    assert.equal(form.page, 1);
+    assert.deepEqual(next.calls, []);
+    await next.event({ type: "state", state: waiting("replacement") });
+    assert.equal(drafts.size, 0);
+    const replacement = questionForm(next.run.getSnapshot());
+    assert.equal(replacement?.answers[0].freeform_text, null);
+    assert.deepEqual(replacement?.answers[0].selected_options, []);
+  } finally {
+    next.run.detach();
   }
 });
 
@@ -889,7 +921,8 @@ test("tool approvals and answered questions never take the question slot", async
 });
 
 test("each pending request keeps its own draft and is answered on its own", async () => {
-  const h = harness();
+  const drafts = new Map<string, { answers: NativeAnswer[]; page: number }>();
+  const h = harness(drafts);
   const approval: NativeState["user_requests"][number] = {
     id: "child-approval",
     source: { kind: "child", handle: "agent-a", attempt: 1 },
@@ -905,7 +938,11 @@ test("each pending request keeps its own draft and is answered on its own", asyn
     const reason = [{ question_id: "approve_tool_execution", selected_options: ["Deny"],
       freeform_text: "Use the staging database instead." }];
     h.run.editAnswer(question, answers);
+    const unsent = [{ ...reason[0], selected_options: [] }];
+    h.run.editAnswer(child, unsent);
+    assert.deepEqual(drafts.get("child-approval")?.answers, unsent);
     h.run.editAnswer(child, reason);
+    assert.equal(drafts.has("child-approval"), false, "never park an approval action");
     h.run.showRequest("child-approval");
     const shown = workspaceModel.composerDecision(h.run.getSnapshot());
     assert.deepEqual(shown?.kind === "approval" && shown.form.answers, reason, "paging keeps each draft with its request");

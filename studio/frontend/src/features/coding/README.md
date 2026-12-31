@@ -299,8 +299,10 @@ the new live view. If it is gone with no available accepted evidence, its outcom
 stays unconfirmed and the old draft cannot answer a replacement.
 Transport loss neither cancels the question nor releases the host owner. Native
 errors remain visible with their draft. Drafts for every pending request and up to
-eight others are ephemeral, not saved public history; a full browser reload drops unsent drafts but never
-replays an answer.
+eight others are ephemeral. Switching chats keeps unsent answers, the current
+question page and typed denial reasons in memory for the same pending request.
+A fresh view supplies the subscription. A full browser reload drops unsent drafts.
+Restoring a draft never sends an answer.
 
 Evidence selectors: `coding-question-card` (the question section, with native
 `data-question-id`, `data-subscription`, `data-question-page`),

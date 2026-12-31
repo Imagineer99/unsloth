@@ -932,6 +932,22 @@ test("sidebar navigation and reconnect keep unsent drafts isolated until sent or
   assert.equal(session.getSnapshot().draft.getSnapshot().text, "");
 });
 
+test("a reply alone keeps its chat draft across sidebar switches, until deletion", async () => {
+  const session = createCodingSession(nativeApi(), { memory: null });
+  await session.openConversation("a");
+  const replies = session.getSnapshot().draft.replyDrafts;
+  replies.set("question", {
+    page: 0, answers: [{ question_id: "note", selected_options: [], freeform_text: "Private" }],
+  });
+  await session.openConversation("b");
+  assert.equal(session.getSnapshot().draft.replyDrafts.size, 0);
+  await session.openConversation("a");
+  assert.equal(session.getSnapshot().draft.replyDrafts, replies);
+  await session.deleteChat("a", { removeWorktree: false, discard: false });
+  await session.openConversation("a");
+  assert.equal(session.getSnapshot().draft.replyDrafts.size, 0);
+});
+
 test("clearing the account drops active and parked drafts, including pending navigation", async () => {
   const reply = deferred<CodingConversation>();
   const session = createCodingSession(nativeApi({
