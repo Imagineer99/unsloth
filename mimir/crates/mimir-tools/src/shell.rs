@@ -2781,16 +2781,18 @@ mod tests {
             .and_then(|rest| rest.split_whitespace().next()?.parse::<i32>().ok())
             .expect("the command prints the process");
         let pid = nix::unistd::Pid::from_raw(pid);
-        let mut alive = true;
         for _ in 0..20 {
-            alive = nix::sys::signal::kill(pid, None).is_ok();
-            if !alive {
-                break;
+            // Parallel owner-loss tests can make this test process the Linux subreaper.
+            // Reap our adopted child so a zombie cannot look like a running command.
+            #[cfg(target_os = "linux")]
+            let _ = nix::sys::wait::waitpid(pid, Some(nix::sys::wait::WaitPidFlag::WNOHANG));
+            if nix::sys::signal::kill(pid, None) == Err(nix::errno::Errno::ESRCH) {
+                return;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
-        assert!(!alive, "{}", result.content);
+        panic!("{}", result.content);
     }
 
     #[test]
