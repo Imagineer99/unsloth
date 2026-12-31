@@ -1,0 +1,11 @@
+tests/test_tp_vllm_alias_gloo.py
+tests/test_tp_vocab_ce_compact_gloo.py
+tests/test_tp_vocab_ce_label_check_gloo.py
+tests/test_tp_vocab_ce_shared_grad.py
+tests/test_tp_vocab_ce_zero_items_gloo.py
+tests/test_tp_vocab_entropy_backward_scratch.py
+tests/test_tp_vocab_parallel_dpo_gloo.py
+tests/test_tp_vocab_parallel_gloo.py
+tests/test_tp_vocab_parallel_logprobs_gloo.py
+tests/test_tp_vocab_stats_replay_gloo.py
+tests/test_tp_world_save_dirs_gloo.py

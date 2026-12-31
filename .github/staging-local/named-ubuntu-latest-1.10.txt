@@ -1,0 +1,4 @@
+tests/test_tp_native_oracle.py
+tests/test_tp_native_scaler_fused_gloo.py
+tests/test_tp_nemochonk_gloo.py
+tests/test_tp_packed4_gloo.py

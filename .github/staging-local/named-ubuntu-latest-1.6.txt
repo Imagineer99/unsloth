@@ -1,0 +1,14 @@
+tests/test_tp_env_resume_gloo.py
+tests/test_tp_env_trainer_init_install.py
+tests/test_tp_ep_deterministic_combine.py
+tests/test_tp_ep_resume_quantized_adam_to_bnb_gloo.py
+tests/test_tp_ep_resume_unreadable_rank_state_gloo.py
+tests/test_tp_ep_rows_cpu_parity.py
+tests/test_tp_eval_gloo.py
+tests/test_tp_expert_pad_local_slice_gloo.py
+tests/test_tp_explicit_cpu_mesh_trainer_gloo.py
+tests/test_tp_fp8_export_gloo.py
+tests/test_tp_fp8_gloo.py
+tests/test_tp_fsdp2_generate_gloo.py
+tests/test_tp_fsdp2_save_gloo.py
+tests/test_tp_full_finetune_gloo.py

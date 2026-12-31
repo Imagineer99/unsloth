@@ -1,0 +1,14 @@
+tests/test_grpo_tp_eval_groups_gloo.py
+tests/test_grpo_tp_local_outputs.py
+tests/test_grpo_tp_prompt_coverage_gloo.py
+tests/test_grpo_tp_resume_order_gloo.py
+tests/test_grpo_tp_shuffle_state.py
+tests/test_grpo_tp_tool_answers.py
+tests/test_layout_offload.py
+tests/test_tp_attention_layouts_gloo.py
+tests/test_tp_batch_check_imports.py
+tests/test_tp_checkpoint_replica_offload_gloo.py
+tests/test_tp_checkpoint_shared_low_bit_export_gloo.py
+tests/test_tp_compiled_forward_source.py
+tests/test_tp_cp_batch_digest_gloo.py
+tests/test_tp_dora_gloo.py

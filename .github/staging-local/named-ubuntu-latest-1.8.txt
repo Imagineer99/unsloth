@@ -1,0 +1,7 @@
+tests/test_tp_kv_replicated_gloo.py
+tests/test_tp_layout_isolation.py
+tests/test_tp_lora_one_gpu_rounding.py
+tests/test_tp_low_precision_gloo.py
+tests/test_tp_moe_dropout_gloo.py
+tests/test_tp_moe_expert_shard_gloo.py
+tests/test_tp_native_gemma4_per_layer.py
