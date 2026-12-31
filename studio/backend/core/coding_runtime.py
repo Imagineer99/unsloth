@@ -239,14 +239,23 @@ class CodingRuntime:
             environment["MIMIR_CODING_AGENT_DIR"] = str(studio_root() / "coding" / "agent")
         # Neither installer nor native guests inherit an old incarnation's descriptor.
         environment.pop("MIMIR_STUDIO_LOCAL_FD", None)
-        for key in ("UNSLOTH_CODING_SANDBOX_PYTHON", "UNSLOTH_CODING_SANDBOX_RUNNER"):
+        for key in (
+            "UNSLOTH_CODING_SANDBOX_PYTHON",
+            "UNSLOTH_CODING_SANDBOX_RUNNER",
+            "UNSLOTH_CODING_MCP_PYTHON",
+            "UNSLOTH_CODING_MCP_CHECK",
+        ):
             environment.pop(key, None)
+        backend = Path(__file__).resolve().parents[1]
+        if self._owner_session:
+            environment["UNSLOTH_CODING_MCP_PYTHON"] = sys.executable
+            environment["UNSLOTH_CODING_MCP_CHECK"] = str(backend / "coding_mcp_check.py")
         # Membership can change during a conversation. The helper checks it
         # before any approval and again at launch, without restarting Mimir.
         if self._terminal_runner_supported():
             environment["UNSLOTH_CODING_SANDBOX_PYTHON"] = sys.executable
             environment["UNSLOTH_CODING_SANDBOX_RUNNER"] = str(
-                Path(__file__).resolve().parents[1] / "coding_sandbox_terminal.py"
+                backend / "coding_sandbox_terminal.py"
             )
         return environment
 
