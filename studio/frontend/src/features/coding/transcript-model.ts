@@ -311,11 +311,13 @@ export function summarizeActivity(
     if (tool.status === "running") running++;
     const bucket = activityBucket(tool.display_kind);
     if (bucket === "file_change") {
-      // Distinct reported paths; a call without a typed profile counts once.
+      // Keep reported paths even on partial failure. A failed or stopped
+      // attempt without a diff is not evidence of a changed file.
       const files = tool.output_profile?.files ?? [];
       if (files.length)
         for (const file of files) edited.add(`path:${file.path}`);
-      else edited.add(`call:${item.key}`);
+      else if (end !== "failed" && end !== "cancelled")
+        edited.add(`call:${item.key}`);
       continue;
     }
     // A read can target several files. A search across several paths is still one search.

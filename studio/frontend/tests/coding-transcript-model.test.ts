@@ -205,6 +205,9 @@ test("summaries come from native display kinds and report failures; nothing is i
       };
     return row;
   };
+  // A failed edit can still report a partial change.
+  const partial = edit("g", "src/b.ts");
+  if (partial.tool) partial.tool.status = "failed";
   const items = [
     tool("a", { kind: "shell", status: "failed" }),
     tool("b", { kind: "file_read" }),
@@ -212,16 +215,16 @@ test("summaries come from native display kinds and report failures; nothing is i
     tool("d", { kind: "file_path_search" }),
     edit("e", "src/a.ts"),
     edit("f", "src/a.ts"),
-    edit("g", "src/b.ts"),
+    partial,
     tool("h", { kind: "status" }),
     tool("i", { kind: "a_future_kind" }),
   ].map((row) => ({ kind: "tool" as const, key: row.id, row, child: null }));
   const summary = summarizeActivity(items);
   assert.equal(
     summary.text,
-    "Ran 1 command · edited 2 files · read 1 file · searched 2 times · updated status · called 1 tool · 1 failed",
+    "Ran 1 command · edited 2 files · read 1 file · searched 2 times · updated status · called 1 tool · 2 failed",
   );
-  assert.equal(summary.failed, 1);
+  assert.equal(summary.failed, 2);
   // Tool names never drive labels, and empty public reasoning is not a thought.
   const [block] = projectTranscript(
     [thought("empty", "   "), tool("named-shell")],
@@ -232,6 +235,21 @@ test("summaries come from native display kinds and report failures; nothing is i
     assert.equal(block.items.length, 1);
     assert.equal(block.summary.text, "Called 1 tool");
   }
+});
+
+test("unsuccessful writes without a diff do not inflate the edited file count", () => {
+  const failed = tool("missing", { kind: "file_change", status: "failed" });
+  const stopped = tool("stopped", { kind: "file_change", status: "failed" });
+  if (stopped.tool) stopped.tool.outcome = { kind: "cancelled", reason: null };
+  const retry = tool("retry", { kind: "file_change" });
+  const items = [failed, stopped, retry].map((row) => ({
+    kind: "tool" as const,
+    key: row.id,
+    row,
+    child: null,
+  }));
+  assert.equal(summarizeActivity(items.slice(0, 1)).text, "1 failed");
+  assert.equal(summarizeActivity(items).text, "Edited 1 file · 1 stopped · 1 failed");
 });
 
 test("a write plan mode refused reads as held back, not as an edit or a failure", () => {
