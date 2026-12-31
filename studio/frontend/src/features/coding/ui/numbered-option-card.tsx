@@ -57,6 +57,7 @@ export function NumberedOptionCard({
   options,
   defaultSelected = 0,
   onChoose,
+  confirmOnEnter = false,
   typing = false,
   disabled = false,
   headingRef,
@@ -76,6 +77,8 @@ export function NumberedOptionCard({
   options: readonly NumberedOption[];
   defaultSelected?: number;
   onChoose: (option: NumberedOption, via: OptionChoice) => void;
+  /** Single-choice questions confirm on Enter, while a click only picks. */
+  confirmOnEnter?: boolean;
   /** The input outside the shell holds text. An input inside the shell is read on each key. */
   typing?: boolean;
   /** While an answer is on its way, nothing chooses again. */
@@ -105,14 +108,8 @@ export function NumberedOptionCard({
       } = latest.current;
       const target = event.target;
       if (disabled || event.defaultPrevented || event.isComposing) return;
-      // A native click only picks a question option. Enter confirms it.
-      // Leave unrelated buttons (including the pager) to the browser.
-      if (
-        event.key === "Enter" &&
-        target instanceof HTMLButtonElement &&
-        !target.hasAttribute("data-question-option")
-      )
-        return;
+      // A focused button answers Enter and Space itself.
+      if (event.key === "Enter" && target instanceof HTMLButtonElement) return;
       const typing =
         held ||
         ((target instanceof HTMLTextAreaElement ||
@@ -185,10 +182,19 @@ export function NumberedOptionCard({
                   option.detail ? `${details}-${index}` : undefined
                 }
                 aria-pressed={option.checked}
-                data-question-option={option.checked !== undefined || undefined}
-                onFocus={() => {
-                  // Tab can focus a different answer than the initial highlight.
-                  if (option.checked !== undefined) setSelected(index);
+                onKeyDown={(event) => {
+                  if (
+                    !confirmOnEnter ||
+                    disabled ||
+                    event.key !== "Enter" ||
+                    event.defaultPrevented ||
+                    event.nativeEvent.isComposing ||
+                    !optionKeyAction(event, options, index, typing)
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  onChoose(option, "enter");
                 }}
                 onClick={() => {
                   setSelected(index);

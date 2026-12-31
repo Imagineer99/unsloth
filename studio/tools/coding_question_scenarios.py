@@ -451,6 +451,13 @@ def run_question_scenarios(
                     "button", name = QUESTION_SET[1]["options"][int(digit) - 1]["label"], exact = True
                 )
             ).to_have_attribute("aria-pressed", "true")
+        # A focused multi-select button still toggles, even with another
+        # answer checked. It must not submit or advance to the next page.
+        check = card.get_by_role("button", name = "Browser checks", exact = True)
+        check.press("Enter")
+        expect(check).to_have_attribute("aria-pressed", "false")
+        check.press("Enter")
+        expect(check).to_have_attribute("aria-pressed", "true")
         # Back keeps the earlier page's retained choice.
         card.get_by_role("button", name = "Previous question", exact = True).click()
         expect(card.get_by_text("1 of 3", exact = True)).to_be_visible()

@@ -342,6 +342,7 @@ export function QuestionPrompt({
           options.findIndex((option) => option.checked),
         )}
         disabled={!wizard.editable}
+        confirmOnEnter={!question.allow_multiple}
         onChoose={(option, via) =>
           via === "enter"
             ? wizard.confirm(option.id)
