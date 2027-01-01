@@ -310,6 +310,12 @@ export function summarizeActivity(
     if (end === "cancelled") stopped++;
     if (tool.status === "running") running++;
     const bucket = activityBucket(tool.display_kind);
+    // Read locations are requested targets. Neither a failed read nor a
+    // rejected status update confirms that the operation took effect.
+    if (
+      (bucket === "file_read" || bucket === "status") &&
+      (end === "failed" || end === "cancelled")
+    ) continue;
     if (bucket === "file_change") {
       // Keep reported paths even on partial failure. A failed or stopped
       // attempt without a diff is not evidence of a changed file.

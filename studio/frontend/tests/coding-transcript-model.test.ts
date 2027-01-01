@@ -252,6 +252,33 @@ test("unsuccessful writes without a diff do not inflate the edited file count", 
   assert.equal(summarizeActivity(items).text, "Edited 1 file · 1 stopped · 1 failed");
 });
 
+test("failed and cancelled reads and status updates only count their outcomes", () => {
+  const missing = tool("missing", { kind: "file_read", status: "failed" });
+  missing.tool!.location_count = 3;
+  const invalid = tool("invalid", { kind: "status", status: "failed" });
+  invalid.tool!.outcome = { kind: "failed", reason: null };
+  const stopped = ["file_read", "status"].map((kind) => {
+    const row = tool(kind, { kind, status: "failed" });
+    row.tool!.outcome = { kind: "cancelled", reason: null };
+    return row;
+  });
+  const summary = (rows: CodingRow[]) => {
+    const [block] = projectTranscript(rows, latestWindow());
+    assert.ok(block.kind === "activity");
+    return block.summary;
+  };
+  assert.equal(summary([missing]).text, "1 failed");
+  assert.equal(summary([invalid]).text, "1 failed");
+  assert.equal(summary(stopped).text, "2 stopped");
+
+  const read = tool("retry", { kind: "file_read" });
+  read.tool!.location_count = 2;
+  const updated = tool("updated", { kind: "status" });
+  const mixed = summary([missing, invalid, ...stopped, read, updated]);
+  assert.equal(mixed.text, "Read 2 files · updated status · 2 stopped · 2 failed");
+  assert.equal(mixed.failed, 2);
+});
+
 test("a write plan mode refused reads as held back, not as an edit or a failure", () => {
   const failed = tool("w", { kind: "file_change", status: "failed" });
   const refused: CodingRow = {
