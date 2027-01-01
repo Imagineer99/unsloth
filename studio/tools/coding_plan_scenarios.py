@@ -679,6 +679,8 @@ def run_plan_scenarios(
 
     def lose_ack(route):
         assert route.request.post_data_json == lost_action
+        # Earlier view events can detach Implement before Enter dispatches the action.
+        page.evaluate("window.codingDropView = true")
         response = route.fetch(timeout = 60000)
         assert response.ok, response.text()
         ack = response.json()
@@ -690,7 +692,6 @@ def run_plan_scenarios(
     page.route(event_url, block_reconnect)
     page.route(action_url, lose_ack, times = 1)
     try:
-        page.evaluate("window.codingDropView = true")
         page.get_by_role("button", name = "Implement", exact = True).focus()
         page.keyboard.press("Enter")
         # Pump browser callbacks until the real ACK has been dropped before

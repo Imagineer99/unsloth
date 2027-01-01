@@ -215,9 +215,11 @@ def run_command(page, text):
 
 def enter_plan_mode(page, base, identifier):
     """Native `/plan` command; returns its command response."""
+    # Background Git inspection posts to the same command endpoint.
     with page.expect_response(
         lambda response: response.url == base + f"/api/coding/conversations/{identifier}/commands"
-        and response.request.method == "POST",
+        and response.request.method == "POST"
+        and response.request.post_data_json.get("name") == "plan",
         timeout = 60000,
     ) as command:
         run_command(page, "/plan")
