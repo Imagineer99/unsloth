@@ -16570,6 +16570,94 @@ class _GgufRuntimeBytes(NamedTuple):
 _GGUF_RUNTIME_UNKNOWN = _GgufRuntimeBytes(0, 0, False, 0, None, 1)
 
 
+class _ResidentGguf(NamedTuple):
+    """What the running llama-server's launch settled and no load request can say."""
+
+    # The settings in the names EstimateMemoryRequest uses.
+    settings: dict[str, Any]
+    rows_ids: Any
+    compact: bool
+    # The one card holding every layer, else empty: a CPU attention layer brings the full mask back.
+    cards: tuple[int, ...]
+    # Off too when the launch crashed with it on.
+    flash_attn: bool
+    # A retry can move the KV cache to RAM without changing the requested extras.
+    kv_on_gpu: bool
+    # None: the target's.
+    draft_ubatch: Optional[int]
+
+
+def _resident_gguf(gguf_path: str, lora_path: Optional[str]) -> Optional[_ResidentGguf]:
+    from core.inference.llama_cpp import _child_spec_env, _draft_n_ubatch, _kv_offload_from_args
+
+    backends = [slot.llama for slot in model_slots.visible()]
+    # Another account's model stays hidden, else its launch settings show in the estimate.
+    if not account_access.resident_hidden("chat", _loaded_slot_ident()):
+        backends.insert(0, get_llama_cpp_backend())
+    backend = next(
+        (
+            b
+            for b in backends
+            if b.is_loaded
+            and not b.is_diffusion
+            # An adapter runs on its base's file, which may be loaded beside it.
+            and (b.gguf_path, b._gguf_lora_path) == (gguf_path, lora_path)
+        ),
+        None,
+    )
+    if backend is None:
+        return None
+    settings = {
+        # The whole cache: context_length can be one slot's share of it.
+        "n_ctx": backend._kv_cache_context_total or backend.context_length,
+        "n_parallel": backend.effective_parallel_slots,
+        "n_batch": backend.effective_n_batch,
+        "n_ubatch": backend.effective_n_ubatch,
+        "cache_type_kv": backend.effective_cache_type_kv or backend.cache_type_kv,
+    }
+    if (backend.requested_spec_mode or "auto") == "auto":
+        # Auto picks a drafter, or none, from the VRAM free at launch.
+        running = {"draft-mtp": "mtp", "draft-dflash": "dflash", "draft-dspark": "dspark"}
+        running.update(dict.fromkeys((None, *backend._NGRAM_SPECULATIVE_TYPES), "off"))
+        settings["speculative_type"] = running.get(backend.speculative_type)
+    argv = backend._launched_argv
+    kv_on_gpu = _kv_offload_from_args(argv)
+    cards = tuple(backend._child_gpu_physical_ids or ())
+    whole = backend.offloaded_layers and backend.offloaded_layers == backend.offload_total_layers
+    if len(cards) != 1 or not whole or not kv_on_gpu:
+        cards = ()
+    draft_ubatch = _draft_n_ubatch(argv, _child_spec_env(backend.requested_extra_args))
+    if draft_ubatch and backend.effective_n_batch:
+        # llama.cpp caps it at the batch, which may come from the environment.
+        draft_ubatch = min(draft_ubatch, backend.effective_n_batch)
+    return _ResidentGguf(
+        settings = {name: value for name, value in settings.items() if value is not None},
+        rows_ids = backend._qsa_kv_rows_ids,
+        compact = backend._qsa_compact,
+        cards = cards,
+        flash_attn = backend._flash_attn_enabled,
+        kv_on_gpu = kv_on_gpu,
+        draft_ubatch = draft_ubatch,
+    )
+
+
+class _PlannedQsa(NamedTuple):
+    """What a launch of Qwen4 will settle, known from the build and the card before it starts."""
+
+    rows_ids: Any
+    compact: bool
+    cards: tuple[int, ...]
+    # Before the first launch nothing has numbered the cards; then all of them were checked.
+    numbering_checked: bool = True
+
+
+def _adopt_sizing(probe: LlamaCppBackend, sizing: _ResidentGguf | _PlannedQsa | None) -> None:
+    if sizing is not None:
+        probe._qsa_kv_rows_ids = sizing.rows_ids
+        probe._qsa_compact = sizing.compact
+        probe._qsa_kv_rows_any_card = getattr(sizing, "numbering_checked", False)
+
+
 def _inherited_ctx_size() -> int:
     """The launch keeps a positive LLAMA_ARG_CTX_SIZE, so the estimate uses it."""
     raw = (os.environ.get("LLAMA_ARG_CTX_SIZE") or "").strip()
@@ -16732,7 +16820,8 @@ def _gguf_runtime_bytes(
     launch_required_ubatch: int = 0,
     # True also reserves for a flash-attention-off respawn (guard use).
     reserve_no_flash_respawn: bool = False,
-    qsa_rows_ids: tuple[int, ...] = (),
+    resident: Optional[_ResidentGguf] = None,
+    planned: Optional[_PlannedQsa] = None,
 ) -> _GgufRuntimeBytes:
     """ctx_last_wins uses the -c the launch runs, not the guard's max of max_seq_length and -c."""
     try:
@@ -16752,10 +16841,9 @@ def _gguf_runtime_bytes(
         )
 
         probe = _probe_backend()
+        sizing = resident or planned
+        _adopt_sizing(probe, sizing)
         probe._model_identifier = model_identifier
-        if qsa_rows_ids:
-            probe._qsa_kv_rows_ids = frozenset(qsa_rows_ids)
-            probe._qsa_kv_rows_any_card = True
         probe._kv_type_picked = bool((cache_type_kv or "").strip()) or _extra_args_set_any_flag(
             llama_extra_args, _CACHE_TYPE_K_FLAGS | _CACHE_TYPE_V_FLAGS
         )
@@ -16870,7 +16958,7 @@ def _gguf_runtime_bytes(
             tensor_parallel = bool(tensor_parallel),
             architecture = getattr(probe, "_architecture", None),
             env = os.environ,
-        )
+        ) and (resident is None or resident.flash_attn)
         if reserve_no_flash_respawn:
             # The guard reserves for a flash-attention-off respawn; the panel keeps the plan.
             flash_attn = _reserved_flash_attn_state(
@@ -16972,7 +17060,7 @@ def _gguf_runtime_bytes(
                     effective_ubatch,
                     cache_type_for_scratch,
                     layer_split = devices > 1 and not pipeline_parallel_off,
-                    rows_gpu_ids = qsa_rows_ids,
+                    rows_gpu_ids = sizing.cards if sizing else None,
                     flash_attn = flash_attn,
                     n_parallel = slots,
                     swa_full = swa_full,
@@ -18482,15 +18570,28 @@ def _cuda_caps_once() -> dict[int, int]:
     return caps
 
 
-def _planned_qsa_rows_ids(
+def _planned_draft_ubatch(
+    probe: LlamaCppBackend, extras: Optional[list[str]], n_ubatch: Optional[int], *, own_head: bool
+) -> Optional[int]:
+    """The launch runs the model's own draft head at a smaller micro-batch beside the compact indexer."""
+    from core.inference.llama_cpp import _child_spec_env, _draft_n_ubatch
+
+    asked = _draft_n_ubatch(extras, _child_spec_env(extras))
+    if asked is None and own_head:
+        caps = LlamaCppBackend.probe_server_capabilities()
+        asked = probe._qwen4_pinned_draft_n_ubatch(caps, extras, os.environ)
+    return min(asked, n_ubatch) if asked and n_ubatch else n_ubatch
+
+
+def _planned_qsa(
     probe: LlamaCppBackend,
     backend: LlamaCppBackend,
     gguf_path: str,
     selected_gpu_ids: Optional[list[int]],
     extras: Optional[list[str]],
     n_parallel: int,
-) -> tuple[int, ...]:
-    """The card on which a launch reads Qwen4's K/V through row lists, by the launch's own rule; () keeps the mask."""
+) -> Optional[_PlannedQsa]:
+    """The buffers a Qwen4 launch on one card will skip, by the launch's own checks; None keeps the larger estimate."""
     from core.inference.llama_cpp import (
         _QSA_KV_ROWS_MIN_SM,
         _extra_args_main_device,
@@ -18498,35 +18599,42 @@ def _planned_qsa_rows_ids(
         _kv_offload_from_args,
     )
     try:
-        if (
-            max(int(n_parallel or 1), _extra_args_n_parallel(extras) or 1) > 1
-            or probe._qsa_compute_bytes_per_cell(probe._DEFAULT_N_UBATCH) <= 0
-            or not _kv_offload_from_args(extras)
-        ):
-            return ()
+        if probe._qsa_compute_bytes_per_cell(probe._DEFAULT_N_UBATCH) <= 0:
+            return None
+        binary = LlamaCppBackend._find_llama_server_binary()
+        if not binary or not LlamaCppBackend._build_is_cuda(binary):
+            return None
         if not selected_gpu_ids:
             if _extra_args_main_device(extras) is not None or os.environ.get("LLAMA_ARG_DEVICE"):
-                return ()
+                return None
             selected_gpu_ids = [i for i, _, _ in _cached_inference_devices() or ()]
-        if len(selected_gpu_ids) != 1:
-            return ()
-        # This model already runs here without Flash Attention: then the mask is there.
-        if backend.is_loaded and backend.gguf_path == gguf_path and not backend._flash_attn_enabled:
-            return ()
-        binary = LlamaCppBackend._find_llama_server_binary()
+        if len(selected_gpu_ids) != 1 or not _kv_offload_from_args(extras):
+            return None
+        compact = probe._qsa_compact_planned(binary)
+        no_rows = _PlannedQsa(frozenset(), compact, ())
         numbered = LlamaCppBackend._GPU_IDS_ARE_PCI_INDICES
-        if not binary or numbered is False or not LlamaCppBackend._build_reads_qsa_kv_rows(binary):
-            return ()
+        if (
+            max(int(n_parallel or 1), _extra_args_n_parallel(extras) or 1) > 1
+            or numbered is False
+            or not LlamaCppBackend._build_reads_qsa_kv_rows(binary)
+            # This model already runs here without Flash Attention: then the mask is there.
+            or (
+                backend.is_loaded
+                and backend.gguf_path == gguf_path
+                and not backend._flash_attn_enabled
+            )
+        ):
+            return no_rows
         caps = _cuda_caps_once()
         proven = LlamaCppBackend._cuda_ids_running_at_least(binary, _QSA_KV_ROWS_MIN_SM, caps)
         card = selected_gpu_ids[0]
         # Before the first launch the numbering is unknown: then every card has to qualify.
         if card not in proven or (numbered is not True and set(caps) != proven):
-            return ()
-        return (card,)
-    except Exception as exc:  # noqa: BLE001 -- unknown build or card keeps the larger estimate
+            return no_rows
+        return _PlannedQsa(frozenset({card}), compact, (card,))
+    except Exception as exc:  # noqa: BLE001 -- unknown build or card
         logger.debug("Row-list lookup for the estimate failed: %s", exc)
-        return ()
+        return None
 
 
 def _gguf_memory_breakdown(
@@ -18557,6 +18665,7 @@ def _gguf_memory_breakdown(
     n_cpu_moe: Optional[int] = None,
     layer_split: Optional[_ManualLayerSplit] = None,
     load_mode: Optional[str] = None,
+    resident: Optional[_ResidentGguf] = None,
 ) -> Optional[_GgufMemoryBreakdown]:
     from core.inference.llama_server_args import (
         _effective_tensor_parallel,
@@ -18593,10 +18702,11 @@ def _gguf_memory_breakdown(
     _lt_backend = get_llama_cpp_backend()
     probe = _probe_backend()
     probe._read_gguf_metadata(gguf_path)
-    qsa_rows_ids: tuple[int, ...] = ()
+    planned = None
     # llama.cpp builds the full mask again once an attention layer runs on the CPU.
     if (
-        not tensor_parallel
+        resident is None
+        and not tensor_parallel
         and n_devices == 1
         and _gguf_offloaded_layer_fraction(
             gpu_memory_mode,
@@ -18607,15 +18717,16 @@ def _gguf_memory_breakdown(
         )
         >= 1.0
     ):
-        qsa_rows_ids = _planned_qsa_rows_ids(
+        planned = _planned_qsa(
             probe, _lt_backend, gguf_path, selected_gpu_ids, llama_extra_args, n_parallel
         )
-        probe._qsa_kv_rows_ids = frozenset(qsa_rows_ids)
-        probe._qsa_kv_rows_any_card = bool(qsa_rows_ids)
+    sizing = resident or planned
+    _adopt_sizing(probe, sizing)
     runtime = _gguf_runtime_bytes(
         gguf_path,
         n_ctx,
-        qsa_rows_ids = qsa_rows_ids,
+        resident = resident,
+        planned = planned,
         llama_extra_args = llama_extra_args,
         n_parallel = n_parallel,
         cache_type_kv = cache_type_kv,
@@ -18822,6 +18933,15 @@ def _gguf_memory_breakdown(
             n_ubatch = runtime.n_ubatch,
             flash_attn = bool(_draft_v_type) and _draft_v_type not in {"f16", "bf16", "f32"},
         )
+        if resident is not None:
+            # The draft context inherits the target's --flash-attn.
+            layout["flash_attn"] = runtime.flash_attn
+            layout["n_ubatch"] = resident.draft_ubatch or runtime.n_ubatch
+        elif planned is not None:
+            layout["flash_attn"] = runtime.flash_attn
+            layout["n_ubatch"] = _planned_draft_ubatch(
+                probe, extras, runtime.n_ubatch, own_head = keeps_target_ctx
+            )
         # Charge the draft decode graph floor on top; the helper prices only the graph's growth past it.
         drafter_runtime_bytes = getattr(probe, "_MTP_DRAFT_COMPUTE_BYTES", 0) + (
             probe._estimate_mtp_overhead_bytes(
@@ -18835,7 +18955,9 @@ def _gguf_memory_breakdown(
                 n_parallel = runtime.n_parallel,
                 mtp_keeps_target_ctx = keeps_target_ctx,
                 target_rollback = target_rollback,
-                rows_gpu_ids = qsa_rows_ids,
+                rows_gpu_ids = sizing.cards if sizing else None,
+                # DFlash2 keeps the target's extracted layers for a whole logical batch.
+                n_batch = n_batch if resident else None,
                 **layout,
             )
             or 0
@@ -19260,7 +19382,8 @@ def _gguf_memory_breakdown(
         runtime.kv_bytes + compute_bytes + drafter_runtime_bytes + projector_runtime_bytes
     )
 
-    kv_on_gpu = _kv_offload_from_args(llama_extra_args) and gpu_fraction > 0.0
+    kv_offload = resident.kv_on_gpu if resident else _kv_offload_from_args(llama_extra_args)
+    kv_on_gpu = kv_offload and gpu_fraction > 0.0
     # Context checkpoints are host heap (--cache-ram); excluded from the GPU figure.
     gpu_kv_bytes = max(0, runtime.kv_bytes - runtime.kv_checkpoint_bytes)
     per_gpu = None
@@ -26805,7 +26928,7 @@ async def estimate_memory(
     # Blank slots means the default (4), as in /load; clamp in the worker, as it may run `llama-server --help`.
     requested_slots = _resolve_parallel_slots(request, fastapi_request)
 
-    def _estimate() -> EstimateMemoryResponse:
+    def _estimate(request: EstimateMemoryRequest = request) -> EstimateMemoryResponse:
         config = _cached_estimate_config(
             model_identifier,
             request.gguf_variant,
@@ -26836,6 +26959,15 @@ async def estimate_memory(
             requested_slots,
             diffusion_kind = False,
         )
+        resident = (
+            _resident_gguf(gguf_path, getattr(config, "gguf_lora_file", None))
+            if request.loaded
+            else None
+        )
+        if resident is not None:
+            # Not validated again: a running -b can exceed what a load may ask for.
+            request = request.model_copy(update = resident.settings)
+            resolved_slots = request.n_parallel
         config = _localized_estimate_config(config, gguf_path)
 
         # A CPU-only launch drops split flags, so a pin charges no per-device buffers.
@@ -26902,6 +27034,7 @@ async def estimate_memory(
             selected_gpu_ids = pinned_gpu_ids,
             layer_split = _manual_estimate_split(request, gguf_path),
             load_mode = request.load_mode,
+            resident = resident,
         )
         breakdown = price(n_ctx = request.n_ctx or 0)
         if breakdown is None:

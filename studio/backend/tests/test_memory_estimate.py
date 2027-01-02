@@ -68,6 +68,7 @@ except ImportError:
 import asyncio  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
+import core.inference.llama_cpp as llama_cpp_module  # noqa: E402
 import routes.inference as ri  # noqa: E402
 from models.inference import EstimateMemoryRequest, LoadRequest  # noqa: E402
 from utils.models.model_config import ModelConfig  # noqa: E402
@@ -475,10 +476,21 @@ class TestMemoryBreakdown:
         path = _write_gguf(
             tmp_path,
             "qwen4exp",
-            {**_kv_mod.TestQwen4IndexerKV._FIELDS, "context_length": 131072},
+            {
+                **_kv_mod.TestQwen4IndexerKV._FIELDS,
+                "context_length": 1048576,
+                "nextn_predict_layers": 1,
+            },
         )
         host = SimpleNamespace(
-            path = path, caps = {0: 86}, devices = [0], rows_build = True, asked = 0, live = None
+            path = path,
+            caps = {0: 86},
+            devices = [0],
+            backends = frozenset({"cuda"}),
+            rows_build = True,
+            compact_build = False,
+            asked = 0,
+            live = None,
         )
         host.live = ri.LlamaCppBackend(manages_processes = False)
 
@@ -503,16 +515,32 @@ class TestMemoryBreakdown:
             backend, "_find_llama_server_binary", staticmethod(lambda *a, **k: "/x/llama-server")
         )
         monkeypatch.setattr(
-            backend, "_build_reads_qsa_kv_rows", classmethod(lambda cls, binary: host.rows_build)
+            backend, "_installed_ggml_backends", staticmethod(lambda *a: host.backends)
         )
-        monkeypatch.setattr(backend, "probe_server_capabilities", lambda *a: {})
+        monkeypatch.setattr(
+            backend, "_llama_server_runs_on_rocm", staticmethod(lambda *a: "hip" in host.backends)
+        )
+        monkeypatch.setattr(
+            llama_cpp_module, "_llama_lib_has_qsa_kv_rows", lambda *a, **k: host.rows_build
+        )
+        monkeypatch.setattr(
+            llama_cpp_module, "_qsa_compact_indexer", lambda *a, **k: host.compact_build
+        )
+        caps_now = {"supports_spec_draft_n_ubatch": True, "supports_kv_unified": True}
+        monkeypatch.setattr(backend, "probe_server_capabilities", lambda *a: caps_now)
         monkeypatch.setattr(backend, "reserves_micro_batch_outputs", lambda *a: False)
         for name in ("CUDA_VISIBLE_DEVICES", "LLAMA_ARG_DEVICE", "LLAMA_ARG_NO_KV_OFFLOAD"):
             monkeypatch.delenv(name, raising = False)
         config = SimpleNamespace(identifier = "local/qwen4", gguf_file = path, is_gguf = True)
 
         def price(**kw):
-            kw = {"n_ctx": 131072, "n_ubatch": 512, "cache_type_kv": "q8_0", **kw}
+            kw = {
+                "n_ctx": 131072,
+                "n_ubatch": 512,
+                "cache_type_kv": "q8_0",
+                "speculative_type": "off",
+                **kw,
+            }
             return ri._gguf_memory_breakdown(config, path, **kw)
 
         host.price = price
@@ -534,17 +562,57 @@ class TestMemoryBreakdown:
         assert mask.total_bytes - rows.total_bytes == dropped
         assert rows.kv_bytes == mask.kv_bytes
 
-    def test_qwen4_estimate_is_the_same_before_and_after_the_load(self, qwen4, monkeypatch):
-        before = qwen4.price()
+    @pytest.mark.parametrize("slots", [1, 4])
+    @pytest.mark.parametrize("spec", ["off", "mtp"])
+    def test_qwen4_first_look_equals_the_loaded_model(self, qwen4, monkeypatch, slots, spec):
+        qwen4.compact_build = True
+        kw = dict(n_ctx = 262144, n_ubatch = 2048, n_batch = 2048, n_parallel = slots)
+        kw["cache_type_kv"] = "f16"
+        before = qwen4.price(**kw, speculative_type = spec)
         live = qwen4.live
         live._process = SimpleNamespace(poll = lambda: None)
         live._healthy = live._gpu_offload_active = True
         live._gguf_path = qwen4.path
+        live._child_gpu_physical_ids = (0,)
+        live._gpu_offload_layers = (42, 42)
+        live._effective_context_length = live._kv_cache_context_total = 262144
+        live._effective_parallel_slots = slots
+        live._launched_batch_sizes = (2048, 2048)
+        live._launched_argv = ["llama-server", "--spec-draft-n-ubatch", "512"]
+        live._speculative_type = "draft-mtp" if spec == "mtp" else None
+        live._qsa_kv_rows_ids = frozenset({0})
+        live._qsa_compact = True
         monkeypatch.setattr(ri.LlamaCppBackend, "_GPU_IDS_ARE_PCI_INDICES", True)
-        assert qwen4.price() == before
-        # Started again without Flash Attention: the running model has the mask.
+        resident = ri._resident_gguf(qwen4.path, None)
+        loaded = qwen4.price(**kw, speculative_type = spec, resident = resident)
+        assert before == loaded
+        assert bool(before.drafter_runtime_bytes) is (spec == "mtp")
+        # An edit while it runs is priced as the next load, by the same rule.
+        assert qwen4.price(**kw, speculative_type = spec) == before
+
+    def test_qwen4_running_without_flash_attention_keeps_the_mask(self, qwen4):
+        live = qwen4.live
+        live._process = SimpleNamespace(poll = lambda: None)
+        live._healthy = True
+        live._gguf_path = qwen4.path
         live._flash_attn_enabled = False
         assert qwen4.price() == self._masked(qwen4)
+
+    @pytest.mark.parametrize("slots", [1, 2, 4])
+    def test_qwen4_compact_indexer_counts_for_every_number_of_chats(self, qwen4, slots):
+        dense = qwen4.price(n_parallel = slots)
+        qwen4.compact_build = True
+        compact = qwen4.price(n_parallel = slots)
+        assert dense.compute_bytes > compact.compute_bytes
+        assert compact.kv_bytes == dense.kv_bytes
+        for other in (frozenset({"vulkan"}), frozenset({"cuda", "hip"}), frozenset({"cpu"})):
+            qwen4.backends = other
+            assert qwen4.price(n_parallel = slots).compute_bytes >= dense.compute_bytes
+        qwen4.backends = frozenset({"cuda"})
+        split = dict(n_parallel = slots, selected_gpu_ids = [0, 1], n_devices = 2)
+        with_compact = qwen4.price(**split)
+        qwen4.compact_build = False
+        assert qwen4.price(**split) == with_compact
 
     @pytest.mark.parametrize(
         "kw",
@@ -1458,6 +1526,143 @@ class TestEstimateMemoryRoute:
         resp = _estimate(model_path = "ollama-manifest:sha256-deadbeef")
         assert resp.available is False
         assert resp.reason == "unsupported_source"
+
+    @staticmethod
+    def _running(
+        monkeypatch,
+        path,
+        *,
+        ctx,
+        batches = (2048, 2048),
+        spec = None,
+    ):
+        """A healthy server for `path`, with every layer on card 1."""
+        live = ri.LlamaCppBackend(manages_processes = False)
+        live._process = SimpleNamespace(poll = lambda: None)
+        live._healthy = True
+        live._gguf_path = path
+        live._child_gpu_physical_ids = (1,)
+        live._gpu_offload_layers = (42, 42)
+        live._effective_context_length = live._kv_cache_context_total = ctx
+        live._launched_batch_sizes = batches
+        live._launched_argv = ["llama-server"]
+        live._requested_spec_mode = "auto"
+        live._speculative_type = spec
+        config = _local_config(path)
+        monkeypatch.setattr(ri, "get_llama_cpp_backend", lambda: live)
+        monkeypatch.setattr(ri, "_cached_estimate_config", lambda *a, **kw: config)
+        return live
+
+    def test_a_loaded_model_is_priced_at_the_sizes_it_runs(self, monkeypatch, gqa_gguf):
+        # `-b 131072` runs, though no load request may ask for it.
+        live = self._running(monkeypatch, gqa_gguf, ctx = 8192, batches = (131072, 1024))
+        live._effective_parallel_slots = 2
+        live._effective_context_length = 4096
+        live._effective_cache_type_kv = "q8_0"
+        asked = dict(model_path = "org/model", n_ctx = 4096, n_parallel = 4)
+        runs = dict(n_ctx = 8192, n_parallel = 2, n_ubatch = 1024, cache_type_kv = "q8_0")
+        loaded = _estimate(**asked, loaded = True)
+        assert loaded == _estimate(model_path = "org/model", **runs)
+        # Without the flag, or once it stopped, the settings are priced as a load.
+        as_a_load = _estimate(**asked)
+        assert as_a_load.n_ctx == 4096 and as_a_load.cache_type_kv != "q8_0"
+        live._healthy = False
+        assert _estimate(**asked, loaded = True) == as_a_load
+
+    def test_a_loaded_adapter_is_not_priced_as_its_base(self, monkeypatch, gqa_gguf, tmp_path):
+        base = self._running(monkeypatch, gqa_gguf, ctx = 8192)
+        adapter = self._running(monkeypatch, gqa_gguf, ctx = 2048)
+        adapter._gguf_lora_path = str(tmp_path / "adapter.gguf")
+        # Both run the base's file, side by side.
+        monkeypatch.setattr(ri, "get_llama_cpp_backend", lambda: base)
+        monkeypatch.setattr(ri.model_slots, "visible", lambda: [SimpleNamespace(llama = adapter)])
+        assert _estimate(model_path = "org/model", loaded = True).n_ctx == 8192
+        config = _local_config(gqa_gguf, gguf_lora_file = adapter._gguf_lora_path)
+        monkeypatch.setattr(ri, "_cached_estimate_config", lambda *a, **kw: config)
+        assert _estimate(model_path = "org/model", loaded = True).n_ctx == 2048
+
+    def test_another_accounts_loaded_model_stays_hidden(self, monkeypatch, gqa_gguf):
+        self._running(monkeypatch, gqa_gguf, ctx = 8192)
+        monkeypatch.setattr(ri.account_access, "resident_hidden", lambda *a: True)
+        asked = dict(model_path = "org/model", n_ctx = 4096)
+        assert _estimate(**asked, loaded = True) == _estimate(**asked)
+
+    def test_a_loaded_qwen4_is_priced_with_what_its_launch_proved(self, monkeypatch, tmp_path):
+        fields = {
+            **_kv_mod.TestQwen4IndexerKV._FIELDS,
+            "context_length": 1048576,
+            "nextn_predict_layers": 1,
+        }
+        path = _write_gguf(tmp_path, "qwen4exp", fields)
+        ctx = 786432
+        live = self._running(monkeypatch, path, ctx = ctx, spec = "draft-mtp")
+        live._qsa_kv_rows_ids = frozenset({1})
+        live._qsa_compact = True
+        live._launched_argv = ["llama-server", "--spec-draft-n-ubatch", "512"]
+        monkeypatch.setattr(ri.LlamaCppBackend, "_GPU_IDS_ARE_PCI_INDICES", True)
+        monkeypatch.setattr(ri.LlamaCppBackend, "probe_server_capabilities", lambda *a: {})
+        monkeypatch.setattr(ri.LlamaCppBackend, "reserves_micro_batch_outputs", lambda *a: False)
+
+        def price(loaded = True):
+            return _estimate(
+                model_path = "org/model", loaded = loaded, n_ctx = ctx, n_batch = 2048, n_ubatch = 2048
+            )
+
+        mask = ctx * 2048 * 2
+        running = price()
+        assert running.compute_bytes < mask / 4 and running.kv_on_gpu
+        assert price(loaded = False).compute_bytes > mask
+        # Without its own micro-batch the drafter runs at the target's.
+        live._launched_argv = ["llama-server"]
+        assert price().drafter_runtime_bytes > running.drafter_runtime_bytes
+        # A launch that crashed with flash attention on runs without it.
+        live._flash_attn_enabled = False
+        assert price().compute_bytes > 2 * mask
+        live._flash_attn_enabled = True
+        # A retry that moved the KV cache to RAM brings the full mask back.
+        live._launched_argv = ["llama-server", "--no-kv-offload"]
+        in_ram = price()
+        assert in_ram.compute_bytes >= mask and not in_ram.kv_on_gpu
+
+    @pytest.mark.parametrize(
+        "running, mode",
+        [("draft-mtp", "mtp"), ("draft-dflash", "dflash"), ("ngram-mod", "off"), (None, "off")],
+    )
+    def test_a_loaded_auto_model_is_priced_with_the_drafter_it_runs(
+        self, monkeypatch, gqa_gguf, running, mode
+    ):
+        self._running(monkeypatch, gqa_gguf, ctx = 8192, spec = running)
+        modes = set()
+
+        def files(config, **kw):
+            modes.add(kw["speculative_type"])
+            return 1.0
+
+        monkeypatch.setattr(ri, "_gguf_resident_file_gb", files)
+        asked = dict(model_path = "org/model", speculative_type = "auto")
+        _estimate(**asked, loaded = True)
+        assert modes == {mode}
+        modes.clear()
+        _estimate(**asked)
+        assert modes == {"auto"}
+
+    def test_a_loaded_dflash2_is_priced_at_the_running_logical_batch(self, monkeypatch, tmp_path):
+        fields = {**_GQA_FIELDS, "embedding_length": 6656}
+        path = _write_gguf(tmp_path, "muse-glimmer", fields)
+        layers = [1, 2, 3, 4, 5]
+        shape = {**_GQA_FIELDS, "block_size": 16, "selector_rank": 8, "target_layers": layers}
+        drafter = _write_gguf(tmp_path, "dflash", shape, name = "dflash.gguf")
+        live = self._running(monkeypatch, path, ctx = 16384, spec = "draft-dflash")
+        live._launched_argv = ["llama-server", "--spec-draft-n-ubatch", "512"]
+        monkeypatch.setattr(ri, "_charged_drafter_path", lambda *a, **kw: (drafter, "dflash"))
+        monkeypatch.setattr(ri, "_gguf_resident_file_gb", lambda *a, **kw: 1.0)
+
+        def drafter_bytes(n_batch):
+            live._launched_batch_sizes = (n_batch, 2048)
+            return _estimate(model_path = "org/model", loaded = True).drafter_runtime_bytes
+
+        grown = drafter_bytes(8192) - drafter_bytes(2048)
+        assert grown == (8192 - 2048) * len(layers) * 6656 * 4
 
     def test_managed_caller_cannot_size_an_owner_only_path(self, monkeypatch):
         from utils import openai_auto_switch_settings as settings

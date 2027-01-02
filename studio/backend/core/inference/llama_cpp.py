@@ -34805,11 +34805,20 @@ class LlamaCppBackend:
         return True
 
     @classmethod
+    def _build_is_cuda(cls, binary: str) -> bool:
+        return "cuda" in cls._installed_ggml_backends(
+            binary
+        ) and not cls._llama_server_runs_on_rocm(binary)
+
+    @classmethod
     def _build_reads_qsa_kv_rows(cls, binary: str) -> bool:
+        return cls._build_is_cuda(binary) and _llama_lib_has_qsa_kv_rows(_llama_lib_dir(binary))
+
+    def _qsa_compact_planned(self, binary: str) -> bool:
         return bool(
-            "cuda" in cls._installed_ggml_backends(binary)
-            and not cls._llama_server_runs_on_rocm(binary)
-            and _llama_lib_has_qsa_kv_rows(_llama_lib_dir(binary))
+            self._architecture == "qwen4exp"
+            and self._build_is_cuda(binary)
+            and _qsa_compact_indexer(binary)
         )
 
     @classmethod
@@ -59027,13 +59036,7 @@ class LlamaCppBackend:
             except Exception:
                 self._qsa_kv_rows_ids = frozenset()
             try:
-                self._qsa_compact = bool(
-                    self._architecture == "qwen4exp"
-                    and not _least_ctx_longer
-                    and "cuda" in self._installed_ggml_backends(binary)
-                    and not self._llama_server_runs_on_rocm(binary)
-                    and _qsa_compact_indexer(binary)
-                )
+                self._qsa_compact = not _least_ctx_longer and self._qsa_compact_planned(binary)
             except Exception:
                 self._qsa_compact = False
             self._qsa_pool_inplace = False

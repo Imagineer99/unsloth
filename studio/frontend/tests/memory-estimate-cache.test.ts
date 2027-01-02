@@ -143,3 +143,8 @@ test("only a model's first estimate skips the debounce; edits while it runs are 
   t.mock.timers.tick(250);
   assert.equal(calls, 2, "the settled value is priced once");
 });
+
+test("a model that starts or stops running is priced again at the same settings", () => {
+  const settings = { modelPath: "org/pinned-GGUF", nCtx: 8192, nParallel: 1 };
+  assert.notEqual(hook.estimateKey({ ...settings, loaded: true }), hook.estimateKey(settings));
+});

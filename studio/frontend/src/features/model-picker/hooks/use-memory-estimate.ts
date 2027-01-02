@@ -92,6 +92,7 @@ export function estimateKey(
   if (!request) return null;
   return JSON.stringify([
     request.modelPath,
+    request.loaded ?? false,
     request.ggufVariant ?? null,
     request.engramPrecision ?? null,
     tokenIdentity(request.hfToken),
