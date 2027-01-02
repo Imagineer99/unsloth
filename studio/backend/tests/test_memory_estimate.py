@@ -590,6 +590,32 @@ class TestMemoryBreakdown:
         # An edit while it runs is priced as the next load, by the same rule.
         assert qwen4.price(**kw, speculative_type = spec) == before
 
+    @pytest.mark.parametrize(
+        "ubatch, args, runs_at",
+        [
+            (2048, [], 512),
+            # Studio adds no draft micro-batch to a mode named by hand.
+            (2048, ["--spec-type", "draft-mtp"], 2048),
+            (512, ["--spec-draft-n-ubatch", "2048"], 2048),
+            (512, ["--spec-draft-n-ubatch", "4096"], 2048),
+            (2048, ["--spec-draft-n-ubatch", "256"], 256),
+        ],
+    )
+    def test_qwen4_draft_head_is_priced_at_the_micro_batch_it_runs_at(
+        self, qwen4, monkeypatch, ubatch, args, runs_at
+    ):
+        qwen4.compact_build = True
+        seen = []
+        price = ri.LlamaCppBackend._estimate_mtp_overhead_bytes
+
+        def spy(self, *a, **kw):
+            seen.append(kw["n_ubatch"])
+            return price(self, *a, **kw)
+
+        monkeypatch.setattr(ri.LlamaCppBackend, "_estimate_mtp_overhead_bytes", spy)
+        qwen4.price(n_ubatch = ubatch, n_batch = 2048, speculative_type = "mtp", llama_extra_args = args)
+        assert seen and set(seen) == {runs_at}
+
     def test_qwen4_running_without_flash_attention_keeps_the_mask(self, qwen4):
         live = qwen4.live
         live._process = SimpleNamespace(poll = lambda: None)

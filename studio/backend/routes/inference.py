@@ -18561,16 +18561,30 @@ def _cuda_caps_once() -> dict[int, int]:
 
 
 def _planned_draft_ubatch(
-    probe: LlamaCppBackend, extras: Optional[list[str]], n_ubatch: Optional[int], *, own_head: bool
+    probe: LlamaCppBackend,
+    extras: Optional[list[str]],
+    n_ctx: int,
+    n_batch: Optional[int],
+    n_ubatch: Optional[int],
+    *,
+    own_head: bool,
 ) -> Optional[int]:
     """The launch runs the model's own draft head at a smaller micro-batch beside the compact indexer."""
-    from core.inference.llama_cpp import _child_spec_env, _draft_n_ubatch
+    from core.inference.llama_cpp import (
+        _child_spec_env,
+        _draft_n_ubatch,
+        _extra_args_set_spec_type,
+        _layer_input_batch,
+    )
 
     asked = _draft_n_ubatch(extras, _child_spec_env(extras))
-    if asked is None and own_head:
-        caps = LlamaCppBackend.probe_server_capabilities()
-        asked = probe._qwen4_pinned_draft_n_ubatch(caps, extras, os.environ)
-    return min(asked, n_ubatch) if asked and n_ubatch else n_ubatch
+    if asked:
+        return min(asked, _layer_input_batch(extras, os.environ, n_ctx, n_batch, n_ubatch))
+    if not own_head or _extra_args_set_spec_type(extras):
+        return n_ubatch
+    caps = LlamaCppBackend.probe_server_capabilities()
+    pinned = probe._qwen4_pinned_draft_n_ubatch(caps, extras, os.environ)
+    return min(pinned, n_ubatch) if pinned and n_ubatch else n_ubatch
 
 
 def _planned_qsa(
@@ -18935,7 +18949,7 @@ def _gguf_memory_breakdown(
         elif planned is not None:
             layout["flash_attn"] = runtime.flash_attn
             layout["n_ubatch"] = _planned_draft_ubatch(
-                probe, extras, runtime.n_ubatch, own_head = keeps_target_ctx
+                probe, extras, runtime.n_ctx, n_batch, runtime.n_ubatch, own_head = embedded_mtp
             )
         # Charge the draft decode graph floor on top; the helper prices only the graph's growth past it.
         drafter_runtime_bytes = getattr(probe, "_MTP_DRAFT_COMPUTE_BYTES", 0) + (
