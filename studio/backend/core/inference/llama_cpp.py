@@ -32290,6 +32290,8 @@ class LlamaCppBackend:
         self._vocab_size: Optional[int] = None
         self._reserves_micro_batch_outputs: bool = False
         self._qsa_kv_rows_ids: frozenset = frozenset()
+        # Set by the memory estimate: before a launch nothing has numbered the cards yet.
+        self._qsa_kv_rows_any_card: bool = False
         self._qsa_compact: bool = False
         self._metal_ubatch_raise: bool = False
         self._qsa_pool_inplace: bool = False
@@ -34803,13 +34805,26 @@ class LlamaCppBackend:
         return True
 
     @classmethod
-    def _cuda_ids_running_at_least(cls, binary: Optional[str], floor: int) -> frozenset:
+    def _build_reads_qsa_kv_rows(cls, binary: str) -> bool:
+        return bool(
+            "cuda" in cls._installed_ggml_backends(binary)
+            and not cls._llama_server_runs_on_rocm(binary)
+            and _llama_lib_has_qsa_kv_rows(_llama_lib_dir(binary))
+        )
+
+    @classmethod
+    def _cuda_ids_running_at_least(
+        cls,
+        binary: Optional[str],
+        floor: int,
+        caps: Optional[Mapping[int, int]] = None,
+    ) -> frozenset:
         sms = cls._installed_llama_cuda_sms(binary)
         if not sms:
             return frozenset()
         return frozenset(
             i
-            for i, sm in cls._cuda_compute_caps().items()
+            for i, sm in (cls._cuda_compute_caps() if caps is None else caps).items()
             if max((s for s in sms if s <= sm), default = 0) >= floor
         )
 
@@ -49034,7 +49049,10 @@ class LlamaCppBackend:
         ids = list(gpu_ids) if gpu_ids is not None else []
         return bool(
             len(ids) == 1
-            and LlamaCppBackend._GPU_IDS_ARE_PCI_INDICES is True
+            and (
+                LlamaCppBackend._GPU_IDS_ARE_PCI_INDICES is True
+                or getattr(self, "_qsa_kv_rows_any_card", False)
+            )
             and ids[0] in getattr(self, "_qsa_kv_rows_ids", frozenset())
             and flash_attn
             and int(n_parallel) <= 1
@@ -59003,9 +59021,7 @@ class LlamaCppBackend:
             try:
                 self._qsa_kv_rows_ids = (
                     self._cuda_ids_running_at_least(binary, _QSA_KV_ROWS_MIN_SM)
-                    if "cuda" in self._installed_ggml_backends(binary)
-                    and not self._llama_server_runs_on_rocm(binary)
-                    and _llama_lib_has_qsa_kv_rows(_llama_lib_dir(binary))
+                    if self._build_reads_qsa_kv_rows(binary)
                     else frozenset()
                 )
             except Exception:

@@ -16755,6 +16755,7 @@ def _gguf_runtime_bytes(
         probe._model_identifier = model_identifier
         if qsa_rows_ids:
             probe._qsa_kv_rows_ids = frozenset(qsa_rows_ids)
+            probe._qsa_kv_rows_any_card = True
         probe._kv_type_picked = bool((cache_type_kv or "").strip()) or _extra_args_set_any_flag(
             llama_extra_args, _CACHE_TYPE_K_FLAGS | _CACHE_TYPE_V_FLAGS
         )
@@ -18458,33 +18459,74 @@ def _tensor_latches_allow_a_split(
 _TENSOR_TABLE_HEADER_SLACK = 64 * 1024 * 1024
 
 
-def _resident_qsa_rows_ids(
+# nvidia-smi is asked once for the cards' generation, not on every settings change.
+_QSA_CAPS_RETRY_S = 60.0
+_qsa_caps: Optional[tuple[tuple, float, dict[int, int]]] = None
+
+
+def _cuda_caps_once() -> dict[int, int]:
+    global _qsa_caps
+    from utils.hardware import gpu_query
+
+    key = (
+        gpu_query.static_generation(),
+        LlamaCppBackend._GPU_IDS_ARE_PCI_INDICES,
+        os.environ.get("CUDA_VISIBLE_DEVICES"),
+        os.environ.get("CUDA_DEVICE_ORDER"),
+    )
+    kept = _qsa_caps
+    if kept and kept[0] == key and (kept[2] or time.monotonic() - kept[1] < _QSA_CAPS_RETRY_S):
+        return kept[2]
+    caps = LlamaCppBackend._cuda_compute_caps()
+    _qsa_caps = (key, time.monotonic(), caps)
+    return caps
+
+
+def _planned_qsa_rows_ids(
+    probe: LlamaCppBackend,
     backend: LlamaCppBackend,
     gguf_path: str,
     selected_gpu_ids: Optional[list[int]],
     extras: Optional[list[str]],
+    n_parallel: int,
 ) -> tuple[int, ...]:
-    """Reuse the launch's CUDA capability check without running a GPU probe on slider changes."""
-    from core.inference.llama_cpp import _extra_args_main_device, _kv_offload_from_args
-
-    proven = getattr(backend, "_qsa_kv_rows_ids", None)
-    if (
-        not proven
-        or not backend.is_loaded
-        or backend.gguf_path != gguf_path
-        or backend._gpu_offload_active is not True
-        or not backend._flash_attn_enabled
-        or not _kv_offload_from_args(extras)
-    ):
-        return ()
-    ids = getattr(backend, "_child_gpu_physical_ids", None)
-    if not ids or len(ids) != 1 or ids[0] not in proven:
-        return ()
-    if not selected_gpu_ids:
-        if _extra_args_main_device(extras) is not None or os.environ.get("LLAMA_ARG_DEVICE"):
+    """The card on which a launch reads Qwen4's K/V through row lists, by the launch's own rule; () keeps the mask."""
+    from core.inference.llama_cpp import (
+        _QSA_KV_ROWS_MIN_SM,
+        _extra_args_main_device,
+        _extra_args_n_parallel,
+        _kv_offload_from_args,
+    )
+    try:
+        if (
+            max(int(n_parallel or 1), _extra_args_n_parallel(extras) or 1) > 1
+            or probe._qsa_compute_bytes_per_cell(probe._DEFAULT_N_UBATCH) <= 0
+            or not _kv_offload_from_args(extras)
+        ):
             return ()
-        selected_gpu_ids = [i for i, _, _ in _cached_inference_devices() or ()]
-    return (ids[0],) if selected_gpu_ids == [ids[0]] else ()
+        if not selected_gpu_ids:
+            if _extra_args_main_device(extras) is not None or os.environ.get("LLAMA_ARG_DEVICE"):
+                return ()
+            selected_gpu_ids = [i for i, _, _ in _cached_inference_devices() or ()]
+        if len(selected_gpu_ids) != 1:
+            return ()
+        # This model already runs here without Flash Attention: then the mask is there.
+        if backend.is_loaded and backend.gguf_path == gguf_path and not backend._flash_attn_enabled:
+            return ()
+        binary = LlamaCppBackend._find_llama_server_binary()
+        numbered = LlamaCppBackend._GPU_IDS_ARE_PCI_INDICES
+        if not binary or numbered is False or not LlamaCppBackend._build_reads_qsa_kv_rows(binary):
+            return ()
+        caps = _cuda_caps_once()
+        proven = LlamaCppBackend._cuda_ids_running_at_least(binary, _QSA_KV_ROWS_MIN_SM, caps)
+        card = selected_gpu_ids[0]
+        # Before the first launch the numbering is unknown: then every card has to qualify.
+        if card not in proven or (numbered is not True and set(caps) != proven):
+            return ()
+        return (card,)
+    except Exception as exc:  # noqa: BLE001 -- unknown build or card keeps the larger estimate
+        logger.debug("Row-list lookup for the estimate failed: %s", exc)
+        return ()
 
 
 def _gguf_memory_breakdown(
@@ -18565,10 +18607,11 @@ def _gguf_memory_breakdown(
         )
         >= 1.0
     ):
-        qsa_rows_ids = _resident_qsa_rows_ids(
-            _lt_backend, gguf_path, selected_gpu_ids, llama_extra_args
+        qsa_rows_ids = _planned_qsa_rows_ids(
+            probe, _lt_backend, gguf_path, selected_gpu_ids, llama_extra_args, n_parallel
         )
         probe._qsa_kv_rows_ids = frozenset(qsa_rows_ids)
+        probe._qsa_kv_rows_any_card = bool(qsa_rows_ids)
     runtime = _gguf_runtime_bytes(
         gguf_path,
         n_ctx,
