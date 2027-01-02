@@ -11302,6 +11302,7 @@ def snapshot_residual_lora_init(model, init_lora_weights):
         }
         if initial:
             module._unsloth_initial_lora = initial
+            module._unsloth_initial_scaling = {k: module.scaling[k] for k in initial}
             seen = True
     if seen:
         from ._initial_lora_reference import mark_snapshot
