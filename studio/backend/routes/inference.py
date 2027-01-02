@@ -18587,6 +18587,7 @@ def _planned_qsa(
         _extra_args_main_device,
         _extra_args_n_parallel,
         _kv_offload_from_args,
+        _kv_unified_from_args,
     )
     try:
         if probe._qsa_compute_bytes_per_cell(probe._DEFAULT_N_UBATCH) <= 0:
@@ -18600,11 +18601,15 @@ def _planned_qsa(
             selected_gpu_ids = [i for i, _, _ in _cached_inference_devices() or ()]
         if len(selected_gpu_ids) != 1 or not _kv_offload_from_args(extras):
             return None
+        slots = max(int(n_parallel or 1), _extra_args_n_parallel(extras) or 1)
+        if slots > 1 and not _kv_unified_from_args(extras, default = True):
+            # Separate caches keep the mask and need more scratch than the compact rate counts.
+            return None
         compact = probe._qsa_compact_planned(binary)
         no_rows = _PlannedQsa(frozenset(), compact, ())
         numbered = LlamaCppBackend._GPU_IDS_ARE_PCI_INDICES
         if (
-            max(int(n_parallel or 1), _extra_args_n_parallel(extras) or 1) > 1
+            slots > 1
             or numbered is False
             or not LlamaCppBackend._build_reads_qsa_kv_rows(binary)
             # This model already runs here without Flash Attention: then the mask is there.

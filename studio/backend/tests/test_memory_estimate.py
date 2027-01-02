@@ -609,6 +609,9 @@ class TestMemoryBreakdown:
             qwen4.backends = other
             assert qwen4.price(n_parallel = slots).compute_bytes >= dense.compute_bytes
         qwen4.backends = frozenset({"cuda"})
+        if slots > 1:
+            separate = qwen4.price(n_parallel = slots, llama_extra_args = ["--no-kv-unified"])
+            assert separate.compute_bytes >= dense.compute_bytes
         split = dict(n_parallel = slots, selected_gpu_ids = [0, 1], n_devices = 2)
         with_compact = qwen4.price(**split)
         qwen4.compact_build = False
