@@ -16571,40 +16571,32 @@ _GGUF_RUNTIME_UNKNOWN = _GgufRuntimeBytes(0, 0, False, 0, None, 1)
 
 
 class _ResidentGguf(NamedTuple):
-    """What the running llama-server's launch settled and no load request can say."""
-
-    # The settings in the names EstimateMemoryRequest uses.
     settings: dict[str, Any]
     rows_ids: Any
     compact: bool
-    # The one card holding every layer, else empty: a CPU attention layer brings the full mask back.
     cards: tuple[int, ...]
-    # Off too when the launch crashed with it on.
     flash_attn: bool
     # A retry can move the KV cache to RAM without changing the requested extras.
     kv_on_gpu: bool
-    # None: the target's.
     draft_ubatch: Optional[int]
 
 
 def _resident_gguf(gguf_path: str, lora_path: Optional[str]) -> Optional[_ResidentGguf]:
     from core.inference.llama_cpp import _child_spec_env, _draft_n_ubatch, _kv_offload_from_args
 
-    backends = [slot.llama for slot in model_slots.visible()]
+    backends = [(slot.last_used, slot.llama) for slot in model_slots.visible()]
     # Another account's model stays hidden, else its launch settings show in the estimate.
     if not account_access.resident_hidden("chat", _loaded_slot_ident()):
-        backends.insert(0, get_llama_cpp_backend())
-    backend = next(
-        (
-            b
-            for b in backends
-            if b.is_loaded
-            and not b.is_diffusion
-            # An adapter runs on its base's file, which may be loaded beside it.
-            and (b.gguf_path, b._gguf_lora_path) == (gguf_path, lora_path)
-        ),
-        None,
-    )
+        backends.insert(0, (model_slots.primary_last_used, get_llama_cpp_backend()))
+    running = [
+        (used, b)
+        for used, b in backends
+        if b.is_loaded
+        and not b.is_diffusion
+        and (b.gguf_path, b._gguf_lora_path) == (gguf_path, lora_path)
+    ]
+    # One file can run twice: take the copy that chats use, as model_slots.serving_slot does.
+    _used, backend = max(running, key = lambda row: row[0], default = (0.0, None))
     if backend is None:
         return None
     settings = {
@@ -16616,7 +16608,6 @@ def _resident_gguf(gguf_path: str, lora_path: Optional[str]) -> Optional[_Reside
         "cache_type_kv": backend.effective_cache_type_kv or backend.cache_type_kv,
     }
     if (backend.requested_spec_mode or "auto") == "auto":
-        # Auto picks a drafter, or none, from the VRAM free at launch.
         running = {"draft-mtp": "mtp", "draft-dflash": "dflash", "draft-dspark": "dspark"}
         running.update(dict.fromkeys((None, *backend._NGRAM_SPECULATIVE_TYPES), "off"))
         settings["speculative_type"] = running.get(backend.speculative_type)
@@ -16628,7 +16619,6 @@ def _resident_gguf(gguf_path: str, lora_path: Optional[str]) -> Optional[_Reside
         cards = ()
     draft_ubatch = _draft_n_ubatch(argv, _child_spec_env(backend.requested_extra_args))
     if draft_ubatch and backend.effective_n_batch:
-        # llama.cpp caps it at the batch, which may come from the environment.
         draft_ubatch = min(draft_ubatch, backend.effective_n_batch)
     return _ResidentGguf(
         settings = {name: value for name, value in settings.items() if value is not None},
